@@ -1,6 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { initializeApp } from 'firebase/app';
-import { getAnalytics } from 'firebase/analytics';
+import { initializeApp, getApps } from 'firebase/app';
+import {
+  getFirestore,
+  collection,
+  getDocs,
+  writeBatch,
+  doc
+} from 'firebase/firestore';
 import {
   Trophy,
   Medal,
@@ -13,7 +19,8 @@ import {
   UserCheck,
   X,
   Database,
-  Layers
+  Layers,
+  Upload
 } from 'lucide-react';
 
 // ============================================================================
@@ -29,12 +36,9 @@ const firebaseConfig = {
   measurementId: 'G-9VE9FGJW3K'
 };
 
-const app = initializeApp(firebaseConfig);
-if (typeof window !== 'undefined') {
-  getAnalytics(app);
-}
-
-const DEFAULT_GAS_URL = import.meta.env.VITE_GAS_API_URL || '';
+const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApps()[0];
+const db = getFirestore(app);
+const COLLECTION_NAME = 'performances';
 
 // ============================================================================
 // 1. CANONICAL EVENTS & 2026-27 CENTENNIAL CONFERENCE STANDARDS
@@ -173,49 +177,96 @@ const EVENTS_CATALOG = [
   { eventId: 'XC_6K', name: '6K', gender: 'W', season: 'XC', category: 'Mid-Distance & Distance', type: 'TRACK' }
 ];
 
+// Fallback preview seed when Firestore is empty or sandboxed
 const FALLBACK_SAMPLE = [
-  { id: '1', athleteId: 'HIST_ARIF_HUSAIN', name: 'Arif Husain', gender: 'M', classYear: 'SR-4', isActive: false, seasonType: 'OUTDOOR', seasonLabel: '1993 Outdoor', eventId: 'OUT_100M', eventName: '100m', markDisplay: '10.64', sortValue: 10.64, wind: '', isWindAided: false, isMultiSubEvent: false, meetName: 'Centennial Conference Championships', meetDate: 'May 1, 1993', place: '1st' },
-  { id: '2', athleteId: 'TFRRS_8682755', name: 'Stefano Orlando', gender: 'M', classYear: 'JR-3', isActive: true, seasonType: 'OUTDOOR', seasonLabel: '2026 Outdoor', eventId: 'OUT_100M', eventName: '100m', markDisplay: '11.58', sortValue: 11.58, wind: '+0.1', isWindAided: false, isMultiSubEvent: false, meetName: 'Paul Kaiser Classic', meetDate: 'Apr 25, 2026', place: '4th' },
-  { id: '3', athleteId: 'TFRRS_8682755', name: 'Stefano Orlando', gender: 'M', classYear: 'JR-3', isActive: true, seasonType: 'OUTDOOR', seasonLabel: '2026 Outdoor', eventId: 'OUT_DEC', eventName: 'Decathlon', markDisplay: '4440', secondaryDisplay: '4440 pts', sortValue: 4440, wind: '', isWindAided: false, isMultiSubEvent: false, meetName: 'SU Outdoor River Hawk Multi', meetDate: 'Apr 10-11, 2026', place: '3rd' }
+  { id: 'S1', athleteId: 'HIST_ARIF_HUSAIN', name: 'Arif Husain', gender: 'M', classYear: 'SR-4', isActive: false, seasonType: 'OUTDOOR', seasonLabel: '1993 Outdoor', eventId: 'OUT_100M', eventName: '100m', markDisplay: '10.64', sortValue: 10.64, wind: '', isWindAided: false, isMultiSubEvent: false, meetName: 'Centennial Conference Championships', meetDate: 'May 1, 1993', place: '1st' },
+  { id: 'S2', athleteId: 'HIST_DON_ARDINGER', name: 'Don Ardinger', gender: 'M', classYear: 'SR-4', isActive: false, seasonType: 'OUTDOOR', seasonLabel: '1965 Outdoor', eventId: 'OUT_100M', eventName: '100m', markDisplay: '10.74', sortValue: 10.74, wind: '', isWindAided: false, isMultiSubEvent: false, meetName: 'MAC Championships', meetDate: 'May 15, 1965', place: '1st' },
+  { id: 'S3', athleteId: 'TFRRS_6951201', name: 'Ryan Dwyer', gender: 'M', classYear: 'SR-4', isActive: false, seasonType: 'OUTDOOR', seasonLabel: '2019 Outdoor', eventId: 'OUT_100M', eventName: '100m', markDisplay: '10.98', sortValue: 10.98, wind: '+1.4', isWindAided: false, isMultiSubEvent: false, meetName: 'Paul Kaiser Classic', meetDate: 'Apr 27, 2019', place: '2nd' },
+  { id: 'S4', athleteId: 'TFRRS_7482190', name: 'Kyle Northrup', gender: 'M', classYear: 'JR-3', isActive: false, seasonType: 'OUTDOOR', seasonLabel: '2022 Outdoor', eventId: 'OUT_100M', eventName: '100m', markDisplay: '10.98', sortValue: 10.98, wind: '+0.9', isWindAided: false, isMultiSubEvent: false, meetName: 'Centennial Conference Championships', meetDate: 'May 7, 2022', place: '3rd' },
+  { id: 'S5', athleteId: 'TFRRS_8110422', name: 'Andres Nunez-Castaneda', gender: 'M', classYear: 'FR-1', isActive: true, seasonType: 'OUTDOOR', seasonLabel: '2026 Outdoor', eventId: 'OUT_100M', eventName: '100m', markDisplay: '11.02', sortValue: 11.02, wind: '+1.8', isWindAided: false, isMultiSubEvent: false, meetName: 'Mason-Dixon Invitational', meetDate: 'Apr 18, 2026', place: '1st' },
+  { id: 'S6', athleteId: 'TFRRS_8110422', name: 'Andres Nunez-Castaneda', gender: 'M', classYear: 'FR-1', isActive: true, seasonType: 'OUTDOOR', seasonLabel: '2026 Outdoor', eventId: 'OUT_100M', eventName: '100m', markDisplay: '10.95', sortValue: 10.95, wind: '+2.6', isWindAided: true, isMultiSubEvent: false, meetName: 'Coach P Invite', meetDate: 'Apr 17, 2026', place: '2nd' },
+  { id: 'S7', athleteId: 'TFRRS_8682755', name: 'Stefano Orlando', gender: 'M', classYear: 'JR-3', isActive: true, seasonType: 'OUTDOOR', seasonLabel: '2026 Outdoor', eventId: 'OUT_100M', eventName: '100m', markDisplay: '11.58', sortValue: 11.58, wind: '+0.1', isWindAided: false, isMultiSubEvent: false, meetName: 'Paul Kaiser Classic', meetDate: 'Apr 25, 2026', place: '4th' },
+  { id: 'S8', athleteId: 'TFRRS_8682755', name: 'Stefano Orlando', gender: 'M', classYear: 'JR-3', isActive: true, seasonType: 'OUTDOOR', seasonLabel: '2026 Outdoor', eventId: 'OUT_100M', eventName: '100m (Multi)', markDisplay: '11.74', sortValue: 11.74, wind: '+1.0', isWindAided: false, isMultiSubEvent: true, parentMultiEvent: 'OUT_DEC', meetName: 'SU Outdoor River Hawk Multi', meetDate: 'Apr 10-11, 2026', place: '6th' },
+  { id: 'S9', athleteId: 'TFRRS_8682755', name: 'Stefano Orlando', gender: 'M', classYear: 'JR-3', isActive: true, seasonType: 'OUTDOOR', seasonLabel: '2026 Outdoor', eventId: 'OUT_DEC', eventName: 'Decathlon', markDisplay: '4440', secondaryDisplay: '4440 pts', sortValue: 4440, wind: '', isWindAided: false, isMultiSubEvent: false, meetName: 'SU Outdoor River Hawk Multi', meetDate: 'Apr 10-11, 2026', place: '3rd' },
+  { id: 'S10', athleteId: 'TFRRS_8682755', name: 'Stefano Orlando', gender: 'M', classYear: 'JR-3', isActive: true, seasonType: 'INDOOR', seasonLabel: '2026 Indoor', eventId: 'IN_300M', eventName: '300m', markDisplay: '37.42', sortValue: 37.42, wind: '', isWindAided: false, isMultiSubEvent: false, meetName: 'Diplomat Open', meetDate: 'Dec 6, 2025', place: '5th' },
+  { id: 'S11', athleteId: 'TFRRS_8682755', name: 'Stefano Orlando', gender: 'M', classYear: 'JR-3', isActive: true, seasonType: 'INDOOR', seasonLabel: '2026 Indoor', eventId: 'IN_1000M', eventName: '1000m', markDisplay: '3:33.13', sortValue: 213.13, wind: '', isWindAided: false, isMultiSubEvent: true, parentMultiEvent: 'IN_HEP', meetName: 'Centennial Conference Indoor Championships', meetDate: 'Feb 28, 2026', place: '7th' },
+  { id: 'S12', athleteId: 'TFRRS_8291044', name: 'Lillian Boudreau', gender: 'W', classYear: 'SR-4', isActive: true, seasonType: 'OUTDOOR', seasonLabel: '2026 Outdoor', eventId: 'OUT_100M', eventName: '100m', markDisplay: '12.48', sortValue: 12.48, wind: '+1.1', isWindAided: false, isMultiSubEvent: false, meetName: 'Centennial Conference Championships', meetDate: 'May 2, 2026', place: '2nd' },
+  { id: 'S13', athleteId: 'TFRRS_8301922', name: 'Caryn Rippey', gender: 'W', classYear: 'SR-4', isActive: true, seasonType: 'XC', seasonLabel: '2025 Cross Country', eventId: 'XC_6K', eventName: '6K', markDisplay: '22:14.20', sortValue: 1334.2, wind: '', isWindAided: false, isMultiSubEvent: false, meetName: 'NCAA Mid-Atlantic Regional', meetDate: 'Nov 15, 2025', place: '18th' },
+  { id: 'S14', athleteId: 'TFRRS_7912088', name: 'Michael Miller', gender: 'M', classYear: 'SR-4', isActive: false, seasonType: 'XC', seasonLabel: '2024 Cross Country', eventId: 'XC_8K', eventName: '8K', markDisplay: '25:48.10', sortValue: 1548.1, wind: '', isWindAided: false, isMultiSubEvent: false, meetName: 'Paul Short Run', meetDate: 'Oct 5, 2024', place: '42nd' }
 ];
 
 // ============================================================================
-// 2. NORMALIZER & RECORD BOOK CALCULATION ENGINE
+// 2. TSV PARSER (GOOGLE SHEETS COPY-PASTE) & RECORD BOOK ENGINE
 // ============================================================================
-function normalizeIncomingRow(row, idx) {
-  if (Array.isArray(row)) {
-    return {
-      id: row[0] || `ROW_${idx}`,
-      athleteId: String(row[1] || ''),
-      name: String(row[2] || ''),
-      classYear: String(row[3] || ''),
-      gender: String(row[4] || 'M'),
-      seasonType: String(row[5] || 'OUTDOOR'),
-      seasonLabel: String(row[6] || ''),
-      eventId: String(row[7] || ''),
-      eventName: String(row[8] || ''),
-      markDisplay: String(row[9] || ''),
-      secondaryDisplay: String(row[10] || ''),
-      sortValue: Number(row[11] || 0),
-      wind: String(row[12] || ''),
-      isWindAided: row[13] === true || String(row[13]).toUpperCase() === 'TRUE',
-      isMultiSubEvent: row[14] === true || String(row[14]).toUpperCase() === 'TRUE',
-      parentMultiEvent: String(row[15] || ''),
-      multiPoints: row[16] || '',
-      meetName: String(row[17] || ''),
-      meetDate: String(row[18] || ''),
-      place: String(row[19] || ''),
-      isActive: String(row[6] || row[18] || '').includes('2026')
-    };
+function parseMasterTsv(rawTsv) {
+  const lines = String(rawTsv || '')
+    .split(/\r?\n/)
+    .map((l) => l.trimEnd())
+    .filter(Boolean);
+
+  const parsed = [];
+  for (let i = 0; i < lines.length; i++) {
+    const cols = lines[i].split('\t');
+    if (cols.length < 12) continue;
+
+    // Skip header row if copied from Master_Performances
+    if (i === 0 && /^(?:dedupkey|id)$/i.test(cols[0].trim())) continue;
+
+    const dedupKey = cols[0].trim();
+    const athleteId = cols[1].trim();
+    const name = cols[2].trim();
+    const classYear = cols[3].trim();
+    const gender = cols[4].trim().toUpperCase() === 'W' ? 'W' : 'M';
+    const seasonType = cols[5].trim().toUpperCase();
+    const seasonLabel = cols[6].trim();
+    const eventId = cols[7].trim();
+    const eventName = cols[8].trim();
+    const markDisplay = cols[9].trim();
+    const secondaryDisplay = cols[10].trim();
+    const sortValue = Number(cols[11]);
+    const wind = (cols[12] || '').trim();
+    const isWindAided =
+      String(cols[13] || '').toUpperCase() === 'TRUE' ||
+      (wind !== '' && parseFloat(wind) > 2.0);
+    const isMultiSubEvent = String(cols[14] || '').toUpperCase() === 'TRUE';
+    const parentMultiEvent = (cols[15] || '').trim();
+    const multiPoints = (cols[16] || '').trim();
+    const meetName = (cols[17] || '').trim();
+    const meetDate = (cols[18] || '').trim();
+    const place = (cols[19] || '').trim();
+    const sourceUrl = (cols[20] || '').trim();
+
+    if (!markDisplay || !Number.isFinite(sortValue) || sortValue <= 0) continue;
+
+    // Sanitize Firestore document ID (no forward slashes or invalid path characters)
+    const safeDocId = dedupKey.replace(/[\/\\#?[\]]/g, '_');
+
+    parsed.push({
+      id: safeDocId,
+      athleteId,
+      name,
+      classYear,
+      gender,
+      seasonType,
+      seasonLabel,
+      eventId,
+      eventName,
+      markDisplay,
+      secondaryDisplay,
+      sortValue,
+      wind,
+      isWindAided,
+      isMultiSubEvent,
+      parentMultiEvent,
+      multiPoints,
+      meetName,
+      meetDate,
+      place,
+      sourceUrl,
+      isActive: /\b2026\b/.test(`${seasonLabel} ${meetDate}`)
+    });
   }
-  return {
-    ...row,
-    id: row.id || row.dedupKey || `ROW_${idx}`,
-    sortValue: Number(row.sortValue || 0),
-    isWindAided: row.isWindAided === true || String(row.isWindAided).toUpperCase() === 'TRUE',
-    isMultiSubEvent: row.isMultiSubEvent === true || String(row.isMultiSubEvent).toUpperCase() === 'TRUE',
-    isActive: row.isActive !== undefined ? Boolean(row.isActive) : String(row.seasonLabel || row.meetDate || '').includes('2026')
-  };
+  return parsed;
 }
 
 function computeRecordBook({
@@ -231,28 +282,28 @@ function computeRecordBook({
 
   const isDesc = eventMeta.type === 'FIELD' || eventMeta.type === 'MULTI';
 
-  let pool = performances.filter(p => {
-    if (p.gender !== eventMeta.gender || p.eventId !== eventMeta.eventId) return false;
-    if (windLegalOnly && p.isWindAided) return false;
-    if (currentSeasonOnly && !String(p.seasonLabel || p.meetDate || '').includes(currentYear)) return false;
-    return Number.isFinite(p.sortValue) && p.sortValue > 0;
-  });
-
-  pool.sort((a, b) => (isDesc ? b.sortValue - a.sortValue : a.sortValue - b.sortValue));
+  const pool = performances
+    .filter((p) => {
+      if (p.gender !== eventMeta.gender || p.eventId !== eventMeta.eventId) return false;
+      if (windLegalOnly && p.isWindAided) return false;
+      if (currentSeasonOnly && !String(p.seasonLabel || p.meetDate || '').includes(currentYear)) return false;
+      return Number.isFinite(Number(p.sortValue)) && Number(p.sortValue) > 0;
+    })
+    .sort((a, b) => (isDesc ? b.sortValue - a.sortValue : a.sortValue - b.sortValue));
 
   const officialPool = performances
     .filter(
-      p =>
+      (p) =>
         p.gender === eventMeta.gender &&
         p.eventId === eventMeta.eventId &&
         !p.isWindAided &&
-        Number.isFinite(p.sortValue) &&
-        p.sortValue > 0
+        Number.isFinite(Number(p.sortValue)) &&
+        Number(p.sortValue) > 0
     )
     .sort((a, b) => (isDesc ? b.sortValue - a.sortValue : a.sortValue - b.sortValue));
 
   const schoolRecord = officialPool[0] || null;
-  const freshmanRecord = officialPool.find(p => /^FR/i.test(String(p.classYear || ''))) || null;
+  const freshmanRecord = officialPool.find((p) => /^FR/i.test(String(p.classYear || ''))) || null;
 
   let rankedSource = pool;
   if (scope === 'PERFORMERS' && !eventMeta.isRelay) {
@@ -268,9 +319,9 @@ function computeRecordBook({
   }
 
   const sliced = rankedSource.slice(0, limit);
-  const rows = sliced.map(row => {
-    const firstSameIdx = sliced.findIndex(r => r.sortValue === row.sortValue);
-    const hasTie = sliced.filter(r => r.sortValue === row.sortValue).length > 1;
+  const rows = sliced.map((row) => {
+    const firstSameIdx = sliced.findIndex((r) => r.sortValue === row.sortValue);
+    const hasTie = sliced.filter((r) => r.sortValue === row.sortValue).length > 1;
     const rankNum = firstSameIdx + 1;
 
     let meetsCC = false;
@@ -295,7 +346,8 @@ function computeRecordBook({
   });
 
   const ccQualifiersCount = eventMeta.ccStandard
-    ? rankedSource.filter(r => (isDesc ? r.sortValue >= eventMeta.ccStandard : r.sortValue <= eventMeta.ccStandard)).length
+    ? rankedSource.filter((r) => (isDesc ? r.sortValue >= eventMeta.ccStandard : r.sortValue <= eventMeta.ccStandard))
+        .length
     : 0;
 
   return { rows, schoolRecord, freshmanRecord, ccQualifiersCount };
@@ -307,10 +359,14 @@ function computeRecordBook({
 export default function App() {
   const [performances, setPerformances] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [dataSourceLabel, setDataSourceLabel] = useState('Connecting to Master_Performances...');
-  const [gasUrlInput, setGasUrlInput] = useState(DEFAULT_GAS_URL);
-  const [activeGasUrl, setActiveGasUrl] = useState(DEFAULT_GAS_URL);
-  const [showEndpointBar, setShowEndpointBar] = useState(!DEFAULT_GAS_URL);
+  const [isFallbackMode, setIsFallbackMode] = useState(false);
+  const [statusMessage, setStatusMessage] = useState('Connecting to Firebase (xctf-records)...');
+
+  // Paste-Import Modal State
+  const [showImportModal, setShowImportModal] = useState(false);
+  const [pasteText, setPasteText] = useState('');
+  const [importing, setImporting] = useState(false);
+  const [importProgress, setImportProgress] = useState('');
 
   // Filters
   const [gender, setGender] = useState('M');
@@ -324,49 +380,80 @@ export default function App() {
   const [selectedAthlete, setSelectedAthlete] = useState(null);
   const [copiedHtml, setCopiedHtml] = useState(false);
 
-  useEffect(() => {
-    let cancelled = false;
-    async function loadMasterData() {
-      setLoading(true);
-      if (!activeGasUrl) {
+  // Load performances from Firestore (with preview fallback if empty/sandboxed)
+  async function fetchFromFirebase() {
+    setLoading(true);
+    try {
+      const snap = await getDocs(collection(db, COLLECTION_NAME));
+      const loaded = [];
+      snap.forEach((d) => loaded.push({ id: d.id, ...d.data() }));
+
+      if (loaded.length > 0) {
+        setPerformances(loaded);
+        setIsFallbackMode(false);
+        setStatusMessage(`Firebase Connected (xctf-records) • ${loaded.length.toLocaleString()} Gettysburg Marks`);
+      } else {
         setPerformances(FALLBACK_SAMPLE);
-        setDataSourceLabel('Preview Mode — Paste your Google Apps Script /exec URL to load all 20,900 marks');
-        setLoading(false);
-        return;
+        setIsFallbackMode(true);
+        setStatusMessage('Preview Seed Active (Firestore Empty) • Click "Import from Sheets" to load Master_Performances');
       }
-      try {
-        const res = await fetch(`${activeGasUrl}?mode=performances`);
-        const json = await res.json();
-        if (cancelled) return;
-        const rawRows = Array.isArray(json.performances)
-          ? json.performances
-          : Array.isArray(json.rows)
-          ? json.rows
-          : [];
-        const normalized = rawRows.map((r, i) => normalizeIncomingRow(r, i));
-        setPerformances(normalized.length > 0 ? normalized : FALLBACK_SAMPLE);
-        setDataSourceLabel(
-          normalized.length > 0
-            ? `Connected • ${normalized.length.toLocaleString()} Gettysburg Marks Loaded`
-            : 'Connected • 0 rows returned (Check doGet ?mode=performances)'
-        );
-      } catch (err) {
-        if (!cancelled) {
-          setPerformances(FALLBACK_SAMPLE);
-          setDataSourceLabel(`Connection Error (${err.message}) — Showing Preview Sample`);
-        }
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
+    } catch (err) {
+      setPerformances(FALLBACK_SAMPLE);
+      setIsFallbackMode(true);
+      setStatusMessage(`Preview Seed Active (${err.message})`);
+    } finally {
+      setLoading(false);
     }
-    loadMasterData();
-    return () => {
-      cancelled = true;
-    };
-  }, [activeGasUrl]);
+  }
+
+  useEffect(() => {
+    fetchFromFirebase();
+  }, []);
+
+  // Batch upload pasted 21-column TSV rows to Firestore (450 docs per batch)
+  async function handleImportPaste() {
+    const records = parseMasterTsv(pasteText);
+    if (records.length === 0) {
+      setImportProgress('No valid 21-column rows detected. Copy directly from Master_Performances (Columns A–U).');
+      return;
+    }
+
+    setImporting(true);
+    const BATCH_SIZE = 450;
+    const totalBatches = Math.ceil(records.length / BATCH_SIZE);
+
+    try {
+      for (let b = 0; b < totalBatches; b++) {
+        const chunk = records.slice(b * BATCH_SIZE, (b + 1) * BATCH_SIZE);
+        setImportProgress(
+          `Uploading batch ${b + 1} of ${totalBatches} (${Math.min(
+            (b + 1) * BATCH_SIZE,
+            records.length
+          ).toLocaleString()} / ${records.length.toLocaleString()} rows)...`
+        );
+        const batch = writeBatch(db);
+        chunk.forEach((rec) => {
+          const { id, ...fields } = rec;
+          batch.set(doc(db, COLLECTION_NAME, id), fields, { merge: true });
+        });
+        await batch.commit();
+      }
+      setImportProgress(`✓ Synced ${records.length.toLocaleString()} marks to Firebase (xctf-records)!`);
+      setPasteText('');
+      await fetchFromFirebase();
+      setTimeout(() => {
+        setShowImportModal(false);
+        setImportProgress('');
+      }, 1100);
+    } catch (err) {
+      setImportProgress(`Upload Error: ${err.message}`);
+    } finally {
+      setImporting(false);
+    }
+  }
 
   const filteredEvents = useMemo(() => {
-    return EVENTS_CATALOG.filter(ev => {
+    return EVENTS_CATALOG.filter((ev) => {
       if (ev.gender !== gender || ev.season !== season) return false;
       if (category !== 'ALL' && ev.category !== category) return false;
       return true;
@@ -374,13 +461,13 @@ export default function App() {
   }, [gender, season, category]);
 
   useEffect(() => {
-    if (!filteredEvents.some(ev => ev.eventId === eventId) && filteredEvents.length > 0) {
+    if (!filteredEvents.some((ev) => ev.eventId === eventId) && filteredEvents.length > 0) {
       setEventId(filteredEvents[0].eventId);
     }
   }, [filteredEvents, eventId]);
 
   const activeEventMeta = useMemo(
-    () => EVENTS_CATALOG.find(ev => ev.gender === gender && ev.eventId === eventId) || filteredEvents[0],
+    () => EVENTS_CATALOG.find((ev) => ev.gender === gender && ev.eventId === eventId) || filteredEvents[0],
     [gender, eventId, filteredEvents]
   );
 
@@ -402,7 +489,7 @@ export default function App() {
     const q = searchQuery.trim().toLowerCase();
     if (q.length < 2) return [];
     const byId = new Map();
-    performances.forEach(p => {
+    performances.forEach((p) => {
       if (String(p.name || '').toLowerCase().includes(q)) {
         const key = p.athleteId || p.name;
         if (!byId.has(key)) {
@@ -422,14 +509,14 @@ export default function App() {
   const modalDossier = useMemo(() => {
     if (!selectedAthlete) return null;
     const eventMap = new Map();
-    EVENTS_CATALOG.forEach(ev => eventMap.set(`${ev.gender}|${ev.eventId}`, ev));
+    EVENTS_CATALOG.forEach((ev) => eventMap.set(`${ev.gender}|${ev.eventId}`, ev));
 
     const marks = performances.filter(
-      p => p.athleteId === selectedAthlete.athleteId || p.name === selectedAthlete.name
+      (p) => p.athleteId === selectedAthlete.athleteId || p.name === selectedAthlete.name
     );
 
     const bestByEvent = new Map();
-    marks.forEach(m => {
+    marks.forEach((m) => {
       const meta = eventMap.get(`${m.gender}|${m.eventId}`);
       const isDesc = meta?.type === 'FIELD' || meta?.type === 'MULTI';
       const prev = bestByEvent.get(m.eventId);
@@ -449,64 +536,76 @@ export default function App() {
     const title = `${gender === 'M' ? "Men's" : "Women's"} ${season} ${activeEventMeta?.name || ''} — All-Time Top 10`;
     const htmlRows = top10
       .map(
-        r =>
+        (r) =>
           `<tr><td>${r.rankLabel}</td><td>${r.name}</td><td>${r.markDisplay}${
             r.secondaryDisplay ? ` (${r.secondaryDisplay})` : ''
           }</td><td>${r.meetName}</td><td>${r.meetDate}</td></tr>`
       )
       .join('\n');
     const snippet = `<h3>${title}</h3>\n<table>\n<thead><tr><th>Rank</th><th>Athlete</th><th>Mark</th><th>Meet</th><th>Date</th></tr></thead>\n<tbody>\n${htmlRows}\n</tbody>\n</table>`;
-    navigator.clipboard.writeText(snippet);
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(snippet).catch(() => {});
+    }
     setCopiedHtml(true);
     setTimeout(() => setCopiedHtml(false), 2000);
   }
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100">
+    <div className="min-h-screen bg-slate-950 text-slate-100 selection:bg-[#E87722] selection:text-white">
       {/* Gettysburg Athletics Header */}
-      <header className="border-b border-slate-800 bg-gradient-to-r from-[#002F6C] via-[#002250] to-slate-950 px-6 py-4">
+      <header className="border-b border-slate-800 bg-gradient-to-r from-[#002F6C] via-[#002250] to-slate-950 px-6 py-4 shadow-lg">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4">
           <div>
-            <div className="flex items-center gap-2.5">
-              <span className="rounded bg-[#E87722] px-2 py-0.5 text-xs font-black tracking-wider text-white">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <span className="rounded bg-[#E87722] px-2.5 py-0.5 text-xs font-black tracking-wider text-white shadow-sm">
                 GETTYSBURG
               </span>
-              <h1 className="text-lg font-bold tracking-tight text-white sm:text-xl">
+              <h1 className="text-lg font-extrabold tracking-tight text-white sm:text-xl">
                 Track &amp; Field / XC Command Center
               </h1>
+              <span className="rounded-full border border-blue-400/30 bg-blue-950/60 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-blue-200">
+                xctf-records
+              </span>
             </div>
-            <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-300">
-              <Database className="h-3.5 w-3.5 text-orange-400" />
-              <span>{dataSourceLabel}</span>
+            <div className="mt-1.5 flex flex-wrap items-center gap-2.5 text-xs text-slate-300">
+              <span className="inline-flex items-center gap-1.5">
+                <Database className="h-3.5 w-3.5 text-orange-400" />
+                <span
+                  className={`h-2 w-2 rounded-full ${
+                    isFallbackMode ? 'bg-amber-400' : 'bg-emerald-400 animate-pulse'
+                  }`}
+                />
+                <span>{statusMessage}</span>
+              </span>
               <button
-                onClick={() => setShowEndpointBar(v => !v)}
-                className="rounded border border-slate-600/70 bg-slate-900/60 px-2 py-0.5 text-[11px] text-orange-300 hover:bg-slate-800"
+                onClick={() => setShowImportModal(true)}
+                className="inline-flex items-center gap-1.5 rounded-md bg-[#E87722] px-3 py-1 text-[11px] font-bold text-white shadow transition hover:bg-orange-500"
               >
-                {showEndpointBar ? 'Hide API URL' : 'Configure API URL'}
+                <Upload className="h-3.5 w-3.5" /> Import from Sheets
               </button>
             </div>
           </div>
 
           {/* Athlete Dossier Search */}
           <div className="relative w-full sm:w-72">
-            <Search className="pointer-events-none absolute left-3 top-2 h-3.5 w-3.5 text-slate-400" />
+            <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400" />
             <input
               type="text"
               value={searchQuery}
-              onChange={e => setSearchQuery(e.target.value)}
+              onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search athlete dossier..."
-              className="w-full rounded-lg border border-slate-700 bg-slate-900/90 py-1.5 pl-8 pr-3 text-xs text-white placeholder-slate-400 focus:border-[#E87722] focus:outline-none"
+              className="w-full rounded-lg border border-slate-700 bg-slate-900/90 py-2 pl-8 pr-3 text-xs text-white placeholder-slate-400 focus:border-[#E87722] focus:outline-none"
             />
             {athleteSearchResults.length > 0 && (
-              <div className="absolute right-0 z-30 mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 shadow-xl">
-                {athleteSearchResults.map(a => (
+              <div className="absolute right-0 z-30 mt-1 w-full overflow-hidden rounded-lg border border-slate-700 bg-slate-900 shadow-2xl">
+                {athleteSearchResults.map((a) => (
                   <button
                     key={a.athleteId || a.name}
                     onClick={() => {
                       setSelectedAthlete(a);
                       setSearchQuery('');
                     }}
-                    className="flex w-full items-center justify-between px-3 py-2 text-left text-xs hover:bg-slate-800"
+                    className="flex w-full items-center justify-between border-b border-slate-800/70 px-3 py-2 text-left text-xs last:border-none hover:bg-slate-800"
                   >
                     <span className="font-semibold text-white">{a.name}</span>
                     <span className="text-[11px] text-slate-400">
@@ -518,41 +617,21 @@ export default function App() {
             )}
           </div>
         </div>
-
-        {/* Optional Live GAS URL Bar */}
-        {showEndpointBar && (
-          <div className="mx-auto mt-3 flex max-w-7xl flex-wrap items-center gap-2 border-t border-slate-800/80 pt-3">
-            <input
-              type="text"
-              value={gasUrlInput}
-              onChange={e => setGasUrlInput(e.target.value)}
-              placeholder="https://script.google.com/macros/s/.../exec"
-              className="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 font-mono text-xs text-slate-200 focus:border-[#E87722] focus:outline-none"
-            />
-            <button
-              onClick={() => setActiveGasUrl(gasUrlInput.trim())}
-              className="rounded-lg bg-[#E87722] px-3.5 py-1.5 text-xs font-bold text-white hover:bg-orange-500"
-            >
-              Load Sheet Data
-            </button>
-          </div>
-        )}
       </header>
 
       <main className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6">
         {/* Primary Gender / Season / Rule Controls */}
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900/80 p-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900/80 p-3.5 shadow-md">
           <div className="flex flex-wrap items-center gap-2">
-            {/* Men / Women */}
             <div className="inline-flex rounded-lg bg-slate-950 p-1 ring-1 ring-slate-800">
               {[
                 { id: 'M', label: "Men's" },
                 { id: 'W', label: "Women's" }
-              ].map(g => (
+              ].map((g) => (
                 <button
                   key={g.id}
                   onClick={() => setGender(g.id)}
-                  className={`rounded-md px-3 py-1 text-xs font-bold transition ${
+                  className={`rounded-md px-3.5 py-1.5 text-xs font-bold transition ${
                     gender === g.id ? 'bg-[#002F6C] text-white shadow' : 'text-slate-400 hover:text-white'
                   }`}
                 >
@@ -561,20 +640,19 @@ export default function App() {
               ))}
             </div>
 
-            {/* Indoor / Outdoor / XC */}
             <div className="inline-flex rounded-lg bg-slate-950 p-1 ring-1 ring-slate-800">
               {[
                 { id: 'INDOOR', label: 'Indoor' },
                 { id: 'OUTDOOR', label: 'Outdoor' },
                 { id: 'XC', label: 'Cross Country' }
-              ].map(s => (
+              ].map((s) => (
                 <button
                   key={s.id}
                   onClick={() => {
                     setSeason(s.id);
                     setCategory('ALL');
                   }}
-                  className={`rounded-md px-3 py-1 text-xs font-bold transition ${
+                  className={`rounded-md px-3.5 py-1.5 text-xs font-bold transition ${
                     season === s.id ? 'bg-[#E87722] text-white shadow' : 'text-slate-400 hover:text-white'
                   }`}
                 >
@@ -585,16 +663,15 @@ export default function App() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {/* Top Performers vs Top Performances */}
             <div className="inline-flex rounded-lg bg-slate-950 p-1 ring-1 ring-slate-800">
               {[
                 { id: 'PERFORMERS', label: 'Top Performers' },
                 { id: 'PERFORMANCES', label: 'Top Performances' }
-              ].map(sc => (
+              ].map((sc) => (
                 <button
                   key={sc.id}
                   onClick={() => setScope(sc.id)}
-                  className={`rounded-md px-2.5 py-1 text-xs font-semibold transition ${
+                  className={`rounded-md px-3 py-1.5 text-xs font-semibold transition ${
                     scope === sc.id ? 'bg-slate-800 text-orange-300' : 'text-slate-400 hover:text-white'
                   }`}
                 >
@@ -604,7 +681,7 @@ export default function App() {
             </div>
 
             <button
-              onClick={() => setWindLegalOnly(v => !v)}
+              onClick={() => setWindLegalOnly((v) => !v)}
               className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold ring-1 transition ${
                 windLegalOnly
                   ? 'bg-emerald-500/20 text-emerald-300 ring-emerald-500/40'
@@ -616,7 +693,7 @@ export default function App() {
             </button>
 
             <button
-              onClick={() => setCurrentSeasonOnly(v => !v)}
+              onClick={() => setCurrentSeasonOnly((v) => !v)}
               className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold ring-1 transition ${
                 currentSeasonOnly
                   ? 'bg-sky-500/20 text-sky-300 ring-sky-500/40'
@@ -633,14 +710,14 @@ export default function App() {
         <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
           <div className="md:col-span-5">
             <label className="mb-1 flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-slate-400">
-              <Layers className="h-3 w-3" /> Event Group
+              <Layers className="h-3 w-3 text-[#E87722]" /> Event Group
             </label>
             <select
               value={category}
-              onChange={e => setCategory(e.target.value)}
-              className="w-full rounded-lg border border-slate-800 bg-slate-900 px-3 py-2 text-xs font-semibold text-white focus:border-[#E87722] focus:outline-none"
+              onChange={(e) => setCategory(e.target.value)}
+              className="w-full rounded-lg border border-slate-800 bg-slate-900 px-3 py-2.5 text-xs font-semibold text-white focus:border-[#E87722] focus:outline-none"
             >
-              {EVENT_CATEGORIES.map(cat => (
+              {EVENT_CATEGORIES.map((cat) => (
                 <option key={cat} value={cat}>
                   {cat}
                 </option>
@@ -650,14 +727,14 @@ export default function App() {
 
           <div className="md:col-span-7">
             <label className="mb-1 flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-slate-400">
-              <SlidersHorizontal className="h-3 w-3" /> Event ({filteredEvents.length} available)
+              <SlidersHorizontal className="h-3 w-3 text-[#E87722]" /> Event ({filteredEvents.length} available)
             </label>
             <select
               value={eventId}
-              onChange={e => setEventId(e.target.value)}
-              className="w-full rounded-lg border border-slate-800 bg-slate-900 px-3 py-2 text-xs font-semibold text-white focus:border-[#E87722] focus:outline-none"
+              onChange={(e) => setEventId(e.target.value)}
+              className="w-full rounded-lg border border-slate-800 bg-slate-900 px-3 py-2.5 text-xs font-semibold text-white focus:border-[#E87722] focus:outline-none"
             >
-              {filteredEvents.map(ev => (
+              {filteredEvents.map((ev) => (
                 <option key={ev.eventId} value={ev.eventId}>
                   {ev.name} {ev.category === 'Specialty / Non-Standard' ? '• [Specialty]' : ''}
                 </option>
@@ -668,14 +745,14 @@ export default function App() {
 
         {/* School Record, Freshman Record & CC Standards Cards */}
         <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-          <div className="rounded-xl border border-amber-500/30 bg-gradient-to-br from-amber-500/10 to-slate-900 p-4">
+          <div className="rounded-xl border border-amber-500/30 bg-gradient-to-br from-amber-500/10 to-slate-900 p-4 shadow-md">
             <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-amber-400">
               <Trophy className="h-3.5 w-3.5" /> Gettysburg School Record
             </div>
             {schoolRecord ? (
               <>
                 <div className="mt-1 flex items-baseline gap-2">
-                  <span className="text-2xl font-black text-white">{schoolRecord.markDisplay}</span>
+                  <span className="font-mono text-2xl font-black text-white">{schoolRecord.markDisplay}</span>
                   {schoolRecord.secondaryDisplay && (
                     <span className="text-xs text-slate-300">({schoolRecord.secondaryDisplay})</span>
                   )}
@@ -695,14 +772,14 @@ export default function App() {
             )}
           </div>
 
-          <div className="rounded-xl border border-sky-500/30 bg-gradient-to-br from-sky-500/10 to-slate-900 p-4">
+          <div className="rounded-xl border border-sky-500/30 bg-gradient-to-br from-sky-500/10 to-slate-900 p-4 shadow-md">
             <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-sky-400">
               <UserCheck className="h-3.5 w-3.5" /> Freshman Record (FR-1)
             </div>
             {freshmanRecord ? (
               <>
                 <div className="mt-1 flex items-baseline gap-2">
-                  <span className="text-2xl font-black text-white">{freshmanRecord.markDisplay}</span>
+                  <span className="font-mono text-2xl font-black text-white">{freshmanRecord.markDisplay}</span>
                   {freshmanRecord.secondaryDisplay && (
                     <span className="text-xs text-slate-300">({freshmanRecord.secondaryDisplay})</span>
                   )}
@@ -722,14 +799,14 @@ export default function App() {
             )}
           </div>
 
-          <div className="rounded-xl border border-emerald-500/30 bg-gradient-to-br from-emerald-500/10 to-slate-900 p-4">
+          <div className="rounded-xl border border-emerald-500/30 bg-gradient-to-br from-emerald-500/10 to-slate-900 p-4 shadow-md">
             <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-emerald-400">
               <Medal className="h-3.5 w-3.5" /> 2026–27 Centennial Standard
             </div>
             {activeEventMeta?.ccDisplay ? (
               <>
                 <div className="mt-1 flex items-baseline gap-2">
-                  <span className="text-2xl font-black text-white">{activeEventMeta.ccDisplay}</span>
+                  <span className="font-mono text-2xl font-black text-white">{activeEventMeta.ccDisplay}</span>
                   <span className="rounded bg-emerald-500/20 px-2 py-0.5 text-[11px] font-semibold text-emerald-300">
                     {ccQualifiersCount} {scope === 'PERFORMERS' ? 'Athletes' : 'Marks'} Under
                   </span>
@@ -747,7 +824,7 @@ export default function App() {
         </div>
 
         {/* Top Performers / Top Performances Table */}
-        <div className="overflow-hidden rounded-xl border border-slate-800 bg-slate-900">
+        <div className="overflow-hidden rounded-xl border border-slate-800 bg-slate-900 shadow-xl">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-4 py-3">
             <h2 className="text-sm font-bold text-white">
               {gender === 'M' ? "Men's" : "Women's"} {season} {activeEventMeta?.name} —{' '}
@@ -768,7 +845,7 @@ export default function App() {
           </div>
 
           {loading ? (
-            <div className="p-8 text-center text-xs text-slate-400">Loading Master_Performances...</div>
+            <div className="p-8 text-center text-xs text-slate-400">Loading Firebase (xctf-records)...</div>
           ) : rows.length === 0 ? (
             <div className="p-8 text-center text-xs text-slate-400">
               No marks found for this filter combination.
@@ -872,10 +949,84 @@ export default function App() {
         </div>
       </main>
 
+      {/* Google Sheets Copy-Paste -> Firebase Modal */}
+      {showImportModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-xs"
+          onClick={() => !importing && setShowImportModal(false)}
+        >
+          <div
+            className="w-full max-w-2xl overflow-hidden rounded-xl border border-slate-700 bg-slate-900 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-slate-800 bg-gradient-to-r from-[#002F6C] to-slate-900 px-5 py-3.5">
+              <div className="flex items-center gap-2">
+                <Upload className="h-4 w-4 text-orange-400" />
+                <h2 className="text-sm font-bold text-white">
+                  Paste from Master_Performances &rarr; Firebase (xctf-records)
+                </h2>
+              </div>
+              <button
+                onClick={() => !importing && setShowImportModal(false)}
+                className="rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs text-slate-200 hover:bg-slate-700"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+
+            <div className="space-y-4 p-5">
+              <p className="text-xs text-slate-300">
+                Open <strong>Master_Performances</strong> in Google Sheets, select your rows (columns A–U), press{' '}
+                <kbd className="rounded bg-slate-800 px-1.5 py-0.5 text-[11px]">Ctrl/Cmd + C</kbd>, and paste below.
+                Existing rows deduplicate automatically by composite key.
+              </p>
+
+              <textarea
+                rows={8}
+                value={pasteText}
+                onChange={(e) => setPasteText(e.target.value)}
+                disabled={importing}
+                placeholder="Paste copied 21-column Google Sheets rows here..."
+                className="w-full rounded-lg border border-slate-700 bg-slate-950 p-3 font-mono text-[11px] text-slate-200 placeholder-slate-500 focus:border-[#E87722] focus:outline-none"
+              />
+
+              {importProgress && (
+                <div className="rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-xs font-semibold text-orange-300">
+                  {importProgress}
+                </div>
+              )}
+
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  onClick={() => setShowImportModal(false)}
+                  disabled={importing}
+                  className="rounded-lg border border-slate-700 bg-slate-800 px-3.5 py-1.5 text-xs font-semibold text-slate-300 hover:bg-slate-700 disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={handleImportPaste}
+                  disabled={importing || !pasteText.trim()}
+                  className="rounded-lg bg-[#E87722] px-4 py-1.5 text-xs font-bold text-white hover:bg-orange-500 disabled:opacity-50"
+                >
+                  {importing ? 'Syncing to Firebase...' : 'Sync to Firebase'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Athlete Career Dossier Modal */}
       {selectedAthlete && modalDossier && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-xs">
-          <div className="max-h-[90vh] w-full max-w-4xl overflow-hidden rounded-xl border border-slate-700 bg-slate-900 text-slate-100 shadow-2xl">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-xs"
+          onClick={() => setSelectedAthlete(null)}
+        >
+          <div
+            className="max-h-[90vh] w-full max-w-4xl overflow-hidden rounded-xl border border-slate-700 bg-slate-900 text-slate-100 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="flex items-center justify-between border-b border-slate-800 bg-gradient-to-r from-[#002F6C] to-slate-900 px-6 py-4">
               <div>
                 <div className="flex items-center gap-2.5">
@@ -911,7 +1062,7 @@ export default function App() {
                   Career Personal Bests ({modalDossier.careerPRs.length} Events)
                 </h3>
                 <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 md:grid-cols-3">
-                  {modalDossier.careerPRs.map(pr => (
+                  {modalDossier.careerPRs.map((pr) => (
                     <div
                       key={`${pr.eventId}-${pr.markDisplay}`}
                       className="rounded-lg border border-slate-800 bg-slate-950/60 p-3"
@@ -964,7 +1115,7 @@ export default function App() {
                             {m.eventName}
                             {m.isMultiSubEvent && (
                               <span className="ml-1.5 rounded bg-purple-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-purple-300">
-                                {m.parentMultiEvent || 'MULTI'}
+                                {m.parentMultiEvent?.replace(/^(?:IN|OUT)_/, '') || 'MULTI'}
                               </span>
                             )}
                           </td>
