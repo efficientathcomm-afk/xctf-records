@@ -1,24 +1,19 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { initializeApp, getApps } from 'firebase/app';
-import { getAnalytics, isSupported } from 'firebase/analytics';
+import { initializeApp } from 'firebase/app';
+import { getAnalytics } from 'firebase/analytics';
 import {
   Trophy,
-  Search,
+  Medal,
   Wind,
-  Filter,
+  Calendar,
+  Search,
   Copy,
   Check,
-  ExternalLink,
-  RefreshCw,
-  Award,
-  Medal,
-  Users,
-  ListOrdered,
+  SlidersHorizontal,
+  UserCheck,
   X,
-  Calendar,
-  Activity,
-  ChevronRight,
-  SlidersHorizontal
+  Database,
+  Layers
 } from 'lucide-react';
 
 // ============================================================================
