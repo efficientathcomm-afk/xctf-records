@@ -15,12 +15,19 @@ import {
   Search,
   Copy,
   Check,
-  SlidersHorizontal,
   UserCheck,
   X,
-  Database,
-  Layers,
-  Upload
+  Upload,
+  Sparkles,
+  Award,
+  ArrowRight,
+  Home,
+  Radio,
+  FileText,
+  CheckCircle2,
+  AlertTriangle,
+  RefreshCw,
+  FolderUp
 } from 'lucide-react';
 
 // ============================================================================
@@ -177,7 +184,7 @@ const EVENTS_CATALOG = [
   { eventId: 'XC_6K', name: '6K', gender: 'W', season: 'XC', category: 'Mid-Distance & Distance', type: 'TRACK' }
 ];
 
-// Fallback preview seed when Firestore is empty or sandboxed
+// Built-in preview seed when Firestore is empty or sandboxed
 const FALLBACK_SAMPLE = [
   { id: 'S1', athleteId: 'HIST_ARIF_HUSAIN', name: 'Arif Husain', gender: 'M', classYear: 'SR-4', isActive: false, seasonType: 'OUTDOOR', seasonLabel: '1993 Outdoor', eventId: 'OUT_100M', eventName: '100m', markDisplay: '10.64', sortValue: 10.64, wind: '', isWindAided: false, isMultiSubEvent: false, meetName: 'Centennial Conference Championships', meetDate: 'May 1, 1993', place: '1st' },
   { id: 'S2', athleteId: 'HIST_DON_ARDINGER', name: 'Don Ardinger', gender: 'M', classYear: 'SR-4', isActive: false, seasonType: 'OUTDOOR', seasonLabel: '1965 Outdoor', eventId: 'OUT_100M', eventName: '100m', markDisplay: '10.74', sortValue: 10.74, wind: '', isWindAided: false, isMultiSubEvent: false, meetName: 'MAC Championships', meetDate: 'May 15, 1965', place: '1st' },
@@ -189,15 +196,83 @@ const FALLBACK_SAMPLE = [
   { id: 'S8', athleteId: 'TFRRS_8682755', name: 'Stefano Orlando', gender: 'M', classYear: 'JR-3', isActive: true, seasonType: 'OUTDOOR', seasonLabel: '2026 Outdoor', eventId: 'OUT_100M', eventName: '100m (Multi)', markDisplay: '11.74', sortValue: 11.74, wind: '+1.0', isWindAided: false, isMultiSubEvent: true, parentMultiEvent: 'OUT_DEC', meetName: 'SU Outdoor River Hawk Multi', meetDate: 'Apr 10-11, 2026', place: '6th' },
   { id: 'S9', athleteId: 'TFRRS_8682755', name: 'Stefano Orlando', gender: 'M', classYear: 'JR-3', isActive: true, seasonType: 'OUTDOOR', seasonLabel: '2026 Outdoor', eventId: 'OUT_DEC', eventName: 'Decathlon', markDisplay: '4440', secondaryDisplay: '4440 pts', sortValue: 4440, wind: '', isWindAided: false, isMultiSubEvent: false, meetName: 'SU Outdoor River Hawk Multi', meetDate: 'Apr 10-11, 2026', place: '3rd' },
   { id: 'S10', athleteId: 'TFRRS_8682755', name: 'Stefano Orlando', gender: 'M', classYear: 'JR-3', isActive: true, seasonType: 'INDOOR', seasonLabel: '2026 Indoor', eventId: 'IN_300M', eventName: '300m', markDisplay: '37.42', sortValue: 37.42, wind: '', isWindAided: false, isMultiSubEvent: false, meetName: 'Diplomat Open', meetDate: 'Dec 6, 2025', place: '5th' },
-  { id: 'S11', athleteId: 'TFRRS_8682755', name: 'Stefano Orlando', gender: 'M', classYear: 'JR-3', isActive: true, seasonType: 'INDOOR', seasonLabel: '2026 Indoor', eventId: 'IN_1000M', eventName: '1000m', markDisplay: '3:33.13', sortValue: 213.13, wind: '', isWindAided: false, isMultiSubEvent: true, parentMultiEvent: 'IN_HEP', meetName: 'Centennial Conference Indoor Championships', meetDate: 'Feb 28, 2026', place: '7th' },
-  { id: 'S12', athleteId: 'TFRRS_8291044', name: 'Lillian Boudreau', gender: 'W', classYear: 'SR-4', isActive: true, seasonType: 'OUTDOOR', seasonLabel: '2026 Outdoor', eventId: 'OUT_100M', eventName: '100m', markDisplay: '12.48', sortValue: 12.48, wind: '+1.1', isWindAided: false, isMultiSubEvent: false, meetName: 'Centennial Conference Championships', meetDate: 'May 2, 2026', place: '2nd' },
-  { id: 'S13', athleteId: 'TFRRS_8301922', name: 'Caryn Rippey', gender: 'W', classYear: 'SR-4', isActive: true, seasonType: 'XC', seasonLabel: '2025 Cross Country', eventId: 'XC_6K', eventName: '6K', markDisplay: '22:14.20', sortValue: 1334.2, wind: '', isWindAided: false, isMultiSubEvent: false, meetName: 'NCAA Mid-Atlantic Regional', meetDate: 'Nov 15, 2025', place: '18th' },
-  { id: 'S14', athleteId: 'TFRRS_7912088', name: 'Michael Miller', gender: 'M', classYear: 'SR-4', isActive: false, seasonType: 'XC', seasonLabel: '2024 Cross Country', eventId: 'XC_8K', eventName: '8K', markDisplay: '25:48.10', sortValue: 1548.1, wind: '', isWindAided: false, isMultiSubEvent: false, meetName: 'Paul Short Run', meetDate: 'Oct 5, 2024', place: '42nd' }
+  { id: 'S11', athleteId: 'TFRRS_8682755', name: 'Stefano Orlando', gender: 'M', classYear: 'JR-3', isActive: true, seasonType: 'INDOOR', seasonLabel: '2026 Indoor', eventId: 'IN_600M', eventName: '600m', markDisplay: '1:26.15', sortValue: 86.15, wind: '', isWindAided: false, isMultiSubEvent: false, meetName: 'Bison Opener', meetDate: 'Dec 5, 2025', place: '4th' },
+  { id: 'S12', athleteId: 'TFRRS_8682755', name: 'Stefano Orlando', gender: 'M', classYear: 'JR-3', isActive: true, seasonType: 'INDOOR', seasonLabel: '2026 Indoor', eventId: 'IN_1000M', eventName: '1000m (Multi)', markDisplay: '3:33.13', sortValue: 213.13, wind: '', isWindAided: false, isMultiSubEvent: true, parentMultiEvent: 'IN_HEP', meetName: 'Centennial Conference Indoor Championships', meetDate: 'Feb 28, 2026', place: '7th' },
+  { id: 'S13', athleteId: 'TFRRS_RELAY_1', name: 'Gettysburg Distance Relay', gender: 'M', classYear: '', isActive: true, seasonType: 'INDOOR', seasonLabel: '2026 Indoor', eventId: 'IN_4X1600', eventName: '4x1600m Relay', markDisplay: '18:12.40', sortValue: 1092.4, wind: '', isWindAided: false, isMultiSubEvent: false, meetName: 'Penn State National Open', meetDate: 'Jan 31, 2026', place: '3rd' },
+  { id: 'S14', athleteId: 'TFRRS_8291044', name: 'Lillian Boudreau', gender: 'W', classYear: 'SR-4', isActive: true, seasonType: 'OUTDOOR', seasonLabel: '2026 Outdoor', eventId: 'OUT_100M', eventName: '100m', markDisplay: '12.48', sortValue: 12.48, wind: '+1.1', isWindAided: false, isMultiSubEvent: false, meetName: 'Centennial Conference Championships', meetDate: 'May 2, 2026', place: '2nd' },
+  { id: 'S15', athleteId: 'TFRRS_8301922', name: 'Caryn Rippey', gender: 'W', classYear: 'SR-4', isActive: true, seasonType: 'XC', seasonLabel: '2025 Cross Country', eventId: 'XC_6K', eventName: '6K', markDisplay: '22:14.20', sortValue: 1334.2, wind: '', isWindAided: false, isMultiSubEvent: false, meetName: 'NCAA Mid-Atlantic Regional', meetDate: 'Nov 15, 2025', place: '18th' },
+  { id: 'S16', athleteId: 'TFRRS_7912088', name: 'Michael Miller', gender: 'M', classYear: 'SR-4', isActive: false, seasonType: 'XC', seasonLabel: '2024 Cross Country', eventId: 'XC_8K', eventName: '8K', markDisplay: '25:48.10', sortValue: 1548.1, wind: '', isWindAided: false, isMultiSubEvent: false, meetName: 'Paul Short Run', meetDate: 'Oct 5, 2024', place: '42nd' }
 ];
 
 // ============================================================================
-// 2. TSV PARSER (GOOGLE SHEETS COPY-PASTE) & RECORD BOOK ENGINE
+// 2. PARSING, NORMALIZATION & LIVE / POST-MEET ANALYTICS HELPERS
 // ============================================================================
+function metersToFeetInches(meters) {
+  const totalInches = meters / 0.0254;
+  let feet = Math.floor(totalInches / 12);
+  let inches = Math.round((totalInches - feet * 12) * 4) / 4;
+  if (inches >= 12) {
+    feet += 1;
+    inches = 0;
+  }
+  const inchStr = inches % 1 === 0 ? String(inches) : inches.toFixed(2).replace(/\.?0+$/, '');
+  return `${feet}' ${inchStr}"`;
+}
+
+function parseMarkValue(rawMark, eventType) {
+  const str = String(rawMark || '').trim();
+  if (!str || /^(?:DNS|DNF|DQ|NH|FOUL|ND|FS|--)$/i.test(str)) return null;
+
+  if (eventType === 'MULTI') {
+    const pts = parseInt(str.replace(/[^\d]/g, ''), 10);
+    if (!pts || pts < 500) return null;
+    return { markDisplay: String(pts), secondaryDisplay: `${pts} pts`, sortValue: pts };
+  }
+
+  if (eventType === 'FIELD') {
+    const mMatch = str.match(/(\d{1,2}\.\d{2})\s*m?/i);
+    if (mMatch) {
+      const meters = parseFloat(mMatch[1]);
+      return {
+        markDisplay: `${meters.toFixed(2)}m`,
+        secondaryDisplay: metersToFeetInches(meters),
+        sortValue: meters
+      };
+    }
+    const impMatch = str.match(/(\d{1,3})['\-]\s*(\d{1,2}(?:\.\d+)?)"?/);
+    if (impMatch) {
+      const feet = parseInt(impMatch[1], 10);
+      const inches = parseFloat(impMatch[2]);
+      const meters = (feet * 12 + inches) * 0.0254;
+      return {
+        markDisplay: `${meters.toFixed(2)}m`,
+        secondaryDisplay: `${feet}' ${inches}"`,
+        sortValue: Number(meters.toFixed(4))
+      };
+    }
+    return null;
+  }
+
+  const timeMatch = str.match(/(?:(\d{1,2}):)?(\d{1,2}\.\d{1,2})/);
+  if (!timeMatch) return null;
+  const mins = timeMatch[1] ? parseInt(timeMatch[1], 10) : 0;
+  const secs = parseFloat(timeMatch[2]);
+  const totalSeconds = Number((mins * 60 + secs).toFixed(3));
+  const markDisplay =
+    mins > 0 ? `${mins}:${secs < 10 ? '0' : ''}${secs.toFixed(2)}` : secs.toFixed(2);
+
+  return { markDisplay, secondaryDisplay: '', sortValue: totalSeconds };
+}
+
+function normalizeNameKey(name) {
+  return String(name || '')
+    .toLowerCase()
+    .replace(/[^a-z\s]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+// Parse 21-column TSV copied directly from Google Sheets Master_Performances
 function parseMasterTsv(rawTsv) {
   const lines = String(rawTsv || '')
     .split(/\r?\n/)
@@ -208,8 +283,6 @@ function parseMasterTsv(rawTsv) {
   for (let i = 0; i < lines.length; i++) {
     const cols = lines[i].split('\t');
     if (cols.length < 12) continue;
-
-    // Skip header row if copied from Master_Performances
     if (i === 0 && /^(?:dedupkey|id)$/i.test(cols[0].trim())) continue;
 
     const dedupKey = cols[0].trim();
@@ -237,8 +310,6 @@ function parseMasterTsv(rawTsv) {
     const sourceUrl = (cols[20] || '').trim();
 
     if (!markDisplay || !Number.isFinite(sortValue) || sortValue <= 0) continue;
-
-    // Sanitize Firestore document ID (no forward slashes or invalid path characters)
     const safeDocId = dedupKey.replace(/[\/\\#?[\]]/g, '_');
 
     parsed.push({
@@ -269,6 +340,281 @@ function parseMasterTsv(rawTsv) {
   return parsed;
 }
 
+// Universal Smart-Paste parser for raw scoreboard / TFRRS / Flash Results / DirectAthletics text
+const SMART_EVENT_PATTERNS = [
+  { re: /\b60\s*m(?:eter)?s?\s*hurdle|\b60h\b/i, code: '60H', name: '60m Hurdles', type: 'TRACK' },
+  { re: /\b60\s*m(?:eter)?s?\b/i, code: '60M', name: '60m', type: 'TRACK' },
+  { re: /\b100\s*m(?:eter)?s?\s*hurdle|\b100h\b/i, code: '100H', name: '100m Hurdles', type: 'TRACK' },
+  { re: /\b110\s*m(?:eter)?s?\s*hurdle|\b110h\b/i, code: '110H', name: '110m Hurdles', type: 'TRACK' },
+  { re: /\b100\s*m(?:eter)?s?\b/i, code: '100M', name: '100m', type: 'TRACK' },
+  { re: /\b200\s*m(?:eter)?s?\b/i, code: '200M', name: '200m', type: 'TRACK' },
+  { re: /\b300\s*m(?:eter)?s?\b/i, code: '300M', name: '300m', type: 'TRACK' },
+  { re: /\b400\s*m(?:eter)?s?\s*hurdle|\b400h\b/i, code: '400H', name: '400m Hurdles', type: 'TRACK' },
+  { re: /\b400\s*m(?:eter)?s?\b/i, code: '400M', name: '400m', type: 'TRACK' },
+  { re: /\b500\s*m(?:eter)?s?\b/i, code: '500M', name: '500m', type: 'TRACK' },
+  { re: /\b600\s*m(?:eter)?s?\b/i, code: '600M', name: '600m', type: 'TRACK' },
+  { re: /\b800\s*m(?:eter)?s?\b/i, code: '800M', name: '800m', type: 'TRACK' },
+  { re: /\b1000\s*m(?:eter)?s?\b/i, code: '1000M', name: '1000m', type: 'TRACK' },
+  { re: /\b1500\s*m(?:eter)?s?\b/i, code: '1500M', name: '1500m', type: 'TRACK' },
+  { re: /\bmile\b/i, code: 'MILE', name: 'Mile', type: 'TRACK' },
+  { re: /\b3000\s*m(?:eter)?s?\s*steeple|\bsteeple/i, code: '3000S', name: '3000m Steeplechase', type: 'TRACK' },
+  { re: /\b3000\s*m(?:eter)?s?\b|\b3k\b/i, code: '3000M', name: '3000m', type: 'TRACK' },
+  { re: /\b5000\s*m(?:eter)?s?\b|\b5k\b/i, code: '5000M', name: '5000m', type: 'TRACK' },
+  { re: /\b6000\s*m(?:eter)?s?\b|\b6k\b/i, code: '6K', name: '6K', type: 'TRACK' },
+  { re: /\b8000\s*m(?:eter)?s?\b|\b8k\b/i, code: '8K', name: '8K', type: 'TRACK' },
+  { re: /\b10000\s*m(?:eter)?s?\b|\b10k\b/i, code: '10000M', name: '10000m', type: 'TRACK' },
+  { re: /4\s*x\s*100/i, code: '4X100', name: '4x100m Relay', type: 'TRACK', isRelay: true },
+  { re: /4\s*x\s*200/i, code: '4X200', name: '4x200m Relay', type: 'TRACK', isRelay: true },
+  { re: /4\s*x\s*400/i, code: '4X400', name: '4x400m Relay', type: 'TRACK', isRelay: true },
+  { re: /4\s*x\s*800/i, code: '4X800', name: '4x800m Relay', type: 'TRACK', isRelay: true },
+  { re: /4\s*x\s*1600/i, code: '4X1600', name: '4x1600m Relay', type: 'TRACK', isRelay: true },
+  { re: /distance medley|\bdmr\b/i, code: 'DMR', name: 'Distance Medley Relay', type: 'TRACK', isRelay: true },
+  { re: /high jump|\bhj\b/i, code: 'HJ', name: 'High Jump', type: 'FIELD' },
+  { re: /pole vault|\bpv\b/i, code: 'PV', name: 'Pole Vault', type: 'FIELD' },
+  { re: /long jump|\blj\b/i, code: 'LJ', name: 'Long Jump', type: 'FIELD' },
+  { re: /triple jump|\btj\b/i, code: 'TJ', name: 'Triple Jump', type: 'FIELD' },
+  { re: /shot put|\bsp\b/i, code: 'SP', name: 'Shot Put', type: 'FIELD' },
+  { re: /discus|\bdt\b/i, code: 'DT', name: 'Discus', type: 'FIELD' },
+  { re: /hammer|\bht\b/i, code: 'HT', name: 'Hammer Throw', type: 'FIELD' },
+  { re: /javelin|\bjt\b/i, code: 'JT', name: 'Javelin', type: 'FIELD' },
+  { re: /weight throw|\bwt\b/i, code: 'WT', name: 'Weight Throw', type: 'FIELD' },
+  { re: /decathlon|\bdec\b/i, code: 'DEC', name: 'Decathlon', type: 'MULTI' },
+  { re: /heptathlon|\bhep\b/i, code: 'HEP', name: 'Heptathlon', type: 'MULTI' },
+  { re: /pentathlon|\bpent\b/i, code: 'PENT', name: 'Pentathlon', type: 'MULTI' }
+];
+
+function parseSmartMeetText(rawText, { seasonType = 'OUTDOOR', meetName = 'Live / Staged Meet', meetDate = '2026', rosterMap }) {
+  const lines = String(rawText || '')
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+  let currentGender = 'M';
+  let currentEvent = null;
+  let currentRound = 'Finals';
+  const results = [];
+
+  lines.forEach((line, idx) => {
+    // Detect event header lines (e.g., "Men's 100m Finals", "Women High Jump", "100 Meters")
+    const evMatch = SMART_EVENT_PATTERNS.find((p) => p.re.test(line));
+    const looksLikeHeader =
+      evMatch &&
+      !/\bgettysburg\b/i.test(line) &&
+      (line.length < 55 || /\b(?:men|women|prelim|final|event)\b/i.test(line));
+
+    if (looksLikeHeader) {
+      currentEvent = evMatch;
+      if (/\b(?:women|female)\b/i.test(line)) currentGender = 'W';
+      else if (/\b(?:men|male)\b/i.test(line)) currentGender = 'M';
+      currentRound = /prelim|trial/i.test(line) && !/final/i.test(line) ? 'Prelims' : 'Finals';
+      return;
+    }
+
+    if (!currentEvent) return;
+
+    // Parse result rows (either tab-delimited or space-delimited scoreboard lines)
+    // Examples:
+    // "1  Orlando, Stefano   JR   Gettysburg   11.58   +0.1"
+    // "4  Stefano Orlando   Gettysburg   11.58"
+    const cols = line.includes('\t') ? line.split('\t').map((c) => c.trim()) : null;
+    let place = '';
+    let athleteName = '';
+    let classYear = '';
+    let rawMark = '';
+    let wind = '';
+
+    if (cols && cols.length >= 3) {
+      const hasTeamCol = cols.some((c) => /gettysburg/i.test(c));
+      if (!hasTeamCol && cols.length >= 4) return; // Skip non-Gettysburg rows if team column exists
+      place = /^\d+/.test(cols[0]) ? cols[0] : '';
+      const nameCandidate = cols.find(
+        (c, ci) =>
+          ci <= 2 &&
+          /[a-zA-Z]{2,}/.test(c) &&
+          !/gettysburg/i.test(c) &&
+          !/^(?:FR|SO|JR|SR)(?:-\d)?$/i.test(c)
+      );
+      athleteName = nameCandidate || '';
+      const yrCol = cols.find((c) => /^(?:FR|SO|JR|SR)(?:-\d)?$/i.test(c));
+      classYear = yrCol || '';
+      const markCol = cols.find(
+        (c) =>
+          c !== place &&
+          c !== athleteName &&
+          !/gettysburg/i.test(c) &&
+          parseMarkValue(c, currentEvent.type) !== null
+      );
+      rawMark = markCol || '';
+      const windCol = cols.find((c) => /^[+-]?\d\.\d$/.test(c) && c !== rawMark);
+      wind = windCol || '';
+    } else {
+      // Space-separated scoreboard line
+      if (/team/i.test(line) && !/gettysburg/i.test(line) && /\b(?:dickinson|f&m|johns hopkins|ursinus|muhlenberg|swarthmore|haverford|mcdaniel|bryn mawr)\b/i.test(line)) {
+        return;
+      }
+      const placeMatch = line.match(/^(\d{1,3})(?:st|nd|rd|th|\.)?\s+/i);
+      if (placeMatch) place = placeMatch[1];
+
+      const windMatch = line.match(/\(([+-]?\d\.\d)\)|\s([+-]\d\.\d)\s*$/);
+      if (windMatch) wind = windMatch[1] || windMatch[2] || '';
+
+      const cleaned = line
+        .replace(/^(\d{1,3})(?:st|nd|rd|th|\.)?\s+/i, '')
+        .replace(/\bGettysburg(?:\s+College)?\b/i, ' ')
+        .replace(/\([+-]?\d\.\d\)/g, ' ')
+        .replace(/\s[+-]\d\.\d\s*$/g, ' ')
+        .trim();
+
+      const yrMatch = cleaned.match(/\b((?:FR|SO|JR|SR)(?:-\d)?)\b/i);
+      if (yrMatch) classYear = yrMatch[1].toUpperCase();
+
+      const markTokenMatch = cleaned.match(/(\d{1,2}:\d{2}\.\d{1,2}|\d{1,3}\.\d{2}m?|\d{1,2}['\-]\d{1,2}(?:\.\d+)?"?|\b\d{4,5}\b)/);
+      if (!markTokenMatch) return;
+      rawMark = markTokenMatch[1];
+
+      athleteName = cleaned
+        .replace(rawMark, ' ')
+        .replace(/\b(?:FR|SO|JR|SR)(?:-\d)?\b/gi, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+    }
+
+    // Convert "Last, First" -> "First Last"
+    if (athleteName.includes(',')) {
+      const [last, first] = athleteName.split(',').map((s) => s.trim());
+      if (first && last) athleteName = `${first} ${last}`;
+    }
+
+    const parsedMark = parseMarkValue(rawMark, currentEvent.type);
+    if (!parsedMark) return;
+
+    const finalName = currentEvent.isRelay
+      ? athleteName || 'Gettysburg Relay'
+      : athleteName;
+    if (!finalName) return;
+
+    const matchedRoster = rosterMap?.get(normalizeNameKey(finalName));
+    const prefix = seasonType === 'XC' ? 'XC' : seasonType === 'INDOOR' ? 'IN' : 'OUT';
+    const eventId = seasonType === 'XC' && /^XC_/.test(currentEvent.code)
+      ? currentEvent.code
+      : `${prefix}_${currentEvent.code}`;
+
+    const isWindAided = wind !== '' && parseFloat(wind) > 2.0;
+    const athleteId = matchedRoster?.athleteId || `STAGE_${normalizeNameKey(finalName).replace(/\s+/g, '_')}`;
+
+    results.push({
+      id: `${athleteId}|${meetDate}|${eventId}|${parsedMark.markDisplay}|${idx}`.replace(/[\/\\#?[\]]/g, '_'),
+      athleteId,
+      name: matchedRoster?.name || finalName,
+      classYear: classYear || matchedRoster?.classYear || '',
+      gender: currentGender,
+      seasonType,
+      seasonLabel: `2026 ${seasonType === 'INDOOR' ? 'Indoor' : seasonType === 'XC' ? 'Cross Country' : 'Outdoor'}`,
+      eventId,
+      eventName: currentEvent.name,
+      eventType: currentEvent.type,
+      markDisplay: parsedMark.markDisplay,
+      secondaryDisplay: parsedMark.secondaryDisplay,
+      sortValue: parsedMark.sortValue,
+      wind,
+      isWindAided,
+      roundLabel: currentRound,
+      isMultiSubEvent: false,
+      parentMultiEvent: '',
+      meetName,
+      meetDate,
+      place,
+      isActive: true
+    });
+  });
+
+  return results;
+}
+
+// Evaluate live or staged marks against historical database for SR / FR / Top-10 / PR / SB / CC badges
+function evaluateMarksAgainstHistory(incomingMarks, historicalPerformances) {
+  return incomingMarks.map((m) => {
+    const meta = EVENTS_CATALOG.find((ev) => ev.gender === m.gender && ev.eventId === m.eventId);
+    const isDesc = meta?.type === 'FIELD' || meta?.type === 'MULTI' || m.eventType === 'FIELD' || m.eventType === 'MULTI';
+    const isBetter = (a, b) => (isDesc ? a > b : a < b);
+
+    const officialEventMarks = historicalPerformances.filter(
+      (p) =>
+        p.gender === m.gender &&
+        p.eventId === m.eventId &&
+        !p.isWindAided &&
+        Number.isFinite(Number(p.sortValue)) &&
+        Number(p.sortValue) > 0
+    );
+
+    const bestByAthlete = new Map();
+    officialEventMarks.forEach((p) => {
+      const key = p.athleteId || p.name;
+      const prev = bestByAthlete.get(key);
+      if (!prev || isBetter(p.sortValue, prev.sortValue)) {
+        bestByAthlete.set(key, p);
+      }
+    });
+
+    const topPerformers = Array.from(bestByAthlete.values()).sort((a, b) =>
+      isDesc ? b.sortValue - a.sortValue : a.sortValue - b.sortValue
+    );
+
+    let allTimeRank = null;
+    let isSchoolRecord = false;
+    let isFreshmanRecord = false;
+
+    if (!m.isWindAided) {
+      const betterCount = topPerformers.filter(
+        (p) => (p.athleteId || p.name) !== (m.athleteId || m.name) && isBetter(p.sortValue, m.sortValue)
+      ).length;
+      if (betterCount < 10) allTimeRank = betterCount + 1;
+      if (allTimeRank === 1) isSchoolRecord = true;
+
+      if (/^FR/i.test(String(m.classYear || ''))) {
+        const bestFr = officialEventMarks
+          .filter((p) => /^FR/i.test(String(p.classYear || '')))
+          .reduce((best, p) => (!best || isBetter(p.sortValue, best.sortValue) ? p : best), null);
+        if (!bestFr || isBetter(m.sortValue, bestFr.sortValue)) {
+          isFreshmanRecord = true;
+        }
+      }
+    }
+
+    const athleteMarks = historicalPerformances.filter(
+      (p) =>
+        (p.athleteId === m.athleteId || normalizeNameKey(p.name) === normalizeNameKey(m.name)) &&
+        p.eventId === m.eventId
+    );
+    const careerBest = athleteMarks.reduce(
+      (best, p) => (!best || isBetter(p.sortValue, best.sortValue) ? p : best),
+      null
+    );
+    const seasonBest = athleteMarks
+      .filter((p) => String(p.seasonLabel || p.meetDate || '').includes('2026'))
+      .reduce((best, p) => (!best || isBetter(p.sortValue, best.sortValue) ? p : best), null);
+
+    const isCareerPR = Boolean(careerBest && isBetter(m.sortValue, careerBest.sortValue));
+    const isSeasonBest = !isCareerPR && Boolean(seasonBest && isBetter(m.sortValue, seasonBest.sortValue));
+
+    let meetsCC = false;
+    if (meta?.ccStandard && !m.isWindAided) {
+      meetsCC = isDesc ? m.sortValue >= meta.ccStandard : m.sortValue <= meta.ccStandard;
+    }
+
+    return {
+      ...m,
+      isSchoolRecord,
+      isFreshmanRecord,
+      allTimeRank,
+      isCareerPR,
+      isSeasonBest,
+      meetsCC,
+      previousBest: careerBest ? careerBest.markDisplay : null
+    };
+  });
+}
+
 function computeRecordBook({
   performances,
   eventMeta,
@@ -276,7 +622,7 @@ function computeRecordBook({
   windLegalOnly = false,
   currentSeasonOnly = false,
   currentYear = '2026',
-  limit = 25
+  limit = 10
 }) {
   if (!eventMeta) return { rows: [], schoolRecord: null, freshmanRecord: null, ccQualifiersCount: 0 };
 
@@ -354,21 +700,23 @@ function computeRecordBook({
 }
 
 // ============================================================================
-// 3. MAIN COMMAND CENTER COMPONENT
+// 3. MAIN COMMAND CENTER COMPONENT (3-PILLAR SWIMMING UX)
 // ============================================================================
 export default function App() {
   const [performances, setPerformances] = useState([]);
   const [loading, setLoading] = useState(true);
   const [isFallbackMode, setIsFallbackMode] = useState(false);
-  const [statusMessage, setStatusMessage] = useState('Connecting to Firebase (xctf-records)...');
 
-  // Paste-Import Modal State
-  const [showImportModal, setShowImportModal] = useState(false);
-  const [pasteText, setPasteText] = useState('');
-  const [importing, setImporting] = useState(false);
-  const [importProgress, setImportProgress] = useState('');
+  // Navigation Section ('home' | 'records' | 'inmeet' | 'postmeet')
+  const [activeSection, setActiveSection] = useState('home');
 
-  // Filters
+  // Google Sheets Sync Modal State
+  const [showSheetsModal, setShowSheetsModal] = useState(false);
+  const [sheetsPasteText, setSheetsPasteText] = useState('');
+  const [syncingSheets, setSyncingSheets] = useState(false);
+  const [sheetsSyncProgress, setSheetsSyncProgress] = useState('');
+
+  // Pillar 1: Record Book Filters
   const [gender, setGender] = useState('M');
   const [season, setSeason] = useState('OUTDOOR');
   const [category, setCategory] = useState('ALL');
@@ -376,11 +724,34 @@ export default function App() {
   const [scope, setScope] = useState('PERFORMERS');
   const [windLegalOnly, setWindLegalOnly] = useState(false);
   const [currentSeasonOnly, setCurrentSeasonOnly] = useState(false);
+  const [topLimit, setTopLimit] = useState(10);
+
+  // Pillar 2: In-Meet Tools & AthleticLIVE State
+  const [athleticLiveUrl, setAthleticLiveUrl] = useState('https://lexicontiming.com/meets/67372');
+  const [fetchingLive, setFetchingLive] = useState(false);
+  const [liveError, setLiveError] = useState('');
+  const [liveSmartPaste, setLiveSmartPaste] = useState('');
+  const [liveSeasonType, setLiveSeasonType] = useState('OUTDOOR');
+  const [liveMeetTitle, setLiveMeetTitle] = useState('Live Meet Overlay');
+  const [liveRawMarks, setLiveRawMarks] = useState([]);
+  const [deckSearchQuery, setDeckSearchQuery] = useState('');
+
+  // Pillar 3: Post-Meet Import, Commit & SID Recap State
+  const [postMeetName, setPostMeetName] = useState('Centennial Conference Outdoor Championships');
+  const [postMeetDate, setPostMeetDate] = useState('May 2, 2026');
+  const [postMeetSeason, setPostMeetSeason] = useState('OUTDOOR');
+  const [postMeetPaste, setPostMeetPaste] = useState('');
+  const [stagedPostMarks, setStagedPostMarks] = useState([]);
+  const [committingPost, setCommittingPost] = useState(false);
+  const [postCommitMessage, setPostCommitMessage] = useState('');
+  const [copiedRecap, setCopiedRecap] = useState(false);
+
+  // Global Athlete Search & Dossier Modal
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedAthlete, setSelectedAthlete] = useState(null);
   const [copiedHtml, setCopiedHtml] = useState(false);
 
-  // Load performances from Firestore (with preview fallback if empty/sandboxed)
+  // Load performances from Firestore (xctf-records)
   async function fetchFromFirebase() {
     setLoading(true);
     try {
@@ -391,16 +762,13 @@ export default function App() {
       if (loaded.length > 0) {
         setPerformances(loaded);
         setIsFallbackMode(false);
-        setStatusMessage(`Firebase Connected (xctf-records) • ${loaded.length.toLocaleString()} Gettysburg Marks`);
       } else {
         setPerformances(FALLBACK_SAMPLE);
         setIsFallbackMode(true);
-        setStatusMessage('Preview Seed Active (Firestore Empty) • Click "Import from Sheets" to load Master_Performances');
       }
-    } catch (err) {
+    } catch (_) {
       setPerformances(FALLBACK_SAMPLE);
       setIsFallbackMode(true);
-      setStatusMessage(`Preview Seed Active (${err.message})`);
     } finally {
       setLoading(false);
     }
@@ -410,26 +778,53 @@ export default function App() {
     fetchFromFirebase();
   }, []);
 
-  // Batch upload pasted 21-column TSV rows to Firestore (450 docs per batch)
-  async function handleImportPaste() {
-    const records = parseMasterTsv(pasteText);
-    if (records.length === 0) {
-      setImportProgress('No valid 21-column rows detected. Copy directly from Master_Performances (Columns A–U).');
+  // Roster Lookup Map (by normalized name)
+  const rosterByName = useMemo(() => {
+    const map = new Map();
+    performances.forEach((p) => {
+      if (!p.name || p.isRelay) return;
+      const key = normalizeNameKey(p.name);
+      const prev = map.get(key);
+      if (!prev || p.isActive) {
+        map.set(key, {
+          athleteId: p.athleteId,
+          name: p.name,
+          gender: p.gender,
+          classYear: p.classYear,
+          isActive: Boolean(p.isActive)
+        });
+      }
+    });
+    return map;
+  }, [performances]);
+
+  const activeRosterCount = useMemo(() => {
+    let count = 0;
+    rosterByName.forEach((a) => {
+      if (a.isActive) count += 1;
+    });
+    return count;
+  }, [rosterByName]);
+
+  // Parsed preview count for Sheets Sync Modal
+  const parsedSheetsRows = useMemo(() => parseMasterTsv(sheetsPasteText), [sheetsPasteText]);
+
+  async function handleSyncSheetsToFirebase() {
+    if (parsedSheetsRows.length === 0) {
+      setSheetsSyncProgress('No valid 21-column rows detected. Copy directly from Master_Performances.');
       return;
     }
-
-    setImporting(true);
+    setSyncingSheets(true);
     const BATCH_SIZE = 450;
-    const totalBatches = Math.ceil(records.length / BATCH_SIZE);
-
+    const totalBatches = Math.ceil(parsedSheetsRows.length / BATCH_SIZE);
     try {
       for (let b = 0; b < totalBatches; b++) {
-        const chunk = records.slice(b * BATCH_SIZE, (b + 1) * BATCH_SIZE);
-        setImportProgress(
+        const chunk = parsedSheetsRows.slice(b * BATCH_SIZE, (b + 1) * BATCH_SIZE);
+        setSheetsSyncProgress(
           `Uploading batch ${b + 1} of ${totalBatches} (${Math.min(
             (b + 1) * BATCH_SIZE,
-            records.length
-          ).toLocaleString()} / ${records.length.toLocaleString()} rows)...`
+            parsedSheetsRows.length
+          ).toLocaleString()} / ${parsedSheetsRows.length.toLocaleString()} rows)...`
         );
         const batch = writeBatch(db);
         chunk.forEach((rec) => {
@@ -438,20 +833,19 @@ export default function App() {
         });
         await batch.commit();
       }
-      setImportProgress(`✓ Synced ${records.length.toLocaleString()} marks to Firebase (xctf-records)!`);
-      setPasteText('');
+      setSheetsSyncProgress(`✓ Synced ${parsedSheetsRows.length.toLocaleString()} marks to Firestore!`);
+      setSheetsPasteText('');
       await fetchFromFirebase();
-      setTimeout(() => {
-        setShowImportModal(false);
-        setImportProgress('');
-      }, 1100);
     } catch (err) {
-      setImportProgress(`Upload Error: ${err.message}`);
+      setSheetsSyncProgress(`Upload Error: ${err.message}`);
     } finally {
-      setImporting(false);
+      setSyncingSheets(false);
     }
   }
 
+  // ============================================================================
+  // PILLAR 1 COMPUTATIONS (RECORD BOOK)
+  // ============================================================================
   const filteredEvents = useMemo(() => {
     return EVENTS_CATALOG.filter((ev) => {
       if (ev.gender !== gender || ev.season !== season) return false;
@@ -471,6 +865,16 @@ export default function App() {
     [gender, eventId, filteredEvents]
   );
 
+  const markCountByEventId = useMemo(() => {
+    const counts = new Map();
+    performances.forEach((p) => {
+      if (p.gender === gender) {
+        counts.set(p.eventId, (counts.get(p.eventId) || 0) + 1);
+      }
+    });
+    return counts;
+  }, [performances, gender]);
+
   const { rows, schoolRecord, freshmanRecord, ccQualifiersCount } = useMemo(
     () =>
       computeRecordBook({
@@ -480,11 +884,309 @@ export default function App() {
         windLegalOnly,
         currentSeasonOnly,
         currentYear: '2026',
-        limit: 25
+        limit: topLimit
       }),
-    [performances, activeEventMeta, scope, windLegalOnly, currentSeasonOnly]
+    [performances, activeEventMeta, scope, windLegalOnly, currentSeasonOnly, topLimit]
   );
 
+  function handleCopySidearmHtml() {
+    const top10 = rows.slice(0, 10);
+    const title = `${gender === 'M' ? "Men's" : "Women's"} ${season} ${activeEventMeta?.name || ''} — All-Time Top 10`;
+    const htmlRows = top10
+      .map(
+        (r) =>
+          `<tr><td>${r.rankLabel}</td><td>${r.name}</td><td>${r.markDisplay}${
+            r.secondaryDisplay ? ` (${r.secondaryDisplay})` : ''
+          }</td><td>${r.meetName}</td><td>${r.meetDate}</td></tr>`
+      )
+      .join('\n');
+    const snippet = `<h3>${title}</h3>\n<table>\n<thead><tr><th>Rank</th><th>Athlete</th><th>Mark</th><th>Meet</th><th>Date</th></tr></thead>\n<tbody>\n${htmlRows}\n</tbody>\n</table>`;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(snippet).catch(() => {});
+    }
+    setCopiedHtml(true);
+    setTimeout(() => setCopiedHtml(false), 2000);
+  }
+
+  // ============================================================================
+  // PILLAR 2 COMPUTATIONS (IN-MEET TOOLS & ATHLETICLIVE)
+  // ============================================================================
+  async function handleFetchAthleticLive() {
+    if (!athleticLiveUrl.trim()) return;
+    setFetchingLive(true);
+    setLiveError('');
+    try {
+      const res = await fetch(
+        `/api/athleticlive?url=${encodeURIComponent(athleticLiveUrl.trim())}&team=Gettysburg`
+      );
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Proxy error');
+      if (!data.teamFound) {
+        setLiveError(`Gettysburg was not found on ${data.meetName || 'this meet'}.`);
+        setLiveRawMarks([]);
+        return;
+      }
+      setLiveMeetTitle(data.meetName || 'AthleticLIVE Meet');
+      setLiveSeasonType(data.isIndoor ? 'INDOOR' : 'OUTDOOR');
+
+      // Normalize entries from AthleticLIVE payload
+      const rawEntries = [];
+      const payload = data.rawTeamPayload || {};
+      if (Array.isArray(payload.results)) {
+        payload.results.forEach((r) => rawEntries.push(r));
+      } else if (Array.isArray(payload.events)) {
+        payload.events.forEach((ev) => {
+          (ev.results || ev.entries || []).forEach((r) => rawEntries.push({ ...r, event: ev }));
+        });
+      }
+
+      const prefix = data.isIndoor ? 'IN' : 'OUT';
+      const normalized = [];
+      rawEntries.forEach((entry, idx) => {
+        const evObj = entry.event || {};
+        const rawEvName = String(evObj.name || entry.event_name || '');
+        const genderRaw = String(evObj.gender || entry.gender || rawEvName);
+        const g = /\b(?:women|female|w)\b/i.test(genderRaw) ? 'W' : 'M';
+        const matchedEv = SMART_EVENT_PATTERNS.find((p) => p.re.test(rawEvName));
+        if (!matchedEv) return;
+        const parsed = parseMarkValue(entry.mark || entry.time || entry.distance || entry.result, matchedEv.type);
+        if (!parsed) return;
+        const athleteName = matchedEv.isRelay
+          ? 'Gettysburg Relay'
+          : String(entry.athlete_name || `${entry.first_name || ''} ${entry.last_name || ''}`.trim());
+        const matchedAth = rosterByName.get(normalizeNameKey(athleteName));
+        const windVal = entry.wind !== undefined && entry.wind !== null ? String(entry.wind) : '';
+        const eventId = `${prefix}_${matchedEv.code}`;
+        normalized.push({
+          id: `LIVE_${data.meetId}_${eventId}_${idx}`,
+          athleteId: matchedAth?.athleteId || `LIVE_${normalizeNameKey(athleteName)}`,
+          name: matchedAth?.name || athleteName,
+          classYear: entry.year || matchedAth?.classYear || '',
+          gender: g,
+          seasonType: data.isIndoor ? 'INDOOR' : 'OUTDOOR',
+          seasonLabel: `2026 ${data.isIndoor ? 'Indoor' : 'Outdoor'}`,
+          eventId,
+          eventName: matchedEv.name,
+          eventType: matchedEv.type,
+          markDisplay: parsed.markDisplay,
+          secondaryDisplay: parsed.secondaryDisplay,
+          sortValue: parsed.sortValue,
+          wind: windVal,
+          isWindAided: windVal !== '' && parseFloat(windVal) > 2.0,
+          roundLabel: /prelim|trial/i.test(String(evObj.round || entry.round || '')) ? 'Prelims' : 'Finals',
+          meetName: data.meetName || 'AthleticLIVE Meet',
+          meetDate: data.meetDate || '2026',
+          place: entry.place ? String(entry.place) : '',
+          isActive: true
+        });
+      });
+
+      setLiveRawMarks(normalized);
+      if (normalized.length === 0) {
+        setLiveError('Connected to meet, but no completed Gettysburg marks have posted yet.');
+      }
+    } catch (err) {
+      setLiveError(
+        `AthleticLIVE proxy unreachable (${err.message}). Use Smart-Paste below for instant live comparison.`
+      );
+    } finally {
+      setFetchingLive(false);
+    }
+  }
+
+  function handleParseLiveSmartPaste() {
+    const parsed = parseSmartMeetText(liveSmartPaste, {
+      seasonType: liveSeasonType,
+      meetName: liveMeetTitle,
+      meetDate: '2026',
+      rosterMap: rosterByName
+    });
+    setLiveRawMarks(parsed);
+  }
+
+  const evaluatedLiveMarks = useMemo(
+    () => evaluateMarksAgainstHistory(liveRawMarks, performances),
+    [liveRawMarks, performances]
+  );
+
+  // Deck Broadcaster Lookup (Active Athlete PRs & Top-10 Targets)
+  const deckAthleteCard = useMemo(() => {
+    const q = deckSearchQuery.trim().toLowerCase();
+    if (q.length < 2) return null;
+    const matched = performances.filter((p) => String(p.name || '').toLowerCase().includes(q));
+    if (matched.length === 0) return null;
+
+    const first = matched[0];
+    const athMarks = performances.filter(
+      (p) => p.athleteId === first.athleteId || p.name === first.name
+    );
+
+    const bestByEvent = new Map();
+    athMarks.forEach((m) => {
+      const meta = EVENTS_CATALOG.find((ev) => ev.gender === m.gender && ev.eventId === m.eventId);
+      const isDesc = meta?.type === 'FIELD' || meta?.type === 'MULTI';
+      const prev = bestByEvent.get(m.eventId);
+      if (!prev || (isDesc ? m.sortValue > prev.sortValue : m.sortValue < prev.sortValue)) {
+        bestByEvent.set(m.eventId, { ...m, meta });
+      }
+    });
+
+    // Compute #10 All-Time target mark for each of the athlete's events
+    const eventTargets = Array.from(bestByEvent.values()).map((pr) => {
+      const book = computeRecordBook({
+        performances,
+        eventMeta: pr.meta,
+        scope: 'PERFORMERS',
+        windLegalOnly: true,
+        limit: 10
+      });
+      const tenthMark = book.rows[9] || book.rows[book.rows.length - 1] || null;
+      return {
+        ...pr,
+        schoolRecord: book.schoolRecord,
+        tenthMark
+      };
+    });
+
+    return {
+      name: first.name,
+      gender: first.gender,
+      classYear: first.classYear,
+      isActive: Boolean(first.isActive),
+      eventTargets
+    };
+  }, [deckSearchQuery, performances]);
+
+  // ============================================================================
+  // PILLAR 3 COMPUTATIONS (POST-MEET IMPORT, COMMIT & SID RECAP)
+  // ============================================================================
+  function handleStagePostMeetPaste() {
+    const parsed = parseSmartMeetText(postMeetPaste, {
+      seasonType: postMeetSeason,
+      meetName: postMeetName,
+      meetDate: postMeetDate,
+      rosterMap: rosterByName
+    });
+    setStagedPostMarks(evaluateMarksAgainstHistory(parsed, performances));
+    setPostCommitMessage('');
+  }
+
+  function handlePromoteLiveToPostMeet() {
+    if (evaluatedLiveMarks.length === 0) return;
+    const updated = evaluatedLiveMarks.map((m) => ({
+      ...m,
+      meetName: postMeetName || m.meetName,
+      meetDate: postMeetDate || m.meetDate
+    }));
+    setStagedPostMarks(updated);
+    setActiveSection('postmeet');
+  }
+
+  async function handleCommitPostMeetToFirebase() {
+    if (stagedPostMarks.length === 0) return;
+    setCommittingPost(true);
+    try {
+      const batch = writeBatch(db);
+      stagedPostMarks.forEach((m) => {
+        const {
+          id,
+          isSchoolRecord,
+          isFreshmanRecord,
+          allTimeRank,
+          isCareerPR,
+          isSeasonBest,
+          meetsCC,
+          previousBest,
+          eventType,
+          roundLabel,
+          ...dbFields
+        } = m;
+        batch.set(doc(db, COLLECTION_NAME, id), dbFields, { merge: true });
+      });
+      await batch.commit();
+      setPostCommitMessage(
+        `✓ Committed ${stagedPostMarks.length} verified performances from "${postMeetName}" to Firestore!`
+      );
+      await fetchFromFirebase();
+    } catch (err) {
+      setPostCommitMessage(`Commit Error: ${err.message}`);
+    } finally {
+      setCommittingPost(false);
+    }
+  }
+
+  // Auto-generated Gettysburg Athletics SID Recap Notes
+  const sidRecapText = useMemo(() => {
+    if (stagedPostMarks.length === 0) return '';
+    const schoolRecs = stagedPostMarks.filter((m) => m.isSchoolRecord);
+    const freshRecs = stagedPostMarks.filter((m) => m.isFreshmanRecord && !m.isSchoolRecord);
+    const top10s = stagedPostMarks.filter((m) => m.allTimeRank && m.allTimeRank <= 10);
+    const prs = stagedPostMarks.filter((m) => m.isCareerPR);
+    const ccQuals = stagedPostMarks.filter((m) => m.meetsCC);
+    const winners = stagedPostMarks.filter((m) => /^1(?:st)?$/i.test(String(m.place || '').trim()));
+
+    const lines = [
+      `GETTYSBURG TRACK & FIELD — POST-MEET SID RECAP`,
+      `Meet: ${postMeetName} (${postMeetDate})`,
+      `Total Gettysburg Marks Evaluated: ${stagedPostMarks.length}`,
+      ``
+    ];
+
+    if (schoolRecs.length > 0) {
+      lines.push(`SCHOOL RECORDS (${schoolRecs.length}):`);
+      schoolRecs.forEach((m) =>
+        lines.push(`• ${m.name} (${m.gender === 'M' ? "Men's" : "Women's"} ${m.eventName}): ${m.markDisplay}`)
+      );
+      lines.push(``);
+    }
+
+    if (freshRecs.length > 0) {
+      lines.push(`FRESHMAN RECORDS (${freshRecs.length}):`);
+      freshRecs.forEach((m) =>
+        lines.push(`• ${m.name} (${m.gender === 'M' ? "Men's" : "Women's"} ${m.eventName}): ${m.markDisplay}`)
+      );
+      lines.push(``);
+    }
+
+    if (top10s.length > 0) {
+      lines.push(`ALL-TIME TOP-10 PROGRAM MARKS (${top10s.length}):`);
+      top10s.forEach((m) =>
+        lines.push(
+          `• #${m.allTimeRank} All-Time — ${m.name} (${m.gender === 'M' ? "Men's" : "Women's"} ${m.eventName}): ${m.markDisplay}`
+        )
+      );
+      lines.push(``);
+    }
+
+    if (winners.length > 0) {
+      lines.push(`EVENT WINNERS (${winners.length}):`);
+      winners.forEach((m) =>
+        lines.push(`• ${m.name} — ${m.gender === 'M' ? "Men's" : "Women's"} ${m.eventName} (${m.markDisplay})`)
+      );
+      lines.push(``);
+    }
+
+    if (prs.length > 0) {
+      lines.push(`CAREER PERSONAL BESTS (${prs.length}):`);
+      prs.forEach((m) =>
+        lines.push(
+          `• ${m.name} — ${m.eventName}: ${m.markDisplay}${m.previousBest ? ` (prev. ${m.previousBest})` : ''}`
+        )
+      );
+      lines.push(``);
+    }
+
+    if (ccQuals.length > 0) {
+      lines.push(`CENTENNIAL CONFERENCE CHAMPIONSHIP QUALIFIERS (${ccQuals.length}):`);
+      ccQuals.forEach((m) =>
+        lines.push(`• ${m.name} — ${m.gender === 'M' ? "Men's" : "Women's"} ${m.eventName} (${m.markDisplay})`)
+      );
+    }
+
+    return lines.join('\n').trim();
+  }, [stagedPostMarks, postMeetName, postMeetDate]);
+
+  // Global Athlete Autocomplete
   const athleteSearchResults = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     if (q.length < 2) return [];
@@ -506,6 +1208,7 @@ export default function App() {
     return Array.from(byId.values()).slice(0, 8);
   }, [searchQuery, performances]);
 
+  // Modal Dossier Data
   const modalDossier = useMemo(() => {
     if (!selectedAthlete) return null;
     const eventMap = new Map();
@@ -531,559 +1234,1302 @@ export default function App() {
     };
   }, [selectedAthlete, performances]);
 
-  function handleCopySidearmHtml() {
-    const top10 = rows.slice(0, 10);
-    const title = `${gender === 'M' ? "Men's" : "Women's"} ${season} ${activeEventMeta?.name || ''} — All-Time Top 10`;
-    const htmlRows = top10
-      .map(
-        (r) =>
-          `<tr><td>${r.rankLabel}</td><td>${r.name}</td><td>${r.markDisplay}${
-            r.secondaryDisplay ? ` (${r.secondaryDisplay})` : ''
-          }</td><td>${r.meetName}</td><td>${r.meetDate}</td></tr>`
-      )
-      .join('\n');
-    const snippet = `<h3>${title}</h3>\n<table>\n<thead><tr><th>Rank</th><th>Athlete</th><th>Mark</th><th>Meet</th><th>Date</th></tr></thead>\n<tbody>\n${htmlRows}\n</tbody>\n</table>`;
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(snippet).catch(() => {});
-    }
-    setCopiedHtml(true);
-    setTimeout(() => setCopiedHtml(false), 2000);
-  }
+  const activeMeetMarksCount = stagedPostMarks.length > 0 ? stagedPostMarks.length : evaluatedLiveMarks.length;
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 selection:bg-[#E87722] selection:text-white">
-      {/* Gettysburg Athletics Header */}
-      <header className="border-b border-slate-800 bg-gradient-to-r from-[#002F6C] via-[#002250] to-slate-950 px-6 py-4 shadow-lg">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4">
-          <div>
-            <div className="flex flex-wrap items-center gap-2.5">
-              <span className="rounded bg-[#E87722] px-2.5 py-0.5 text-xs font-black tracking-wider text-white shadow-sm">
-                GETTYSBURG
+    <div className="min-h-screen bg-slate-50 text-slate-900">
+      {/* =================================================================== */}
+      {/* TOP NAVIGATION BAR (SWIMMING COMMAND CENTER ARCHITECTURE)           */}
+      {/* =================================================================== */}
+      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur-xs">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+          <div className="flex items-center gap-3">
+            <button
+              onClick={() => setActiveSection('home')}
+              className="flex items-center gap-2.5 text-left"
+            >
+              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#002F6C] text-xs font-black tracking-tighter text-white shadow-xs">
+                GC
               </span>
-              <h1 className="text-lg font-extrabold tracking-tight text-white sm:text-xl">
-                Track &amp; Field / XC Command Center
-              </h1>
-              <span className="rounded-full border border-blue-400/30 bg-blue-950/60 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-blue-200">
-                xctf-records
-              </span>
-            </div>
-            <div className="mt-1.5 flex flex-wrap items-center gap-2.5 text-xs text-slate-300">
-              <span className="inline-flex items-center gap-1.5">
-                <Database className="h-3.5 w-3.5 text-orange-400" />
-                <span
-                  className={`h-2 w-2 rounded-full ${
-                    isFallbackMode ? 'bg-amber-400' : 'bg-emerald-400 animate-pulse'
-                  }`}
-                />
-                <span>{statusMessage}</span>
-              </span>
-              <button
-                onClick={() => setShowImportModal(true)}
-                className="inline-flex items-center gap-1.5 rounded-md bg-[#E87722] px-3 py-1 text-[11px] font-bold text-white shadow transition hover:bg-orange-500"
-              >
-                <Upload className="h-3.5 w-3.5" /> Import from Sheets
-              </button>
-            </div>
+              <div>
+                <div className="text-sm font-extrabold tracking-tight text-slate-900 sm:text-base">
+                  Gettysburg Track &amp; Field / XC
+                </div>
+                <div className="text-[11px] font-medium text-slate-500">
+                  Athletic Communications Command Center
+                </div>
+              </div>
+            </button>
+
+            {/* Compact Pillar Pill Nav */}
+            <nav className="ml-2 hidden items-center gap-1 rounded-xl bg-slate-100 p-1 md:flex">
+              {[
+                { id: 'home', label: 'Operations Hub', icon: Home },
+                { id: 'records', label: 'Record Book', icon: Trophy },
+                { id: 'inmeet', label: 'In-Meet & AthleticLIVE', icon: Sparkles },
+                { id: 'postmeet', label: 'Post-Meet & SID', icon: Award }
+              ].map((nav) => {
+                const Icon = nav.icon;
+                const active = activeSection === nav.id;
+                return (
+                  <button
+                    key={nav.id}
+                    onClick={() => setActiveSection(nav.id)}
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                      active
+                        ? 'bg-white text-[#002F6C] shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <Icon className={`h-3.5 w-3.5 ${active ? 'text-[#E87722]' : 'text-slate-400'}`} />
+                    {nav.label}
+                  </button>
+                );
+              })}
+            </nav>
           </div>
 
-          {/* Athlete Dossier Search */}
-          <div className="relative w-full sm:w-72">
-            <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search athlete dossier..."
-              className="w-full rounded-lg border border-slate-700 bg-slate-900/90 py-2 pl-8 pr-3 text-xs text-white placeholder-slate-400 focus:border-[#E87722] focus:outline-none"
-            />
-            {athleteSearchResults.length > 0 && (
-              <div className="absolute right-0 z-30 mt-1 w-full overflow-hidden rounded-lg border border-slate-700 bg-slate-900 shadow-2xl">
-                {athleteSearchResults.map((a) => (
-                  <button
-                    key={a.athleteId || a.name}
-                    onClick={() => {
-                      setSelectedAthlete(a);
-                      setSearchQuery('');
-                    }}
-                    className="flex w-full items-center justify-between border-b border-slate-800/70 px-3 py-2 text-left text-xs last:border-none hover:bg-slate-800"
-                  >
-                    <span className="font-semibold text-white">{a.name}</span>
-                    <span className="text-[11px] text-slate-400">
-                      {a.gender === 'M' ? 'Men' : 'Women'} {a.classYear ? `• ${a.classYear}` : ''}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            )}
+          {/* Right Controls: Quick Dossier Search + Sheets Sync */}
+          <div className="flex items-center gap-2">
+            <div className="relative hidden w-56 sm:block">
+              <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search athlete..."
+                className="w-full rounded-lg border border-slate-200 bg-slate-50 py-1.5 pl-8 pr-3 text-xs text-slate-900 placeholder-slate-400 focus:border-[#002F6C] focus:bg-white focus:outline-none"
+              />
+              {athleteSearchResults.length > 0 && (
+                <div className="absolute right-0 z-40 mt-1 w-64 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl">
+                  {athleteSearchResults.map((a) => (
+                    <button
+                      key={a.athleteId || a.name}
+                      onClick={() => {
+                        setSelectedAthlete(a);
+                        setSearchQuery('');
+                      }}
+                      className="flex w-full items-center justify-between border-b border-slate-100 px-3 py-2 text-left text-xs last:border-none hover:bg-orange-50"
+                    >
+                      <span className="font-bold text-[#002F6C]">{a.name}</span>
+                      <span className="text-[11px] text-slate-500">
+                        {a.gender === 'M' ? 'Men' : 'Women'} {a.classYear ? `• ${a.classYear}` : ''}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <button
+              onClick={() => setShowSheetsModal(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 shadow-2xs transition hover:border-[#E87722] hover:text-[#002F6C]"
+            >
+              <Upload className="h-3.5 w-3.5 text-[#E87722]" />
+              <span>Import from Sheets</span>
+            </button>
           </div>
         </div>
       </header>
 
-      <main className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6">
-        {/* Primary Gender / Season / Rule Controls */}
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900/80 p-3.5 shadow-md">
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex rounded-lg bg-slate-950 p-1 ring-1 ring-slate-800">
-              {[
-                { id: 'M', label: "Men's" },
-                { id: 'W', label: "Women's" }
-              ].map((g) => (
-                <button
-                  key={g.id}
-                  onClick={() => setGender(g.id)}
-                  className={`rounded-md px-3.5 py-1.5 text-xs font-bold transition ${
-                    gender === g.id ? 'bg-[#002F6C] text-white shadow' : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  {g.label}
-                </button>
-              ))}
-            </div>
-
-            <div className="inline-flex rounded-lg bg-slate-950 p-1 ring-1 ring-slate-800">
-              {[
-                { id: 'INDOOR', label: 'Indoor' },
-                { id: 'OUTDOOR', label: 'Outdoor' },
-                { id: 'XC', label: 'Cross Country' }
-              ].map((s) => (
-                <button
-                  key={s.id}
-                  onClick={() => {
-                    setSeason(s.id);
-                    setCategory('ALL');
-                  }}
-                  className={`rounded-md px-3.5 py-1.5 text-xs font-bold transition ${
-                    season === s.id ? 'bg-[#E87722] text-white shadow' : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  {s.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex rounded-lg bg-slate-950 p-1 ring-1 ring-slate-800">
-              {[
-                { id: 'PERFORMERS', label: 'Top Performers' },
-                { id: 'PERFORMANCES', label: 'Top Performances' }
-              ].map((sc) => (
-                <button
-                  key={sc.id}
-                  onClick={() => setScope(sc.id)}
-                  className={`rounded-md px-3 py-1.5 text-xs font-semibold transition ${
-                    scope === sc.id ? 'bg-slate-800 text-orange-300' : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  {sc.label}
-                </button>
-              ))}
-            </div>
-
-            <button
-              onClick={() => setWindLegalOnly((v) => !v)}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold ring-1 transition ${
-                windLegalOnly
-                  ? 'bg-emerald-500/20 text-emerald-300 ring-emerald-500/40'
-                  : 'bg-slate-950 text-slate-400 ring-slate-800 hover:text-white'
-              }`}
-            >
-              <Wind className="h-3.5 w-3.5" />
-              Wind-Legal Only (&le; +2.0)
-            </button>
-
-            <button
-              onClick={() => setCurrentSeasonOnly((v) => !v)}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold ring-1 transition ${
-                currentSeasonOnly
-                  ? 'bg-sky-500/20 text-sky-300 ring-sky-500/40'
-                  : 'bg-slate-950 text-slate-400 ring-slate-800 hover:text-white'
-              }`}
-            >
-              <Calendar className="h-3.5 w-3.5" />
-              2026 Season Only
-            </button>
-          </div>
-        </div>
-
-        {/* Event Category & Event Dropdowns */}
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
-          <div className="md:col-span-5">
-            <label className="mb-1 flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-slate-400">
-              <Layers className="h-3 w-3 text-[#E87722]" /> Event Group
-            </label>
-            <select
-              value={category}
-              onChange={(e) => setCategory(e.target.value)}
-              className="w-full rounded-lg border border-slate-800 bg-slate-900 px-3 py-2.5 text-xs font-semibold text-white focus:border-[#E87722] focus:outline-none"
-            >
-              {EVENT_CATEGORIES.map((cat) => (
-                <option key={cat} value={cat}>
-                  {cat}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="md:col-span-7">
-            <label className="mb-1 flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-slate-400">
-              <SlidersHorizontal className="h-3 w-3 text-[#E87722]" /> Event ({filteredEvents.length} available)
-            </label>
-            <select
-              value={eventId}
-              onChange={(e) => setEventId(e.target.value)}
-              className="w-full rounded-lg border border-slate-800 bg-slate-900 px-3 py-2.5 text-xs font-semibold text-white focus:border-[#E87722] focus:outline-none"
-            >
-              {filteredEvents.map((ev) => (
-                <option key={ev.eventId} value={ev.eventId}>
-                  {ev.name} {ev.category === 'Specialty / Non-Standard' ? '• [Specialty]' : ''}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-
-        {/* School Record, Freshman Record & CC Standards Cards */}
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-          <div className="rounded-xl border border-amber-500/30 bg-gradient-to-br from-amber-500/10 to-slate-900 p-4 shadow-md">
-            <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-amber-400">
-              <Trophy className="h-3.5 w-3.5" /> Gettysburg School Record
-            </div>
-            {schoolRecord ? (
-              <>
-                <div className="mt-1 flex items-baseline gap-2">
-                  <span className="font-mono text-2xl font-black text-white">{schoolRecord.markDisplay}</span>
-                  {schoolRecord.secondaryDisplay && (
-                    <span className="text-xs text-slate-300">({schoolRecord.secondaryDisplay})</span>
-                  )}
-                </div>
-                <div className="mt-1 text-xs text-slate-300">
-                  <button
-                    onClick={() => setSelectedAthlete(schoolRecord)}
-                    className="font-semibold text-white underline decoration-amber-500/50 hover:text-amber-300"
-                  >
-                    {schoolRecord.name}
-                  </button>{' '}
-                  • {schoolRecord.meetDate}
-                </div>
-              </>
-            ) : (
-              <div className="mt-2 text-xs text-slate-400">No wind-legal mark recorded yet</div>
-            )}
-          </div>
-
-          <div className="rounded-xl border border-sky-500/30 bg-gradient-to-br from-sky-500/10 to-slate-900 p-4 shadow-md">
-            <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-sky-400">
-              <UserCheck className="h-3.5 w-3.5" /> Freshman Record (FR-1)
-            </div>
-            {freshmanRecord ? (
-              <>
-                <div className="mt-1 flex items-baseline gap-2">
-                  <span className="font-mono text-2xl font-black text-white">{freshmanRecord.markDisplay}</span>
-                  {freshmanRecord.secondaryDisplay && (
-                    <span className="text-xs text-slate-300">({freshmanRecord.secondaryDisplay})</span>
-                  )}
-                </div>
-                <div className="mt-1 text-xs text-slate-300">
-                  <button
-                    onClick={() => setSelectedAthlete(freshmanRecord)}
-                    className="font-semibold text-white underline decoration-sky-500/50 hover:text-sky-300"
-                  >
-                    {freshmanRecord.name}
-                  </button>{' '}
-                  • {freshmanRecord.meetDate}
-                </div>
-              </>
-            ) : (
-              <div className="mt-2 text-xs text-slate-400">No FR-1 mark recorded yet</div>
-            )}
-          </div>
-
-          <div className="rounded-xl border border-emerald-500/30 bg-gradient-to-br from-emerald-500/10 to-slate-900 p-4 shadow-md">
-            <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-emerald-400">
-              <Medal className="h-3.5 w-3.5" /> 2026–27 Centennial Standard
-            </div>
-            {activeEventMeta?.ccDisplay ? (
-              <>
-                <div className="mt-1 flex items-baseline gap-2">
-                  <span className="font-mono text-2xl font-black text-white">{activeEventMeta.ccDisplay}</span>
-                  <span className="rounded bg-emerald-500/20 px-2 py-0.5 text-[11px] font-semibold text-emerald-300">
-                    {ccQualifiersCount} {scope === 'PERFORMERS' ? 'Athletes' : 'Marks'} Under
+      <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
+        {/* ==================================================================== */}
+        {/* HOME: 3-PILLAR COMMAND CENTER HUB (MATCHING SWIMMING COMMAND CENTER) */}
+        {/* ==================================================================== */}
+        {activeSection === 'home' && (
+          <div className="space-y-8">
+            {/* Dark Gradient Operations Hero Banner */}
+            <div className="rounded-2xl border border-slate-800 bg-gradient-to-br from-slate-900 via-[#002250] to-slate-900 p-6 text-white shadow-xl sm:p-8">
+              <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
+                <div className="max-w-2xl space-y-2">
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-orange-500/30 bg-orange-500/20 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-orange-300">
+                    Gettysburg Track &amp; Field / XC Operations Hub
                   </span>
+                  <h2 className="text-2xl font-extrabold tracking-tight sm:text-3xl">
+                    Program Record Book, Live Meet Overlay &amp; SID Analytics
+                  </h2>
+                  <p className="text-sm leading-relaxed text-slate-300">
+                    Explore Men&apos;s and Women&apos;s Indoor, Outdoor, and Cross Country All-Time Top-10
+                    lists, track live AthleticLIVE results on meet day, or parse final results into
+                    instant SID recaps and Firestore commits.
+                  </p>
                 </div>
-                <div className="mt-1 text-xs text-slate-300">
-                  NCAA DIII Selection: {activeEventMeta.ncaaNote || 'Top 22 Declared List'}
+
+                {/* 3 Live KPI Stat Tiles */}
+                <div className="grid shrink-0 grid-cols-3 gap-3 sm:gap-4">
+                  <div className="rounded-xl border border-white/10 bg-white/5 p-3.5 text-center">
+                    <div className="text-xl font-extrabold text-[#E87722] sm:text-2xl">
+                      {loading ? '...' : performances.length.toLocaleString()}
+                    </div>
+                    <div className="mt-0.5 text-[11px] font-medium text-slate-400">
+                      {isFallbackMode ? 'Seed Marks' : 'DB Marks'}
+                    </div>
+                  </div>
+                  <div className="rounded-xl border border-white/10 bg-white/5 p-3.5 text-center">
+                    <div className="text-xl font-extrabold text-emerald-400 sm:text-2xl">
+                      {loading ? '...' : activeRosterCount}
+                    </div>
+                    <div className="mt-0.5 text-[11px] font-medium text-slate-400">
+                      Active Roster
+                    </div>
+                  </div>
+                  <div className="rounded-xl border border-white/10 bg-white/5 p-3.5 text-center">
+                    <div className="text-xl font-extrabold text-sky-400 sm:text-2xl">
+                      {activeMeetMarksCount}
+                    </div>
+                    <div className="mt-0.5 text-[11px] font-medium text-slate-400">
+                      Meet Marks
+                    </div>
+                  </div>
                 </div>
-              </>
-            ) : (
-              <div className="mt-2 text-xs text-slate-400">
-                No automatic CC qualifying standard (Relay / Specialty / XC)
+              </div>
+            </div>
+
+            {/* 3-Pillar Grid */}
+            <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
+              {/* Pillar 1: Record Book / All-Time Top 10 */}
+              <div
+                onClick={() => setActiveSection('records')}
+                className="group flex cursor-pointer flex-col justify-between rounded-2xl border border-slate-200 bg-white p-6 shadow-sm transition hover:border-amber-500 hover:shadow-md"
+              >
+                <div className="space-y-3">
+                  <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-amber-50 text-amber-600 transition group-hover:bg-amber-500 group-hover:text-white">
+                    <Trophy className="h-6 w-6" />
+                  </div>
+                  <div className="text-xs font-bold uppercase tracking-wider text-amber-700">
+                    Pillar 1 • Program History
+                  </div>
+                  <h3 className="text-lg font-extrabold text-slate-900">
+                    Record Book &amp; All-Time Top 10
+                  </h3>
+                  <p className="text-xs leading-relaxed text-slate-600 sm:text-sm">
+                    Browse Men&apos;s and Women&apos;s Indoor, Outdoor, and XC All-Time Top-10
+                    leaderboards (including 300m–1000m, 4x1600m, and variable XC distances),
+                    Freshman records, and Centennial standards.
+                  </p>
+                </div>
+                <div className="mt-6 flex items-center justify-between border-t border-slate-100 pt-4 text-xs font-bold text-amber-700">
+                  <span>Open Record Book</span>
+                  <ArrowRight className="h-4 w-4 transition group-hover:translate-x-1" />
+                </div>
+              </div>
+
+              {/* Pillar 2: In-Meet Tools & AthleticLIVE */}
+              <div
+                onClick={() => setActiveSection('inmeet')}
+                className="group flex cursor-pointer flex-col justify-between rounded-2xl border border-slate-200 bg-white p-6 shadow-sm transition hover:border-indigo-500 hover:shadow-md"
+              >
+                <div className="space-y-3">
+                  <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 transition group-hover:bg-indigo-600 group-hover:text-white">
+                    <Sparkles className="h-6 w-6" />
+                  </div>
+                  <div className="text-xs font-bold uppercase tracking-wider text-indigo-700">
+                    Pillar 2 • Live Meet-Day &amp; Deck
+                  </div>
+                  <h3 className="text-lg font-extrabold text-slate-900">
+                    In-Meet Tools &amp; AthleticLIVE
+                  </h3>
+                  <p className="text-xs leading-relaxed text-slate-600 sm:text-sm">
+                    Fetch live Gettysburg results from AthleticLIVE URLs (e.g., Lexicon Timing) or
+                    paste scoreboard text to spot live PRs, Top-10 movements, and broadcaster
+                    career-best targets on deck.
+                  </p>
+                </div>
+                <div className="mt-6 flex items-center justify-between border-t border-slate-100 pt-4 text-xs font-bold text-indigo-700">
+                  <span>Launch Live Meet Console</span>
+                  <ArrowRight className="h-4 w-4 transition group-hover:translate-x-1" />
+                </div>
+              </div>
+
+              {/* Pillar 3: Post-Meet Import, Commit & SID Recap */}
+              <div
+                onClick={() => setActiveSection('postmeet')}
+                className="group flex cursor-pointer flex-col justify-between rounded-2xl border border-slate-200 bg-white p-6 shadow-sm transition hover:border-emerald-500 hover:shadow-md"
+              >
+                <div className="space-y-3">
+                  <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600 transition group-hover:bg-emerald-600 group-hover:text-white">
+                    <Award className="h-6 w-6" />
+                  </div>
+                  <div className="text-xs font-bold uppercase tracking-wider text-emerald-700">
+                    Pillar 3 • SID Recap &amp; Commit
+                  </div>
+                  <h3 className="text-lg font-extrabold text-slate-900">
+                    Post-Meet Import &amp; Recap
+                  </h3>
+                  <p className="text-xs leading-relaxed text-slate-600 sm:text-sm">
+                    Import and review final meet results, inspect automatic SR / FR / Top-10 / PR
+                    badges, generate formatted Gettysburg SID recap notes, and commit verified marks
+                    to Firestore.
+                  </p>
+                </div>
+                <div className="mt-6 flex items-center justify-between border-t border-slate-100 pt-4 text-xs font-bold text-emerald-700">
+                  <span>Open Post-Meet Suite</span>
+                  <ArrowRight className="h-4 w-4 transition group-hover:translate-x-1" />
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ==================================================================== */}
+        {/* PILLAR 1: RECORD BOOK & ALL-TIME TOP 10                              */}
+        {/* ==================================================================== */}
+        {activeSection === 'records' && (
+          <div className="space-y-5">
+            {/* Top Filter Ribbon */}
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex rounded-lg bg-slate-100 p-1">
+                  {[
+                    { id: 'M', label: "Men's" },
+                    { id: 'W', label: "Women's" }
+                  ].map((g) => (
+                    <button
+                      key={g.id}
+                      onClick={() => setGender(g.id)}
+                      className={`rounded-md px-3.5 py-1.5 text-xs font-bold transition ${
+                        gender === g.id
+                          ? 'bg-[#002F6C] text-white shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      {g.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="inline-flex rounded-lg bg-slate-100 p-1">
+                  {[
+                    { id: 'INDOOR', label: 'Indoor' },
+                    { id: 'OUTDOOR', label: 'Outdoor' },
+                    { id: 'XC', label: 'Cross Country' }
+                  ].map((s) => (
+                    <button
+                      key={s.id}
+                      onClick={() => {
+                        setSeason(s.id);
+                        setCategory('ALL');
+                      }}
+                      className={`rounded-md px-3.5 py-1.5 text-xs font-bold transition ${
+                        season === s.id
+                          ? 'bg-[#E87722] text-white shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      {s.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex rounded-lg bg-slate-100 p-1">
+                  {[
+                    { id: 'PERFORMERS', label: 'Top Performers' },
+                    { id: 'PERFORMANCES', label: 'Top Performances' }
+                  ].map((sc) => (
+                    <button
+                      key={sc.id}
+                      onClick={() => setScope(sc.id)}
+                      className={`rounded-md px-3 py-1.5 text-xs font-bold transition ${
+                        scope === sc.id
+                          ? 'bg-white text-[#002F6C] shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      {sc.label}
+                    </button>
+                  ))}
+                </div>
+
+                <button
+                  onClick={() => setWindLegalOnly((v) => !v)}
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
+                    windLegalOnly
+                      ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
+                      : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                  }`}
+                >
+                  <Wind className="h-3.5 w-3.5" />
+                  Wind-Legal (&le; +2.0)
+                </button>
+
+                <button
+                  onClick={() => setCurrentSeasonOnly((v) => !v)}
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
+                    currentSeasonOnly
+                      ? 'border-blue-300 bg-blue-50 text-[#002F6C]'
+                      : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                  }`}
+                >
+                  <Calendar className="h-3.5 w-3.5" />
+                  2026 Season Only
+                </button>
+              </div>
+            </div>
+
+            {/* Two-Column Split: Left Event Navigator + Right Top-10 Leaderboard */}
+            <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+              <aside className="lg:col-span-3">
+                <div className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xs">
+                  <label className="mb-1.5 block text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+                    Event Group
+                  </label>
+                  <select
+                    value={category}
+                    onChange={(e) => setCategory(e.target.value)}
+                    className="w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-bold text-slate-800 focus:border-[#002F6C] focus:outline-none"
+                  >
+                    {EVENT_CATEGORIES.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                  </select>
+
+                  <div className="mt-3 max-h-[540px] space-y-1 overflow-y-auto pr-1">
+                    {filteredEvents.map((ev) => {
+                      const isSelected = ev.eventId === eventId;
+                      const count = markCountByEventId.get(ev.eventId) || 0;
+                      return (
+                        <button
+                          key={ev.eventId}
+                          onClick={() => setEventId(ev.eventId)}
+                          className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-xs transition ${
+                            isSelected
+                              ? 'bg-[#002F6C] font-bold text-white shadow-xs'
+                              : 'font-medium text-slate-700 hover:bg-slate-100'
+                          }`}
+                        >
+                          <span className="truncate">
+                            {ev.name}
+                            {ev.category === 'Specialty / Non-Standard' && (
+                              <span
+                                className={`ml-1.5 rounded px-1 py-0.5 text-[9px] font-bold uppercase ${
+                                  isSelected
+                                    ? 'bg-white/20 text-orange-200'
+                                    : 'bg-orange-100 text-orange-800'
+                                }`}
+                              >
+                                Spec
+                              </span>
+                            )}
+                          </span>
+                          <span
+                            className={`ml-2 rounded-full px-1.5 py-0.5 font-mono text-[10px] ${
+                              isSelected
+                                ? 'bg-[#E87722] text-white'
+                                : count > 0
+                                ? 'bg-slate-100 text-slate-600'
+                                : 'text-slate-300'
+                            }`}
+                          >
+                            {count}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </aside>
+
+              <section className="space-y-4 lg:col-span-9">
+                {/* School Record, Freshman Record & CC Qualifying Cards */}
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <div className="rounded-2xl border border-slate-200 border-t-4 border-t-[#002F6C] bg-white p-4 shadow-xs">
+                    <div className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-[#002F6C]">
+                      <Trophy className="h-3.5 w-3.5 text-[#E87722]" /> School Record
+                    </div>
+                    {schoolRecord ? (
+                      <>
+                        <div className="mt-1.5 flex items-baseline gap-2">
+                          <span className="font-mono text-2xl font-black text-slate-900">
+                            {schoolRecord.markDisplay}
+                          </span>
+                          {schoolRecord.secondaryDisplay && (
+                            <span className="text-xs font-medium text-slate-500">
+                              ({schoolRecord.secondaryDisplay})
+                            </span>
+                          )}
+                        </div>
+                        <div className="mt-1 text-xs text-slate-600">
+                          <button
+                            onClick={() => setSelectedAthlete(schoolRecord)}
+                            className="font-bold text-[#002F6C] underline decoration-orange-400 hover:text-[#E87722]"
+                          >
+                            {schoolRecord.name}
+                          </button>{' '}
+                          • {schoolRecord.meetDate}
+                        </div>
+                      </>
+                    ) : (
+                      <div className="mt-2 text-xs text-slate-400">No wind-legal record on file</div>
+                    )}
+                  </div>
+
+                  <div className="rounded-2xl border border-slate-200 border-t-4 border-t-[#E87722] bg-white p-4 shadow-xs">
+                    <div className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-[#E87722]">
+                      <UserCheck className="h-3.5 w-3.5" /> Freshman Record (FR-1)
+                    </div>
+                    {freshmanRecord ? (
+                      <>
+                        <div className="mt-1.5 flex items-baseline gap-2">
+                          <span className="font-mono text-2xl font-black text-slate-900">
+                            {freshmanRecord.markDisplay}
+                          </span>
+                          {freshmanRecord.secondaryDisplay && (
+                            <span className="text-xs font-medium text-slate-500">
+                              ({freshmanRecord.secondaryDisplay})
+                            </span>
+                          )}
+                        </div>
+                        <div className="mt-1 text-xs text-slate-600">
+                          <button
+                            onClick={() => setSelectedAthlete(freshmanRecord)}
+                            className="font-bold text-[#002F6C] underline decoration-orange-400 hover:text-[#E87722]"
+                          >
+                            {freshmanRecord.name}
+                          </button>{' '}
+                          • {freshmanRecord.meetDate}
+                        </div>
+                      </>
+                    ) : (
+                      <div className="mt-2 text-xs text-slate-400">No FR-1 mark recorded yet</div>
+                    )}
+                  </div>
+
+                  <div className="rounded-2xl border border-slate-200 border-t-4 border-t-emerald-600 bg-white p-4 shadow-xs">
+                    <div className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-emerald-700">
+                      <Medal className="h-3.5 w-3.5" /> 2026–27 Centennial Std
+                    </div>
+                    {activeEventMeta?.ccDisplay ? (
+                      <>
+                        <div className="mt-1.5 flex items-baseline gap-2">
+                          <span className="font-mono text-2xl font-black text-slate-900">
+                            {activeEventMeta.ccDisplay}
+                          </span>
+                          <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-700 ring-1 ring-emerald-200">
+                            {ccQualifiersCount} {scope === 'PERFORMERS' ? 'Athletes' : 'Marks'}
+                          </span>
+                        </div>
+                        <div className="mt-1 text-xs text-slate-500">
+                          {activeEventMeta.ncaaNote || 'Centennial Championship Auto Standard'}
+                        </div>
+                      </>
+                    ) : (
+                      <div className="mt-2 text-xs text-slate-400">
+                        No automatic CC qualifying mark (Relay / Specialty / XC)
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* All-Time Top 10 / 25 Table */}
+                <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50/70 px-4 py-3">
+                    <div>
+                      <h2 className="text-sm font-extrabold text-[#002F6C]">
+                        {gender === 'M' ? "Men's" : "Women's"} {season} {activeEventMeta?.name} —{' '}
+                        {scope === 'PERFORMERS' ? 'All-Time Top Performers' : 'All-Time Top Performances'}
+                      </h2>
+                      <p className="text-[11px] text-slate-500">
+                        Click any athlete to inspect career personal bests and complete competition log
+                      </p>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-[11px]">
+                        {[10, 25].map((n) => (
+                          <button
+                            key={n}
+                            onClick={() => setTopLimit(n)}
+                            className={`rounded-md px-2 py-1 font-bold ${
+                              topLimit === n
+                                ? 'bg-[#002F6C] text-white'
+                                : 'text-slate-600 hover:text-slate-900'
+                            }`}
+                          >
+                            Top {n}
+                          </button>
+                        ))}
+                      </div>
+
+                      {rows.length > 0 && (
+                        <button
+                          onClick={handleCopySidearmHtml}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-700 shadow-2xs hover:bg-slate-50"
+                        >
+                          {copiedHtml ? (
+                            <Check className="h-3.5 w-3.5 text-emerald-600" />
+                          ) : (
+                            <Copy className="h-3.5 w-3.5 text-[#002F6C]" />
+                          )}
+                          {copiedHtml ? 'Copied HTML!' : 'Copy Sidearm Top 10 HTML'}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {rows.length === 0 ? (
+                    <div className="p-10 text-center text-xs text-slate-500">
+                      No marks found for this filter combination.
+                    </div>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-xs">
+                        <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                          <tr>
+                            <th className="px-4 py-2.5">Rank</th>
+                            <th className="px-4 py-2.5">Athlete</th>
+                            <th className="px-4 py-2.5">Mark</th>
+                            <th className="px-4 py-2.5">CC Std &Delta;</th>
+                            <th className="px-4 py-2.5">Competition &amp; Context</th>
+                            <th className="px-4 py-2.5">Date</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {rows.map((row, idx) => (
+                            <tr
+                              key={`${row.id || idx}`}
+                              className={`transition hover:bg-orange-50/50 ${
+                                row.isCurrentSeason ? 'bg-blue-50/40' : ''
+                              }`}
+                            >
+                              <td className="px-4 py-2.5 font-mono font-extrabold text-slate-700">
+                                {row.rankNum === 1 ? (
+                                  <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-[#E87722] text-[11px] font-black text-white">
+                                    {row.rankLabel}
+                                  </span>
+                                ) : (
+                                  row.rankLabel
+                                )}
+                              </td>
+                              <td className="px-4 py-2.5">
+                                <button
+                                  onClick={() => setSelectedAthlete(row)}
+                                  className="font-bold text-[#002F6C] hover:text-[#E87722] hover:underline"
+                                >
+                                  {row.name}
+                                </button>
+                                {row.classYear && (
+                                  <span className="ml-1.5 text-[11px] font-medium text-slate-400">
+                                    ({row.classYear})
+                                  </span>
+                                )}
+                              </td>
+                              <td className="px-4 py-2.5 font-mono text-sm font-extrabold text-slate-900">
+                                {row.markDisplay}
+                                {row.secondaryDisplay && (
+                                  <span className="ml-1.5 font-sans text-xs font-normal text-slate-500">
+                                    ({row.secondaryDisplay})
+                                  </span>
+                                )}
+                              </td>
+                              <td className="px-4 py-2.5 font-mono text-[11px]">
+                                {row.ccDeltaLabel ? (
+                                  <span
+                                    className={`rounded-md px-2 py-0.5 font-bold ${
+                                      row.meetsCC
+                                        ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200'
+                                        : 'bg-slate-100 text-slate-500'
+                                    }`}
+                                  >
+                                    {row.meetsCC ? `✓ ${row.ccDeltaLabel}` : row.ccDeltaLabel}
+                                  </span>
+                                ) : (
+                                  <span className="text-slate-300">—</span>
+                                )}
+                              </td>
+                              <td className="px-4 py-2.5 text-slate-700">
+                                <span className="font-medium">{row.meetName}</span>
+                                <span className="ml-2 inline-flex flex-wrap items-center gap-1">
+                                  {row.isActive && (
+                                    <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-extrabold text-emerald-800">
+                                      ACTIVE
+                                    </span>
+                                  )}
+                                  {row.isTie && (
+                                    <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-extrabold text-rose-800">
+                                      TIE
+                                    </span>
+                                  )}
+                                  {row.isMultiSubEvent && (
+                                    <span className="rounded bg-purple-100 px-1.5 py-0.5 text-[10px] font-extrabold text-purple-800">
+                                      {row.parentMultiEvent?.replace(/^(?:IN|OUT)_/, '') || 'MULTI'}
+                                    </span>
+                                  )}
+                                  {row.wind && (
+                                    <span
+                                      className={`rounded px-1.5 py-0.5 text-[10px] font-extrabold ${
+                                        row.isWindAided
+                                          ? 'bg-amber-100 text-amber-800'
+                                          : 'bg-slate-100 text-slate-600'
+                                      }`}
+                                    >
+                                      {row.wind}w
+                                    </span>
+                                  )}
+                                </span>
+                              </td>
+                              <td className="px-4 py-2.5 text-slate-500">{row.meetDate}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              </section>
+            </div>
+          </div>
+        )}
+
+        {/* ==================================================================== */}
+        {/* PILLAR 2: IN-MEET TOOLS & ATHLETICLIVE PARSING                       */}
+        {/* ==================================================================== */}
+        {activeSection === 'inmeet' && (
+          <div className="space-y-6">
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+              {/* Left 7 Cols: AthleticLIVE URL Fetcher + Smart-Paste Overlay */}
+              <div className="space-y-4 lg:col-span-7">
+                <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Radio className="h-5 w-5 text-indigo-600" />
+                      <h2 className="text-base font-extrabold text-slate-900">
+                        Live AthleticLIVE Meet Fetcher
+                      </h2>
+                    </div>
+                    <span className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-[11px] font-bold text-indigo-700">
+                      Read-Only Overlay
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs text-slate-500">
+                    Paste any AthleticLIVE URL (e.g.,{' '}
+                    <code className="rounded bg-slate-100 px-1 py-0.5">
+                      https://lexicontiming.com/meets/67372
+                    </code>
+                    ) to pull live Gettysburg results and compare against career PRs &amp; Top-10
+                    records without writing unofficial marks to Firestore.
+                  </p>
+
+                  <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+                    <input
+                      type="text"
+                      value={athleticLiveUrl}
+                      onChange={(e) => setAthleticLiveUrl(e.target.value)}
+                      placeholder="https://lexicontiming.com/meets/67372"
+                      className="flex-1 rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 font-mono text-xs text-slate-900 focus:border-indigo-600 focus:bg-white focus:outline-none"
+                    />
+                    <button
+                      onClick={handleFetchAthleticLive}
+                      disabled={fetchingLive}
+                      className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-extrabold text-white shadow-xs transition hover:bg-indigo-700 disabled:opacity-50"
+                    >
+                      <RefreshCw className={`h-3.5 w-3.5 ${fetchingLive ? 'animate-spin' : ''}`} />
+                      {fetchingLive ? 'Polling...' : 'Fetch / Refresh Live'}
+                    </button>
+                  </div>
+
+                  {liveError && (
+                    <div className="mt-3 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+                      <span>{liveError}</span>
+                    </div>
+                  )}
+
+                  {/* Universal Smart-Paste Box for Flash Results / DirectAthletics / Hy-Tek Scoreboards */}
+                  <div className="mt-5 border-t border-slate-100 pt-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <label className="text-xs font-extrabold text-slate-800">
+                        Universal Smart-Paste (Flash Results, DirectAthletics, Hy-Tek Live)
+                      </label>
+                      <div className="inline-flex rounded-lg bg-slate-100 p-0.5 text-[11px]">
+                        {['INDOOR', 'OUTDOOR', 'XC'].map((s) => (
+                          <button
+                            key={s}
+                            onClick={() => setLiveSeasonType(s)}
+                            className={`rounded-md px-2 py-0.5 font-bold ${
+                              liveSeasonType === s ? 'bg-white text-indigo-700 shadow-2xs' : 'text-slate-500'
+                            }`}
+                          >
+                            {s}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <textarea
+                      rows={5}
+                      value={liveSmartPaste}
+                      onChange={(e) => setLiveSmartPaste(e.target.value)}
+                      placeholder={`Paste raw event header + result lines, e.g.:\nMen's 100m Finals\n1  Stefano Orlando   JR   Gettysburg   11.42   +1.2`}
+                      className="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 p-3 font-mono text-xs text-slate-900 placeholder-slate-400 focus:border-indigo-600 focus:bg-white focus:outline-none"
+                    />
+                    <div className="mt-2 flex items-center justify-between">
+                      <span className="text-[11px] text-slate-500">
+                        Auto-detects event headers, wind readings, and Gettysburg athletes
+                      </span>
+                      <button
+                        onClick={handleParseLiveSmartPaste}
+                        disabled={!liveSmartPaste.trim()}
+                        className="rounded-lg bg-slate-900 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-slate-800 disabled:opacity-40"
+                      >
+                        Evaluate Live Marks
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Right 5 Cols: Broadcaster / Deck Athlete Lookup */}
+              <div className="lg:col-span-5">
+                <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+                  <div className="flex items-center gap-2">
+                    <Sparkles className="h-5 w-5 text-[#E87722]" />
+                    <h2 className="text-base font-extrabold text-slate-900">
+                      Deck &amp; Broadcaster Lookup
+                    </h2>
+                  </div>
+                  <p className="mt-1 text-xs text-slate-500">
+                    Search any Gettysburg athlete on deck to see career PRs, School Records, and the
+                    #10 All-Time mark required to enter the Record Book.
+                  </p>
+
+                  <div className="relative mt-3">
+                    <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400" />
+                    <input
+                      type="text"
+                      value={deckSearchQuery}
+                      onChange={(e) => setDeckSearchQuery(e.target.value)}
+                      placeholder="Type athlete name (e.g., Stefano Orlando)..."
+                      className="w-full rounded-xl border border-slate-300 bg-slate-50 py-2 pl-8 pr-3 text-xs text-slate-900 focus:border-[#002F6C] focus:bg-white focus:outline-none"
+                    />
+                  </div>
+
+                  {deckAthleteCard ? (
+                    <div className="mt-4 space-y-3">
+                      <div className="flex items-center justify-between rounded-xl bg-[#002F6C] px-4 py-3 text-white">
+                        <div>
+                          <div className="text-sm font-extrabold">{deckAthleteCard.name}</div>
+                          <div className="text-[11px] text-blue-200">
+                            {deckAthleteCard.gender === 'M' ? "Men's" : "Women's"} Program{' '}
+                            {deckAthleteCard.classYear ? `• ${deckAthleteCard.classYear}` : ''}
+                          </div>
+                        </div>
+                        <button
+                          onClick={() => setSelectedAthlete(deckAthleteCard)}
+                          className="rounded-lg bg-white/15 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-white/25"
+                        >
+                          Full Dossier
+                        </button>
+                      </div>
+
+                      <div className="max-h-80 space-y-2 overflow-y-auto pr-1">
+                        {deckAthleteCard.eventTargets.map((t) => (
+                          <div
+                            key={`${t.eventId}-${t.markDisplay}`}
+                            className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs"
+                          >
+                            <div className="flex items-center justify-between">
+                              <span className="font-extrabold text-[#002F6C]">
+                                {t.seasonType === 'INDOOR' ? 'IN' : t.seasonType === 'XC' ? 'XC' : 'OUT'} •{' '}
+                                {t.eventName}
+                              </span>
+                              <span className="font-mono text-sm font-black text-slate-900">
+                                PR: {t.markDisplay}
+                              </span>
+                            </div>
+                            <div className="mt-1.5 flex items-center justify-between text-[11px] text-slate-500">
+                              <span>
+                                School Rec:{' '}
+                                <strong className="text-slate-700">
+                                  {t.schoolRecord ? t.schoolRecord.markDisplay : '—'}
+                                </strong>
+                              </span>
+                              <span>
+                                #10 Target:{' '}
+                                <strong className="text-amber-700">
+                                  {t.tenthMark ? t.tenthMark.markDisplay : 'Open'}
+                                </strong>
+                              </span>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="mt-6 rounded-xl border border-dashed border-slate-200 p-6 text-center text-xs text-slate-400">
+                      Enter at least 2 characters above to pull instant deck PRs &amp; Top-10 targets.
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Live Meet Overlay Results Table */}
+            {evaluatedLiveMarks.length > 0 && (
+              <div className="overflow-hidden rounded-2xl border border-indigo-200 bg-white shadow-sm">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-indigo-100 bg-indigo-50/70 px-4 py-3">
+                  <div>
+                    <h3 className="text-sm font-extrabold text-indigo-950">
+                      Live Overlay Results ({evaluatedLiveMarks.length} Gettysburg Marks)
+                    </h3>
+                    <p className="text-[11px] text-indigo-700">
+                      Compared live against historical database — unofficial until committed in Pillar 3
+                    </p>
+                  </div>
+                  <button
+                    onClick={handlePromoteLiveToPostMeet}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-extrabold text-white shadow-xs hover:bg-emerald-700"
+                  >
+                    Send to Post-Meet &amp; SID Recap <ArrowRight className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase text-slate-500">
+                      <tr>
+                        <th className="px-4 py-2.5">Event</th>
+                        <th className="px-4 py-2.5">Athlete</th>
+                        <th className="px-4 py-2.5">Live Mark</th>
+                        <th className="px-4 py-2.5">Place / Round</th>
+                        <th className="px-4 py-2.5">Live Record &amp; PR Alerts</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {evaluatedLiveMarks.map((m) => (
+                        <tr key={m.id} className="hover:bg-indigo-50/30">
+                          <td className="px-4 py-2.5 font-bold text-slate-900">
+                            {m.gender === 'M' ? 'Men' : 'Women'} {m.eventName}
+                          </td>
+                          <td className="px-4 py-2.5 font-bold text-[#002F6C]">{m.name}</td>
+                          <td className="px-4 py-2.5 font-mono text-sm font-extrabold text-slate-900">
+                            {m.markDisplay}{' '}
+                            {m.wind && <span className="text-xs font-normal text-slate-500">({m.wind}w)</span>}
+                          </td>
+                          <td className="px-4 py-2.5 text-slate-600">
+                            {m.place ? `#${m.place}` : '—'} • {m.roundLabel}
+                          </td>
+                          <td className="px-4 py-2.5">
+                            <div className="flex flex-wrap gap-1">
+                              {m.isSchoolRecord && (
+                                <span className="rounded bg-amber-500 px-2 py-0.5 text-[10px] font-black text-white">
+                                  SCHOOL RECORD
+                                </span>
+                              )}
+                              {m.isFreshmanRecord && (
+                                <span className="rounded bg-sky-600 px-2 py-0.5 text-[10px] font-black text-white">
+                                  FRESHMAN REC
+                                </span>
+                              )}
+                              {m.allTimeRank && (
+                                <span className="rounded bg-[#002F6C] px-2 py-0.5 text-[10px] font-extrabold text-white">
+                                  #{m.allTimeRank} ALL-TIME
+                                </span>
+                              )}
+                              {m.isCareerPR && (
+                                <span className="rounded bg-emerald-100 px-2 py-0.5 text-[10px] font-extrabold text-emerald-800">
+                                  CAREER PR
+                                </span>
+                              )}
+                              {m.isSeasonBest && (
+                                <span className="rounded bg-blue-100 px-2 py-0.5 text-[10px] font-extrabold text-blue-800">
+                                  SEASON BEST
+                                </span>
+                              )}
+                              {m.meetsCC && (
+                                <span className="rounded bg-purple-100 px-2 py-0.5 text-[10px] font-extrabold text-purple-800">
+                                  CC QUALIFIER
+                                </span>
+                              )}
+                              {m.isWindAided && (
+                                <span className="rounded bg-amber-100 px-2 py-0.5 text-[10px] font-extrabold text-amber-800">
+                                  WIND-AIDED
+                                </span>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               </div>
             )}
           </div>
-        </div>
+        )}
 
-        {/* Top Performers / Top Performances Table */}
-        <div className="overflow-hidden rounded-xl border border-slate-800 bg-slate-900 shadow-xl">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-4 py-3">
-            <h2 className="text-sm font-bold text-white">
-              {gender === 'M' ? "Men's" : "Women's"} {season} {activeEventMeta?.name} —{' '}
-              {scope === 'PERFORMERS' ? 'All-Time Top Performers' : 'All-Time Top Performances'}
-            </h2>
-            <div className="flex items-center gap-3">
-              <span className="text-xs text-slate-400">Showing top {rows.length}</span>
-              {rows.length > 0 && (
-                <button
-                  onClick={handleCopySidearmHtml}
-                  className="inline-flex items-center gap-1 rounded-md border border-slate-700 bg-slate-800 px-2.5 py-1 text-[11px] font-semibold text-slate-200 hover:bg-slate-700"
-                >
-                  {copiedHtml ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
-                  {copiedHtml ? 'Copied HTML' : 'Copy Sidearm Top 10 HTML'}
-                </button>
-              )}
-            </div>
-          </div>
+        {/* ==================================================================== */}
+        {/* PILLAR 3: POST-MEET IMPORT, COMMIT & SID RECAP                       */}
+        {/* ==================================================================== */}
+        {activeSection === 'postmeet' && (
+          <div className="space-y-6">
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+              {/* Left 7 Cols: Stage & Commit Official Results */}
+              <div className="space-y-4 lg:col-span-7">
+                <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+                  <div className="flex items-center gap-2">
+                    <FolderUp className="h-5 w-5 text-emerald-600" />
+                    <h2 className="text-base font-extrabold text-slate-900">
+                      Stage Final Meet Results &amp; Commit to Firestore
+                    </h2>
+                  </div>
 
-          {loading ? (
-            <div className="p-8 text-center text-xs text-slate-400">Loading Firebase (xctf-records)...</div>
-          ) : rows.length === 0 ? (
-            <div className="p-8 text-center text-xs text-slate-400">
-              No marks found for this filter combination.
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-slate-950/90 text-[11px] uppercase text-slate-400">
-                  <tr>
-                    <th className="px-4 py-2.5">Rank</th>
-                    <th className="px-4 py-2.5">Athlete</th>
-                    <th className="px-4 py-2.5">Mark</th>
-                    <th className="px-4 py-2.5">CC Std &Delta;</th>
-                    <th className="px-4 py-2.5">Competition &amp; Context</th>
-                    <th className="px-4 py-2.5">Date</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-800/80">
-                  {rows.map((row, idx) => (
-                    <tr
-                      key={`${row.id || idx}`}
-                      className={`transition hover:bg-slate-800/50 ${
-                        row.isCurrentSeason ? 'bg-sky-500/5' : ''
-                      }`}
-                    >
-                      <td className="px-4 py-2.5 font-mono font-bold text-slate-200">
-                        {row.rankLabel}
-                      </td>
-                      <td className="px-4 py-2.5">
-                        <button
-                          onClick={() => setSelectedAthlete(row)}
-                          className="font-bold text-white hover:text-orange-400"
+                  <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+                    <div className="sm:col-span-2">
+                      <label className="mb-1 block text-[11px] font-bold uppercase text-slate-500">
+                        Official Meet Name
+                      </label>
+                      <input
+                        type="text"
+                        value={postMeetName}
+                        onChange={(e) => setPostMeetName(e.target.value)}
+                        className="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-900 focus:border-emerald-600 focus:bg-white focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[11px] font-bold uppercase text-slate-500">
+                        Meet Date &amp; Season
+                      </label>
+                      <div className="flex gap-1.5">
+                        <input
+                          type="text"
+                          value={postMeetDate}
+                          onChange={(e) => setPostMeetDate(e.target.value)}
+                          className="w-full rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-900 focus:border-emerald-600 focus:bg-white focus:outline-none"
+                        />
+                        <select
+                          value={postMeetSeason}
+                          onChange={(e) => setPostMeetSeason(e.target.value)}
+                          className="rounded-lg border border-slate-300 bg-slate-50 px-2 py-1.5 text-xs font-bold text-slate-800"
                         >
-                          {row.name}
+                          <option value="INDOOR">IN</option>
+                          <option value="OUTDOOR">OUT</option>
+                          <option value="XC">XC</option>
+                        </select>
+                      </div>
+                    </div>
+                  </div>
+
+                  <textarea
+                    rows={5}
+                    value={postMeetPaste}
+                    onChange={(e) => setPostMeetPaste(e.target.value)}
+                    placeholder="Paste final TFRRS or official meet results here (or send marks over from Pillar 2 In-Meet Tools)..."
+                    className="mt-3 w-full rounded-xl border border-slate-200 bg-slate-50 p-3 font-mono text-xs text-slate-900 placeholder-slate-400 focus:border-emerald-600 focus:bg-white focus:outline-none"
+                  />
+
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                    <button
+                      onClick={handleStagePostMeetPaste}
+                      disabled={!postMeetPaste.trim()}
+                      className="rounded-lg bg-slate-900 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-slate-800 disabled:opacity-40"
+                    >
+                      Stage &amp; Audit Results
+                    </button>
+
+                    {stagedPostMarks.length > 0 && (
+                      <button
+                        onClick={handleCommitPostMeetToFirebase}
+                        disabled={committingPost}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-1.5 text-xs font-extrabold text-white shadow-xs hover:bg-emerald-700 disabled:opacity-50"
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        {committingPost
+                          ? 'Committing...'
+                          : `Commit ${stagedPostMarks.length} Marks to Firestore`}
+                      </button>
+                    )}
+                  </div>
+
+                  {postCommitMessage && (
+                    <div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-bold text-emerald-800">
+                      {postCommitMessage}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Right 5 Cols: Automated Gettysburg SID Recap Generator */}
+              <div className="lg:col-span-5">
+                <div className="flex h-full flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <FileText className="h-5 w-5 text-[#E87722]" />
+                        <h2 className="text-base font-extrabold text-slate-900">
+                          SID Game-Day Recap Notes
+                        </h2>
+                      </div>
+                      {sidRecapText && (
+                        <button
+                          onClick={() => {
+                            if (navigator.clipboard && navigator.clipboard.writeText) {
+                              navigator.clipboard.writeText(sidRecapText).catch(() => {});
+                            }
+                            setCopiedRecap(true);
+                            setTimeout(() => setCopiedRecap(false), 2000);
+                          }}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-100"
+                        >
+                          {copiedRecap ? (
+                            <Check className="h-3.5 w-3.5 text-emerald-600" />
+                          ) : (
+                            <Copy className="h-3.5 w-3.5 text-[#002F6C]" />
+                          )}
+                          {copiedRecap ? 'Copied!' : 'Copy Recap'}
                         </button>
-                        {row.classYear && (
-                          <span className="ml-1.5 text-[11px] text-slate-400">({row.classYear})</span>
-                        )}
-                      </td>
-                      <td className="px-4 py-2.5 font-mono text-sm font-bold text-orange-300">
-                        {row.markDisplay}
-                        {row.secondaryDisplay && (
-                          <span className="ml-1.5 font-sans text-xs font-normal text-slate-400">
-                            ({row.secondaryDisplay})
-                          </span>
-                        )}
-                      </td>
-                      <td className="px-4 py-2.5 font-mono text-[11px]">
-                        {row.ccDeltaLabel ? (
-                          <span
-                            className={`rounded px-1.5 py-0.5 font-semibold ${
-                              row.meetsCC
-                                ? 'bg-emerald-500/20 text-emerald-300'
-                                : 'bg-slate-800 text-slate-400'
-                            }`}
-                          >
-                            {row.meetsCC ? `✓ ${row.ccDeltaLabel}` : row.ccDeltaLabel}
-                          </span>
-                        ) : (
-                          <span className="text-slate-600">—</span>
-                        )}
-                      </td>
-                      <td className="px-4 py-2.5 text-slate-300">
-                        <span>{row.meetName}</span>
-                        <span className="ml-2 inline-flex flex-wrap items-center gap-1">
-                          {row.isActive && (
-                            <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-bold text-emerald-300">
-                              ACTIVE
-                            </span>
-                          )}
-                          {row.isTie && (
-                            <span className="rounded bg-rose-500/20 px-1.5 py-0.5 text-[10px] font-bold text-rose-300">
-                              TIE
-                            </span>
-                          )}
-                          {row.isMultiSubEvent && (
-                            <span className="rounded bg-purple-500/20 px-1.5 py-0.5 text-[10px] font-bold text-purple-300">
-                              {row.parentMultiEvent?.replace(/^(?:IN|OUT)_/, '') || 'MULTI'}
-                            </span>
-                          )}
-                          {row.wind && (
-                            <span
-                              className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
-                                row.isWindAided
-                                  ? 'bg-amber-500/25 text-amber-300'
-                                  : 'bg-slate-800 text-slate-400'
-                              }`}
-                            >
-                              {row.wind}w
-                            </span>
-                          )}
-                        </span>
-                      </td>
-                      <td className="px-4 py-2.5 text-slate-400">{row.meetDate}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+                      )}
+                    </div>
+                    <p className="mt-1 text-xs text-slate-500">
+                      Automatically groups staged marks into School Records, Freshman Records,
+                      All-Time Top-10s, Event Winners, Career PRs, and Centennial qualifiers.
+                    </p>
+
+                    <pre className="mt-3 max-h-80 overflow-y-auto whitespace-pre-wrap rounded-xl border border-slate-200 bg-slate-50 p-3.5 font-mono text-[11px] leading-relaxed text-slate-800">
+                      {sidRecapText ||
+                        'Stage official meet results on the left (or from In-Meet Tools) to auto-generate Gettysburg SID recap bullets.'}
+                    </pre>
+                  </div>
+                </div>
+              </div>
             </div>
-          )}
-        </div>
+
+            {/* Staged Post-Meet Preview Table */}
+            {stagedPostMarks.length > 0 && (
+              <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
+                <div className="border-b border-slate-200 bg-slate-50 px-4 py-3 text-sm font-extrabold text-[#002F6C]">
+                  Staged Official Marks Ready for Commit ({stagedPostMarks.length})
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase text-slate-500">
+                      <tr>
+                        <th className="px-4 py-2.5">Event</th>
+                        <th className="px-4 py-2.5">Athlete</th>
+                        <th className="px-4 py-2.5">Mark</th>
+                        <th className="px-4 py-2.5">Place</th>
+                        <th className="px-4 py-2.5">Detected Achievements</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {stagedPostMarks.map((m) => (
+                        <tr key={m.id} className="hover:bg-slate-50">
+                          <td className="px-4 py-2.5 font-bold text-slate-900">
+                            {m.gender === 'M' ? 'Men' : 'Women'} {m.eventName}
+                          </td>
+                          <td className="px-4 py-2.5 font-bold text-[#002F6C]">{m.name}</td>
+                          <td className="px-4 py-2.5 font-mono font-extrabold text-slate-900">
+                            {m.markDisplay}
+                          </td>
+                          <td className="px-4 py-2.5 text-slate-600">{m.place || '—'}</td>
+                          <td className="px-4 py-2.5">
+                            <div className="flex flex-wrap gap-1">
+                              {m.isSchoolRecord && (
+                                <span className="rounded bg-amber-500 px-2 py-0.5 text-[10px] font-black text-white">
+                                  SCHOOL RECORD
+                                </span>
+                              )}
+                              {m.isFreshmanRecord && (
+                                <span className="rounded bg-sky-600 px-2 py-0.5 text-[10px] font-black text-white">
+                                  FRESHMAN REC
+                                </span>
+                              )}
+                              {m.allTimeRank && (
+                                <span className="rounded bg-[#002F6C] px-2 py-0.5 text-[10px] font-extrabold text-white">
+                                  #{m.allTimeRank} ALL-TIME
+                                </span>
+                              )}
+                              {m.isCareerPR && (
+                                <span className="rounded bg-emerald-100 px-2 py-0.5 text-[10px] font-extrabold text-emerald-800">
+                                  CAREER PR
+                                </span>
+                              )}
+                              {m.meetsCC && (
+                                <span className="rounded bg-purple-100 px-2 py-0.5 text-[10px] font-extrabold text-purple-800">
+                                  CC QUALIFIER
+                                </span>
+                              )}
+                              {!m.isSchoolRecord &&
+                                !m.isFreshmanRecord &&
+                                !m.allTimeRank &&
+                                !m.isCareerPR &&
+                                !m.meetsCC && (
+                                  <span className="text-[11px] text-slate-400">Standard Mark</span>
+                                )}
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
       </main>
 
-      {/* Google Sheets Copy-Paste -> Firebase Modal */}
-      {showImportModal && (
+      {/* =================================================================== */}
+      {/* GOOGLE SHEETS COPY-PASTE -> FIREBASE SYNC MODAL                     */}
+      {/* =================================================================== */}
+      {showSheetsModal && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-xs"
-          onClick={() => !importing && setShowImportModal(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs"
+          onClick={() => !syncingSheets && setShowSheetsModal(false)}
         >
           <div
-            className="w-full max-w-2xl overflow-hidden rounded-xl border border-slate-700 bg-slate-900 shadow-2xl"
+            className="w-full max-w-2xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between border-b border-slate-800 bg-gradient-to-r from-[#002F6C] to-slate-900 px-5 py-3.5">
+            <div className="flex items-center justify-between border-b-4 border-[#E87722] bg-[#002F6C] px-5 py-3.5 text-white">
               <div className="flex items-center gap-2">
-                <Upload className="h-4 w-4 text-orange-400" />
-                <h2 className="text-sm font-bold text-white">
-                  Paste from Master_Performances &rarr; Firebase (xctf-records)
+                <Upload className="h-4 w-4 text-[#E87722]" />
+                <h2 className="text-sm font-extrabold">
+                  Import from Master_Performances &rarr; Firebase (xctf-records)
                 </h2>
               </div>
               <button
-                onClick={() => !importing && setShowImportModal(false)}
-                className="rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs text-slate-200 hover:bg-slate-700"
+                onClick={() => !syncingSheets && setShowSheetsModal(false)}
+                className="rounded-lg bg-white/10 p-1.5 text-white hover:bg-white/20"
               >
-                <X className="h-3.5 w-3.5" />
+                <X className="h-4 w-4" />
               </button>
             </div>
 
             <div className="space-y-4 p-5">
-              <p className="text-xs text-slate-300">
-                Open <strong>Master_Performances</strong> in Google Sheets, select your rows (columns A–U), press{' '}
-                <kbd className="rounded bg-slate-800 px-1.5 py-0.5 text-[11px]">Ctrl/Cmd + C</kbd>, and paste below.
-                Existing rows deduplicate automatically by composite key.
+              <p className="text-xs text-slate-600">
+                Open <strong>Master_Performances</strong> in Google Sheets, select your rows
+                (Columns A–U), press{' '}
+                <kbd className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px]">
+                  Ctrl/Cmd + C
+                </kbd>
+                , and paste below. Existing rows deduplicate automatically via composite key.
               </p>
 
               <textarea
                 rows={8}
-                value={pasteText}
-                onChange={(e) => setPasteText(e.target.value)}
-                disabled={importing}
-                placeholder="Paste copied 21-column Google Sheets rows here..."
-                className="w-full rounded-lg border border-slate-700 bg-slate-950 p-3 font-mono text-[11px] text-slate-200 placeholder-slate-500 focus:border-[#E87722] focus:outline-none"
+                value={sheetsPasteText}
+                onChange={(e) => setSheetsPasteText(e.target.value)}
+                disabled={syncingSheets}
+                placeholder="Paste copied Google Sheets rows here..."
+                className="w-full rounded-xl border border-slate-300 bg-slate-50 p-3 font-mono text-xs text-slate-900 placeholder-slate-400 focus:border-[#002F6C] focus:bg-white focus:outline-none"
               />
 
-              {importProgress && (
-                <div className="rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-xs font-semibold text-orange-300">
-                  {importProgress}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-slate-600">
+                  {parsedSheetsRows.length > 0 ? (
+                    <span className="inline-flex items-center gap-1 text-emerald-700">
+                      <CheckCircle2 className="h-4 w-4" /> Ready to upload{' '}
+                      <strong>{parsedSheetsRows.length.toLocaleString()}</strong> valid rows
+                    </span>
+                  ) : (
+                    'Waiting for pasted TSV rows...'
+                  )}
+                </span>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => setShowSheetsModal(false)}
+                    disabled={syncingSheets}
+                    className="rounded-lg border border-slate-300 bg-white px-3.5 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    onClick={handleSyncSheetsToFirebase}
+                    disabled={syncingSheets || parsedSheetsRows.length === 0}
+                    className="rounded-lg bg-[#E87722] px-4 py-1.5 text-xs font-extrabold text-white shadow-xs hover:bg-orange-600 disabled:opacity-40"
+                  >
+                    {syncingSheets ? 'Syncing...' : 'Sync to Firebase'}
+                  </button>
+                </div>
+              </div>
+
+              {sheetsSyncProgress && (
+                <div className="rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2.5 text-xs font-bold text-[#002F6C]">
+                  {sheetsSyncProgress}
                 </div>
               )}
-
-              <div className="flex items-center justify-end gap-2">
-                <button
-                  onClick={() => setShowImportModal(false)}
-                  disabled={importing}
-                  className="rounded-lg border border-slate-700 bg-slate-800 px-3.5 py-1.5 text-xs font-semibold text-slate-300 hover:bg-slate-700 disabled:opacity-50"
-                >
-                  Cancel
-                </button>
-                <button
-                  onClick={handleImportPaste}
-                  disabled={importing || !pasteText.trim()}
-                  className="rounded-lg bg-[#E87722] px-4 py-1.5 text-xs font-bold text-white hover:bg-orange-500 disabled:opacity-50"
-                >
-                  {importing ? 'Syncing to Firebase...' : 'Sync to Firebase'}
-                </button>
-              </div>
             </div>
           </div>
         </div>
       )}
 
-      {/* Athlete Career Dossier Modal */}
+      {/* =================================================================== */}
+      {/* ATHLETE CAREER DOSSIER MODAL                                        */}
+      {/* =================================================================== */}
       {selectedAthlete && modalDossier && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs"
           onClick={() => setSelectedAthlete(null)}
         >
           <div
-            className="max-h-[90vh] w-full max-w-4xl overflow-hidden rounded-xl border border-slate-700 bg-slate-900 text-slate-100 shadow-2xl"
+            className="max-h-[90vh] w-full max-w-4xl overflow-hidden rounded-2xl border border-slate-200 bg-white text-slate-900 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between border-b border-slate-800 bg-gradient-to-r from-[#002F6C] to-slate-900 px-6 py-4">
+            <div className="flex items-center justify-between border-b-4 border-[#E87722] bg-[#002F6C] px-6 py-4 text-white">
               <div>
                 <div className="flex items-center gap-2.5">
-                  <h2 className="text-xl font-bold tracking-tight text-white">
+                  <h2 className="text-xl font-extrabold tracking-tight text-white">
                     {selectedAthlete.name}
                   </h2>
                   {selectedAthlete.classYear && (
-                    <span className="rounded bg-orange-500/20 px-2 py-0.5 text-xs font-semibold text-orange-300 ring-1 ring-orange-500/40">
+                    <span className="rounded bg-white/15 px-2 py-0.5 text-xs font-bold text-orange-200">
                       {selectedAthlete.classYear}
                     </span>
                   )}
                   {selectedAthlete.isActive && (
-                    <span className="rounded bg-emerald-500/20 px-2 py-0.5 text-xs font-semibold text-emerald-300 ring-1 ring-emerald-500/40">
+                    <span className="rounded bg-emerald-500 px-2 py-0.5 text-[10px] font-black uppercase text-white">
                       ACTIVE
                     </span>
                   )}
                 </div>
-                <p className="mt-0.5 text-xs text-slate-300">
-                  Gettysburg Bullets • {selectedAthlete.gender === 'M' ? "Men's" : "Women's"} Track &amp; Field / XC • {modalDossier.marks.length} Recorded Marks
+                <p className="mt-0.5 text-xs text-blue-100">
+                  Gettysburg Bullets • {selectedAthlete.gender === 'M' ? "Men's" : "Women's"} Track &amp;
+                  Field / XC • {modalDossier.marks.length} Recorded Marks
                 </p>
               </div>
               <button
                 onClick={() => setSelectedAthlete(null)}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700"
+                className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-3 py-1.5 text-xs font-bold text-white hover:bg-white/20"
               >
-                <X className="h-3.5 w-3.5" /> Close
+                <X className="h-4 w-4" /> Close
               </button>
             </div>
 
-            <div className="max-h-[calc(90vh-76px)] space-y-6 overflow-y-auto p-6">
+            <div className="max-h-[calc(90vh-80px)] space-y-6 overflow-y-auto p-6">
               <div>
-                <h3 className="mb-3 text-xs font-bold uppercase tracking-wider text-orange-400">
+                <h3 className="mb-3 text-xs font-extrabold uppercase tracking-wider text-[#002F6C]">
                   Career Personal Bests ({modalDossier.careerPRs.length} Events)
                 </h3>
                 <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 md:grid-cols-3">
                   {modalDossier.careerPRs.map((pr) => (
                     <div
                       key={`${pr.eventId}-${pr.markDisplay}`}
-                      className="rounded-lg border border-slate-800 bg-slate-950/60 p-3"
+                      className="rounded-xl border border-slate-200 bg-slate-50 p-3"
                     >
                       <div className="flex items-center justify-between">
-                        <span className="text-xs font-semibold text-slate-300">
-                          {pr.seasonType === 'INDOOR' ? 'IN' : pr.seasonType === 'XC' ? 'XC' : 'OUT'} • {pr.eventName}
+                        <span className="text-xs font-bold text-slate-600">
+                          {pr.seasonType === 'INDOOR' ? 'IN' : pr.seasonType === 'XC' ? 'XC' : 'OUT'} •{' '}
+                          {pr.eventName}
                         </span>
                         {pr.isWindAided && (
-                          <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
+                          <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
                             +{pr.wind}w
                           </span>
                         )}
                       </div>
                       <div className="mt-1 flex items-baseline gap-2">
-                        <span className="text-lg font-bold text-white">{pr.markDisplay}</span>
+                        <span className="font-mono text-lg font-black text-[#002F6C]">
+                          {pr.markDisplay}
+                        </span>
                         {pr.secondaryDisplay && (
-                          <span className="text-xs text-slate-400">({pr.secondaryDisplay})</span>
+                          <span className="text-xs text-slate-500">({pr.secondaryDisplay})</span>
                         )}
                       </div>
-                      <div className="mt-1 truncate text-[11px] text-slate-400">
+                      <div className="mt-1 truncate text-[11px] text-slate-500">
                         {pr.meetName} • {pr.meetDate}
                       </div>
                     </div>
@@ -1092,12 +2538,12 @@ export default function App() {
               </div>
 
               <div>
-                <h3 className="mb-3 text-xs font-bold uppercase tracking-wider text-slate-400">
+                <h3 className="mb-3 text-xs font-extrabold uppercase tracking-wider text-slate-500">
                   Complete Competition Log
                 </h3>
-                <div className="overflow-x-auto rounded-lg border border-slate-800">
+                <div className="overflow-x-auto rounded-xl border border-slate-200">
                   <table className="w-full text-left text-xs">
-                    <thead className="bg-slate-950 text-[11px] uppercase text-slate-400">
+                    <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase text-slate-500">
                       <tr>
                         <th className="px-3 py-2">Season</th>
                         <th className="px-3 py-2">Event</th>
@@ -1107,22 +2553,22 @@ export default function App() {
                         <th className="px-3 py-2">Place</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-800/80">
+                    <tbody className="divide-y divide-slate-100">
                       {modalDossier.marks.map((m, idx) => (
-                        <tr key={`${m.id || idx}`} className="hover:bg-slate-800/40">
-                          <td className="px-3 py-2 font-medium text-slate-300">{m.seasonType}</td>
-                          <td className="px-3 py-2 font-semibold text-white">
+                        <tr key={`${m.id || idx}`} className="hover:bg-slate-50">
+                          <td className="px-3 py-2 font-semibold text-slate-600">{m.seasonType}</td>
+                          <td className="px-3 py-2 font-bold text-slate-900">
                             {m.eventName}
                             {m.isMultiSubEvent && (
-                              <span className="ml-1.5 rounded bg-purple-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-purple-300">
-                                {m.parentMultiEvent?.replace(/^(?:IN|OUT)_/, '') || 'MULTI'}
+                              <span className="ml-1.5 rounded bg-purple-100 px-1.5 py-0.5 text-[10px] font-bold text-purple-800">
+                                {m.parentMultiEvent || 'MULTI'}
                               </span>
                             )}
                           </td>
-                          <td className="px-3 py-2 font-mono font-bold text-orange-300">
+                          <td className="px-3 py-2 font-mono font-extrabold text-[#002F6C]">
                             {m.markDisplay}{' '}
                             {m.secondaryDisplay && (
-                              <span className="font-sans font-normal text-slate-400">
+                              <span className="font-sans font-normal text-slate-500">
                                 ({m.secondaryDisplay})
                               </span>
                             )}
@@ -1130,9 +2576,9 @@ export default function App() {
                               <span className="ml-1 text-[10px] text-slate-400">({m.wind})</span>
                             )}
                           </td>
-                          <td className="px-3 py-2 text-slate-300">{m.meetName}</td>
-                          <td className="px-3 py-2 text-slate-400">{m.meetDate}</td>
-                          <td className="px-3 py-2 text-slate-300">{m.place || '—'}</td>
+                          <td className="px-3 py-2 text-slate-700">{m.meetName}</td>
+                          <td className="px-3 py-2 text-slate-500">{m.meetDate}</td>
+                          <td className="px-3 py-2 font-medium text-slate-700">{m.place || '—'}</td>
                         </tr>
                       ))}
                     </tbody>
