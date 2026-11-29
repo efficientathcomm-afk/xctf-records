@@ -5,7 +5,8 @@ import {
   collection,
   getDocs,
   writeBatch,
-  doc
+  doc,
+  deleteDoc
 } from 'firebase/firestore';
 import {
   Trophy,
@@ -27,7 +28,13 @@ import {
   CheckCircle2,
   AlertTriangle,
   RefreshCw,
-  FolderUp
+  FolderUp,
+  Database,
+  Users,
+  Flag,
+  Layers,
+  Trash2,
+  GitMerge
 } from 'lucide-react';
 
 // ============================================================================
@@ -707,16 +714,27 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [isFallbackMode, setIsFallbackMode] = useState(false);
 
-  // Navigation Section ('home' | 'records' | 'inmeet' | 'postmeet')
+  // Navigation Section ('home' | 'history' | 'records' | 'inmeet' | 'postmeet')
   const [activeSection, setActiveSection] = useState('home');
 
-  // Google Sheets Sync Modal State
-  const [showSheetsModal, setShowSheetsModal] = useState(false);
+  // Section 1 • Master Data Sub-Tab & Filters
+  const [historyTab, setHistoryTab] = useState('import'); // 'import' | 'roster' | 'competitions' | 'events' | 'db'
   const [sheetsPasteText, setSheetsPasteText] = useState('');
   const [syncingSheets, setSyncingSheets] = useState(false);
   const [sheetsSyncProgress, setSheetsSyncProgress] = useState('');
+  const [aliasOverrides, setAliasOverrides] = useState({}); // { rowId: targetAthleteId }
+  const [rosterSearch, setRosterSearch] = useState('');
+  const [rosterGenderFilter, setRosterGenderFilter] = useState('ALL');
+  const [rosterActiveOnly, setRosterActiveOnly] = useState(false);
+  const [compSearch, setCompSearch] = useState('');
+  const [compSeasonFilter, setCompSeasonFilter] = useState('ALL');
+  const [eventsTabSeason, setEventsTabSeason] = useState('INDOOR');
+  const [eventsTabGender, setEventsTabGender] = useState('M');
+  const [dbSearch, setDbSearch] = useState('');
+  const [dbSeasonFilter, setDbSeasonFilter] = useState('ALL');
+  const [dbPage, setDbPage] = useState(1);
 
-  // Pillar 1: Record Book Filters
+  // Pillar 2: Record Book Filters
   const [gender, setGender] = useState('M');
   const [season, setSeason] = useState('OUTDOOR');
   const [category, setCategory] = useState('ALL');
@@ -806,8 +824,134 @@ export default function App() {
     return count;
   }, [rosterByName]);
 
-  // Parsed preview count for Sheets Sync Modal
-  const parsedSheetsRows = useMemo(() => parseMasterTsv(sheetsPasteText), [sheetsPasteText]);
+  // ============================================================================
+  // SECTION 1 COMPUTATIONS: MASTER ROSTER, COMPETITIONS, EVENTS, COMMITTED DB
+  // ============================================================================
+  const masterRosterList = useMemo(() => {
+    const byId = new Map();
+    performances.forEach((p) => {
+      if (!p.name) return;
+      const key = p.athleteId || normalizeNameKey(p.name);
+      const existing = byId.get(key);
+      if (!existing) {
+        byId.set(key, {
+          athleteId: p.athleteId || key,
+          name: p.name,
+          gender: p.gender || 'M',
+          classYear: p.classYear || '',
+          isActive: Boolean(p.isActive),
+          events: new Set([p.eventId]),
+          seasons: new Set([p.seasonType]),
+          markCount: 1
+        });
+      } else {
+        existing.markCount += 1;
+        existing.events.add(p.eventId);
+        existing.seasons.add(p.seasonType);
+        if (p.isActive) existing.isActive = true;
+        if (p.classYear && (!existing.classYear || p.isActive)) {
+          existing.classYear = p.classYear;
+        }
+      }
+    });
+    return Array.from(byId.values())
+      .map((a) => ({
+        ...a,
+        eventCount: a.events.size,
+        seasonList: Array.from(a.seasons).join(' / ')
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }, [performances]);
+
+  const filteredMasterRoster = useMemo(() => {
+    const q = rosterSearch.trim().toLowerCase();
+    return masterRosterList.filter((a) => {
+      if (rosterGenderFilter !== 'ALL' && a.gender !== rosterGenderFilter) return false;
+      if (rosterActiveOnly && !a.isActive) return false;
+      if (q && !a.name.toLowerCase().includes(q) && !String(a.athleteId).toLowerCase().includes(q)) {
+        return false;
+      }
+      return true;
+    });
+  }, [masterRosterList, rosterSearch, rosterGenderFilter, rosterActiveOnly]);
+
+  const masterCompetitionsList = useMemo(() => {
+    const byMeet = new Map();
+    performances.forEach((p) => {
+      const mName = String(p.meetName || 'Unknown Meet').trim();
+      const mDate = String(p.meetDate || '').trim();
+      const sType = String(p.seasonType || 'OUTDOOR').trim();
+      const key = `${mName}|${mDate}|${sType}`;
+      const existing = byMeet.get(key);
+      if (!existing) {
+        byMeet.set(key, {
+          key,
+          meetName: mName,
+          meetDate: mDate,
+          seasonType: sType,
+          athletes: new Set([p.athleteId || p.name]),
+          events: new Set([p.eventId]),
+          markCount: 1
+        });
+      } else {
+        existing.markCount += 1;
+        existing.athletes.add(p.athleteId || p.name);
+        existing.events.add(p.eventId);
+      }
+    });
+    return Array.from(byMeet.values())
+      .map((m) => ({
+        ...m,
+        athleteCount: m.athletes.size,
+        eventCount: m.events.size
+      }))
+      .sort((a, b) => b.markCount - a.markCount);
+  }, [performances]);
+
+  const filteredCompetitions = useMemo(() => {
+    const q = compSearch.trim().toLowerCase();
+    return masterCompetitionsList.filter((m) => {
+      if (compSeasonFilter !== 'ALL' && m.seasonType !== compSeasonFilter) return false;
+      if (q && !m.meetName.toLowerCase().includes(q) && !m.meetDate.toLowerCase().includes(q)) {
+        return false;
+      }
+      return true;
+    });
+  }, [masterCompetitionsList, compSearch, compSeasonFilter]);
+
+  const filteredCommittedDb = useMemo(() => {
+    const q = dbSearch.trim().toLowerCase();
+    return performances.filter((p) => {
+      if (dbSeasonFilter !== 'ALL' && p.seasonType !== dbSeasonFilter) return false;
+      if (
+        q &&
+        !String(p.name || '').toLowerCase().includes(q) &&
+        !String(p.eventName || '').toLowerCase().includes(q) &&
+        !String(p.meetName || '').toLowerCase().includes(q) &&
+        !String(p.markDisplay || '').toLowerCase().includes(q)
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [performances, dbSearch, dbSeasonFilter]);
+
+  // Parsed & Reconciled preview rows for Import & Reconcile tab
+  const parsedSheetsRows = useMemo(() => {
+    const raw = parseMasterTsv(sheetsPasteText);
+    return raw.map((row) => {
+      const overrideId = aliasOverrides[row.id];
+      const matchedRoster = rosterByName.get(normalizeNameKey(row.name));
+      const resolvedAthleteId = overrideId || row.athleteId || matchedRoster?.athleteId || '';
+      const isReconciled = Boolean(overrideId || matchedRoster);
+      return {
+        ...row,
+        resolvedAthleteId,
+        matchedName: matchedRoster?.name || row.name,
+        isReconciled
+      };
+    });
+  }, [sheetsPasteText, aliasOverrides, rosterByName]);
 
   async function handleSyncSheetsToFirebase() {
     if (parsedSheetsRows.length === 0) {
@@ -828,13 +972,22 @@ export default function App() {
         );
         const batch = writeBatch(db);
         chunk.forEach((rec) => {
-          const { id, ...fields } = rec;
-          batch.set(doc(db, COLLECTION_NAME, id), fields, { merge: true });
+          const { id, resolvedAthleteId, matchedName, isReconciled, ...fields } = rec;
+          batch.set(
+            doc(db, COLLECTION_NAME, id),
+            {
+              ...fields,
+              athleteId: resolvedAthleteId || fields.athleteId,
+              name: matchedName || fields.name
+            },
+            { merge: true }
+          );
         });
         await batch.commit();
       }
-      setSheetsSyncProgress(`✓ Synced ${parsedSheetsRows.length.toLocaleString()} marks to Firestore!`);
+      setSheetsSyncProgress(`✓ Synced ${parsedSheetsRows.length.toLocaleString()} reconciled marks to Firestore!`);
       setSheetsPasteText('');
+      setAliasOverrides({});
       await fetchFromFirebase();
     } catch (err) {
       setSheetsSyncProgress(`Upload Error: ${err.message}`);
@@ -843,6 +996,16 @@ export default function App() {
     }
   }
 
+  async function handleDeleteCommittedRow(rowId) {
+    if (!rowId || isFallbackMode) return;
+    try {
+      await deleteDoc(doc(db, COLLECTION_NAME, rowId));
+      setPerformances((prev) => prev.filter((p) => p.id !== rowId));
+    } catch (_) {}
+  }
+
+  // ============================================================================
+  // PILLAR 2 COMPUTATIONS (RECORD BOOK)
   // ============================================================================
   // PILLAR 1 COMPUTATIONS (RECORD BOOK)
   // ============================================================================
@@ -1262,9 +1425,10 @@ export default function App() {
             </button>
 
             {/* Compact Pillar Pill Nav */}
-            <nav className="ml-2 hidden items-center gap-1 rounded-xl bg-slate-100 p-1 md:flex">
+            <nav className="ml-2 hidden items-center gap-1 rounded-xl bg-slate-100 p-1 lg:flex">
               {[
                 { id: 'home', label: 'Operations Hub', icon: Home },
+                { id: 'history', label: 'Master Data', icon: Database },
                 { id: 'records', label: 'Record Book', icon: Trophy },
                 { id: 'inmeet', label: 'In-Meet & AthleticLIVE', icon: Sparkles },
                 { id: 'postmeet', label: 'Post-Meet & SID', icon: Award }
@@ -1289,7 +1453,7 @@ export default function App() {
             </nav>
           </div>
 
-          {/* Right Controls: Quick Dossier Search + Sheets Sync */}
+          {/* Right Controls: Quick Dossier Search + Master Data Shortcut */}
           <div className="flex items-center gap-2">
             <div className="relative hidden w-56 sm:block">
               <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
@@ -1322,11 +1486,14 @@ export default function App() {
             </div>
 
             <button
-              onClick={() => setShowSheetsModal(true)}
+              onClick={() => {
+                setActiveSection('history');
+                setHistoryTab('import');
+              }}
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 shadow-2xs transition hover:border-[#E87722] hover:text-[#002F6C]"
             >
               <Upload className="h-3.5 w-3.5 text-[#E87722]" />
-              <span>Import from Sheets</span>
+              <span>Import / Reconcile</span>
             </button>
           </div>
         </div>
@@ -1334,7 +1501,7 @@ export default function App() {
 
       <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
         {/* ==================================================================== */}
-        {/* HOME: 3-PILLAR COMMAND CENTER HUB (MATCHING SWIMMING COMMAND CENTER) */}
+        {/* HOME: 4-PILLAR COMMAND CENTER HUB (MATCHING SWIMMING COMMAND CENTER) */}
         {/* ==================================================================== */}
         {activeSection === 'home' && (
           <div className="space-y-8">
@@ -1346,12 +1513,12 @@ export default function App() {
                     Gettysburg Track &amp; Field / XC Operations Hub
                   </span>
                   <h2 className="text-2xl font-extrabold tracking-tight sm:text-3xl">
-                    Program Record Book, Live Meet Overlay &amp; SID Analytics
+                    Master Warehouse, Program Record Book &amp; Live Meet Analytics
                   </h2>
                   <p className="text-sm leading-relaxed text-slate-300">
-                    Explore Men&apos;s and Women&apos;s Indoor, Outdoor, and Cross Country All-Time Top-10
-                    lists, track live AthleticLIVE results on meet day, or parse final results into
-                    instant SID recaps and Firestore commits.
+                    Manage your master roster, competitions, and committed marks, explore Men&apos;s and
+                    Women&apos;s Indoor, Outdoor, and XC All-Time Top-10 lists, or track live
+                    AthleticLIVE meets into instant SID recaps.
                   </p>
                 </div>
 
@@ -1385,9 +1552,38 @@ export default function App() {
               </div>
             </div>
 
-            {/* 3-Pillar Grid */}
-            <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
-              {/* Pillar 1: Record Book / All-Time Top 10 */}
+            {/* 4-Pillar Grid */}
+            <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+              {/* Pillar 1: Master Data Warehouse */}
+              <div
+                onClick={() => setActiveSection('history')}
+                className="group flex cursor-pointer flex-col justify-between rounded-2xl border border-slate-200 bg-white p-6 shadow-sm transition hover:border-cyan-600 hover:shadow-md"
+              >
+                <div className="space-y-3">
+                  <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-cyan-50 text-cyan-700 transition group-hover:bg-cyan-600 group-hover:text-white">
+                    <Database className="h-6 w-6" />
+                  </div>
+                  <div className="text-xs font-bold uppercase tracking-wider text-cyan-700">
+                    Section 1 • Master Data Warehouse
+                  </div>
+                  <h3 className="text-lg font-extrabold text-slate-900">
+                    Import / Review Historical Data
+                  </h3>
+                  <p className="text-xs leading-relaxed text-slate-600 sm:text-sm">
+                    Import &amp; reconcile Google Sheets or pre-TFRRS rows, inspect the Master
+                    Roster, Competitions registry, canonical Events catalog, and Committed Firestore
+                    database.
+                  </p>
+                </div>
+                <div className="mt-6 flex items-center justify-between border-t border-slate-100 pt-4 text-xs font-bold text-cyan-700">
+                  <span>
+                    {masterRosterList.length} Athletes • {masterCompetitionsList.length} Meets
+                  </span>
+                  <ArrowRight className="h-4 w-4 transition group-hover:translate-x-1" />
+                </div>
+              </div>
+
+              {/* Pillar 2: Record Book / All-Time Top 10 */}
               <div
                 onClick={() => setActiveSection('records')}
                 className="group flex cursor-pointer flex-col justify-between rounded-2xl border border-slate-200 bg-white p-6 shadow-sm transition hover:border-amber-500 hover:shadow-md"
@@ -1397,7 +1593,7 @@ export default function App() {
                     <Trophy className="h-6 w-6" />
                   </div>
                   <div className="text-xs font-bold uppercase tracking-wider text-amber-700">
-                    Pillar 1 • Program History
+                    Section 2 • Program History
                   </div>
                   <h3 className="text-lg font-extrabold text-slate-900">
                     Record Book &amp; All-Time Top 10
@@ -1414,7 +1610,7 @@ export default function App() {
                 </div>
               </div>
 
-              {/* Pillar 2: In-Meet Tools & AthleticLIVE */}
+              {/* Pillar 3: In-Meet Tools & AthleticLIVE */}
               <div
                 onClick={() => setActiveSection('inmeet')}
                 className="group flex cursor-pointer flex-col justify-between rounded-2xl border border-slate-200 bg-white p-6 shadow-sm transition hover:border-indigo-500 hover:shadow-md"
@@ -1424,7 +1620,7 @@ export default function App() {
                     <Sparkles className="h-6 w-6" />
                   </div>
                   <div className="text-xs font-bold uppercase tracking-wider text-indigo-700">
-                    Pillar 2 • Live Meet-Day &amp; Deck
+                    Section 3 • Live Meet-Day &amp; Deck
                   </div>
                   <h3 className="text-lg font-extrabold text-slate-900">
                     In-Meet Tools &amp; AthleticLIVE
@@ -1441,7 +1637,7 @@ export default function App() {
                 </div>
               </div>
 
-              {/* Pillar 3: Post-Meet Import, Commit & SID Recap */}
+              {/* Pillar 4: Post-Meet Import, Commit & SID Recap */}
               <div
                 onClick={() => setActiveSection('postmeet')}
                 className="group flex cursor-pointer flex-col justify-between rounded-2xl border border-slate-200 bg-white p-6 shadow-sm transition hover:border-emerald-500 hover:shadow-md"
@@ -1451,7 +1647,7 @@ export default function App() {
                     <Award className="h-6 w-6" />
                   </div>
                   <div className="text-xs font-bold uppercase tracking-wider text-emerald-700">
-                    Pillar 3 • SID Recap &amp; Commit
+                    Section 4 • SID Recap &amp; Commit
                   </div>
                   <h3 className="text-lg font-extrabold text-slate-900">
                     Post-Meet Import &amp; Recap
@@ -1472,7 +1668,591 @@ export default function App() {
         )}
 
         {/* ==================================================================== */}
-        {/* PILLAR 1: RECORD BOOK & ALL-TIME TOP 10                              */}
+        {/* SECTION 1: MASTER DATA WAREHOUSE (5 SUB-TABS)                        */}
+        {/* ==================================================================== */}
+        {activeSection === 'history' && (
+          <div className="space-y-5">
+            {/* Sub-Tab Header Strip */}
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xs">
+              <div>
+                <div className="text-[11px] font-extrabold uppercase tracking-wider text-cyan-700">
+                  Section 1 • Master Data Warehouse
+                </div>
+                <h2 className="text-base font-extrabold text-slate-900">
+                  Historical Ingestion, Roster Reconciliation &amp; Committed Database
+                </h2>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1 rounded-xl bg-slate-100 p-1">
+                {[
+                  { id: 'import', label: 'Import and Reconcile', icon: GitMerge },
+                  { id: 'roster', label: `Master Roster (${masterRosterList.length})`, icon: Users },
+                  { id: 'competitions', label: `Competitions (${masterCompetitionsList.length})`, icon: Flag },
+                  { id: 'events', label: `Events (${EVENTS_CATALOG.length})`, icon: Layers },
+                  { id: 'db', label: `Committed DB (${performances.length.toLocaleString()})`, icon: Database }
+                ].map((t) => {
+                  const Icon = t.icon;
+                  const active = historyTab === t.id;
+                  return (
+                    <button
+                      key={t.id}
+                      onClick={() => setHistoryTab(t.id)}
+                      className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                        active
+                          ? 'bg-[#002F6C] text-white shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      <Icon className="h-3.5 w-3.5" />
+                      {t.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* SUB-TAB 1: IMPORT AND RECONCILE */}
+            {historyTab === 'import' && (
+              <div className="space-y-5">
+                <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-sm font-extrabold text-[#002F6C]">
+                        Paste Master_Performances from Google Sheets &rarr; Reconcile &amp; Sync to Firebase
+                      </h3>
+                      <p className="mt-0.5 text-xs text-slate-500">
+                        Select rows (Columns A–U) in <strong>Master_Performances</strong>, press{' '}
+                        <kbd className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px]">
+                          Ctrl/Cmd + C
+                        </kbd>
+                        , and paste below. Existing roster matches link automatically; unmatched names
+                        can be linked to an existing athlete ID before syncing.
+                      </p>
+                    </div>
+                  </div>
+
+                  <textarea
+                    rows={7}
+                    value={sheetsPasteText}
+                    onChange={(e) => setSheetsPasteText(e.target.value)}
+                    disabled={syncingSheets}
+                    placeholder="Paste copied Google Sheets rows here..."
+                    className="mt-3 w-full rounded-xl border border-slate-300 bg-slate-50 p-3 font-mono text-xs text-slate-900 placeholder-slate-400 focus:border-[#002F6C] focus:bg-white focus:outline-none"
+                  />
+
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-xs font-semibold text-slate-600">
+                      {parsedSheetsRows.length > 0 ? (
+                        <span className="inline-flex items-center gap-1.5 text-emerald-700">
+                          <CheckCircle2 className="h-4 w-4" /> Staged{' '}
+                          <strong>{parsedSheetsRows.length.toLocaleString()}</strong> valid rows (
+                          {parsedSheetsRows.filter((r) => r.isReconciled).length.toLocaleString()}{' '}
+                          matched to existing roster)
+                        </span>
+                      ) : (
+                        'Paste TSV rows above to preview and reconcile before committing...'
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      {sheetsPasteText && (
+                        <button
+                          onClick={() => {
+                            setSheetsPasteText('');
+                            setAliasOverrides({});
+                            setSheetsSyncProgress('');
+                          }}
+                          disabled={syncingSheets}
+                          className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                        >
+                          Clear
+                        </button>
+                      )}
+                      <button
+                        onClick={handleSyncSheetsToFirebase}
+                        disabled={syncingSheets || parsedSheetsRows.length === 0}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-[#E87722] px-4 py-1.5 text-xs font-extrabold text-white shadow-xs hover:bg-orange-600 disabled:opacity-40"
+                      >
+                        <Upload className="h-3.5 w-3.5" />
+                        {syncingSheets ? 'Syncing to Firebase...' : 'Sync Reconciled Rows to Firebase'}
+                      </button>
+                    </div>
+                  </div>
+
+                  {sheetsSyncProgress && (
+                    <div className="mt-3 rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2.5 text-xs font-bold text-[#002F6C]">
+                      {sheetsSyncProgress}
+                    </div>
+                  )}
+                </div>
+
+                {/* Staged Reconciliation Preview Table */}
+                {parsedSheetsRows.length > 0 && (
+                  <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
+                    <div className="border-b border-slate-200 bg-slate-50 px-4 py-2.5 text-xs font-extrabold text-slate-700">
+                      Staging &amp; Alias Reconciliation Preview (Showing first{' '}
+                      {Math.min(50, parsedSheetsRows.length)} of {parsedSheetsRows.length.toLocaleString()})
+                    </div>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-xs">
+                        <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase text-slate-500">
+                          <tr>
+                            <th className="px-3 py-2">Pasted Name</th>
+                            <th className="px-3 py-2">Roster Reconciliation</th>
+                            <th className="px-3 py-2">Season / Event</th>
+                            <th className="px-3 py-2">Mark</th>
+                            <th className="px-3 py-2">Meet &amp; Date</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {parsedSheetsRows.slice(0, 50).map((r) => (
+                            <tr key={r.id} className="hover:bg-slate-50">
+                              <td className="px-3 py-2 font-bold text-slate-900">{r.name}</td>
+                              <td className="px-3 py-2">
+                                {r.isReconciled ? (
+                                  <span className="inline-flex items-center gap-1 rounded bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-700">
+                                    ✓ {r.matchedName} ({r.resolvedAthleteId})
+                                  </span>
+                                ) : (
+                                  <select
+                                    value={aliasOverrides[r.id] || ''}
+                                    onChange={(e) =>
+                                      setAliasOverrides((prev) => ({
+                                        ...prev,
+                                        [r.id]: e.target.value
+                                      }))
+                                    }
+                                    className="rounded border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-900"
+                                  >
+                                    <option value="">New Athlete ({r.athleteId || 'Auto-ID'})</option>
+                                    {masterRosterList.map((a) => (
+                                      <option key={a.athleteId} value={a.athleteId}>
+                                        Link to: {a.name} ({a.athleteId})
+                                      </option>
+                                    ))}
+                                  </select>
+                                )}
+                              </td>
+                              <td className="px-3 py-2 text-slate-700">
+                                {r.seasonType} • {r.eventName}
+                              </td>
+                              <td className="px-3 py-2 font-mono font-bold text-[#002F6C]">
+                                {r.markDisplay}
+                              </td>
+                              <td className="px-3 py-2 text-slate-500">
+                                {r.meetName} • {r.meetDate}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* SUB-TAB 2: MASTER ROSTER */}
+            {historyTab === 'roster' && (
+              <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50/70 p-4">
+                  <div className="relative w-full sm:w-72">
+                    <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
+                    <input
+                      type="text"
+                      value={rosterSearch}
+                      onChange={(e) => setRosterSearch(e.target.value)}
+                      placeholder="Filter roster by name or ID..."
+                      className="w-full rounded-lg border border-slate-300 bg-white py-1.5 pl-8 pr-3 text-xs text-slate-900 focus:border-[#002F6C] focus:outline-none"
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="inline-flex rounded-lg bg-slate-200/70 p-0.5 text-xs">
+                      {[
+                        { id: 'ALL', label: 'All' },
+                        { id: 'M', label: "Men's" },
+                        { id: 'W', label: "Women's" }
+                      ].map((g) => (
+                        <button
+                          key={g.id}
+                          onClick={() => setRosterGenderFilter(g.id)}
+                          className={`rounded-md px-2.5 py-1 font-bold ${
+                            rosterGenderFilter === g.id
+                              ? 'bg-[#002F6C] text-white'
+                              : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          {g.label}
+                        </button>
+                      ))}
+                    </div>
+                    <button
+                      onClick={() => setRosterActiveOnly((v) => !v)}
+                      className={`rounded-lg border px-3 py-1.5 text-xs font-bold ${
+                        rosterActiveOnly
+                          ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
+                          : 'border-slate-300 bg-white text-slate-600'
+                      }`}
+                    >
+                      Active 2026 Only
+                    </button>
+                  </div>
+                </div>
+
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase text-slate-500">
+                      <tr>
+                        <th className="px-4 py-2.5">Athlete Name</th>
+                        <th className="px-4 py-2.5">Athlete ID</th>
+                        <th className="px-4 py-2.5">Program</th>
+                        <th className="px-4 py-2.5">Class</th>
+                        <th className="px-4 py-2.5">Disciplines</th>
+                        <th className="px-4 py-2.5">Events</th>
+                        <th className="px-4 py-2.5">Marks</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {filteredMasterRoster.slice(0, 150).map((a) => (
+                        <tr key={a.athleteId} className="hover:bg-orange-50/40">
+                          <td className="px-4 py-2.5">
+                            <button
+                              onClick={() => setSelectedAthlete(a)}
+                              className="font-bold text-[#002F6C] hover:text-[#E87722] hover:underline"
+                            >
+                              {a.name}
+                            </button>
+                            {a.isActive && (
+                              <span className="ml-2 rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-extrabold text-emerald-800">
+                                ACTIVE
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-4 py-2.5 font-mono text-[11px] text-slate-500">
+                            {a.athleteId}
+                          </td>
+                          <td className="px-4 py-2.5 font-semibold text-slate-700">
+                            {a.gender === 'M' ? "Men's" : "Women's"}
+                          </td>
+                          <td className="px-4 py-2.5 text-slate-600">{a.classYear || '—'}</td>
+                          <td className="px-4 py-2.5 text-slate-600">{a.seasonList}</td>
+                          <td className="px-4 py-2.5 font-mono font-bold text-slate-700">
+                            {a.eventCount}
+                          </td>
+                          <td className="px-4 py-2.5 font-mono font-extrabold text-[#002F6C]">
+                            {a.markCount}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {/* SUB-TAB 3: COMPETITIONS */}
+            {historyTab === 'competitions' && (
+              <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50/70 p-4">
+                  <div className="relative w-full sm:w-80">
+                    <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
+                    <input
+                      type="text"
+                      value={compSearch}
+                      onChange={(e) => setCompSearch(e.target.value)}
+                      placeholder="Search meet name or date..."
+                      className="w-full rounded-lg border border-slate-300 bg-white py-1.5 pl-8 pr-3 text-xs text-slate-900 focus:border-[#002F6C] focus:outline-none"
+                    />
+                  </div>
+                  <div className="inline-flex rounded-lg bg-slate-200/70 p-0.5 text-xs">
+                    {['ALL', 'INDOOR', 'OUTDOOR', 'XC'].map((s) => (
+                      <button
+                        key={s}
+                        onClick={() => setCompSeasonFilter(s)}
+                        className={`rounded-md px-2.5 py-1 font-bold ${
+                          compSeasonFilter === s
+                            ? 'bg-[#E87722] text-white'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {s}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase text-slate-500">
+                      <tr>
+                        <th className="px-4 py-2.5">Competition / Meet Name</th>
+                        <th className="px-4 py-2.5">Date</th>
+                        <th className="px-4 py-2.5">Season</th>
+                        <th className="px-4 py-2.5">Gettysburg Athletes</th>
+                        <th className="px-4 py-2.5">Events</th>
+                        <th className="px-4 py-2.5">Total Marks</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {filteredCompetitions.slice(0, 150).map((m) => (
+                        <tr key={m.key} className="hover:bg-slate-50">
+                          <td className="px-4 py-2.5 font-bold text-slate-900">{m.meetName}</td>
+                          <td className="px-4 py-2.5 text-slate-600">{m.meetDate}</td>
+                          <td className="px-4 py-2.5">
+                            <span className="rounded bg-slate-100 px-2 py-0.5 text-[10px] font-extrabold text-slate-700">
+                              {m.seasonType}
+                            </span>
+                          </td>
+                          <td className="px-4 py-2.5 font-mono font-bold text-slate-700">
+                            {m.athleteCount}
+                          </td>
+                          <td className="px-4 py-2.5 font-mono text-slate-600">{m.eventCount}</td>
+                          <td className="px-4 py-2.5 font-mono font-extrabold text-[#002F6C]">
+                            {m.markCount}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {/* SUB-TAB 4: EVENTS CATALOG & STANDARDS */}
+            {historyTab === 'events' && (
+              <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50/70 p-4">
+                  <div className="flex items-center gap-2">
+                    <div className="inline-flex rounded-lg bg-slate-200/70 p-0.5 text-xs">
+                      {[
+                        { id: 'M', label: "Men's" },
+                        { id: 'W', label: "Women's" }
+                      ].map((g) => (
+                        <button
+                          key={g.id}
+                          onClick={() => setEventsTabGender(g.id)}
+                          className={`rounded-md px-3 py-1 font-bold ${
+                            eventsTabGender === g.id ? 'bg-[#002F6C] text-white' : 'text-slate-600'
+                          }`}
+                        >
+                          {g.label}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="inline-flex rounded-lg bg-slate-200/70 p-0.5 text-xs">
+                      {['INDOOR', 'OUTDOOR', 'XC'].map((s) => (
+                        <button
+                          key={s}
+                          onClick={() => setEventsTabSeason(s)}
+                          className={`rounded-md px-3 py-1 font-bold ${
+                            eventsTabSeason === s ? 'bg-[#E87722] text-white' : 'text-slate-600'
+                          }`}
+                        >
+                          {s}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <span className="text-xs text-slate-500">
+                    Includes Specialty Indoor (300m–1000m, 4x1600m) &amp; Variable XC Distances
+                  </span>
+                </div>
+
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase text-slate-500">
+                      <tr>
+                        <th className="px-4 py-2.5">Event ID</th>
+                        <th className="px-4 py-2.5">Event Name</th>
+                        <th className="px-4 py-2.5">Group</th>
+                        <th className="px-4 py-2.5">2026–27 CC Standard</th>
+                        <th className="px-4 py-2.5">DB Marks</th>
+                        <th className="px-4 py-2.5">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {EVENTS_CATALOG.filter(
+                        (ev) => ev.gender === eventsTabGender && ev.season === eventsTabSeason
+                      ).map((ev) => {
+                        const count = performances.filter(
+                          (p) => p.gender === ev.gender && p.eventId === ev.eventId
+                        ).length;
+                        return (
+                          <tr key={`${ev.gender}-${ev.eventId}`} className="hover:bg-slate-50">
+                            <td className="px-4 py-2.5 font-mono text-[11px] text-slate-500">
+                              {ev.eventId}
+                            </td>
+                            <td className="px-4 py-2.5 font-bold text-slate-900">{ev.name}</td>
+                            <td className="px-4 py-2.5 text-slate-600">{ev.category}</td>
+                            <td className="px-4 py-2.5 font-mono font-semibold text-emerald-700">
+                              {ev.ccDisplay || '—'}
+                            </td>
+                            <td className="px-4 py-2.5 font-mono font-extrabold text-[#002F6C]">
+                              {count.toLocaleString()}
+                            </td>
+                            <td className="px-4 py-2.5">
+                              <button
+                                onClick={() => {
+                                  setGender(ev.gender);
+                                  setSeason(ev.season);
+                                  setCategory('ALL');
+                                  setEventId(ev.eventId);
+                                  setActiveSection('records');
+                                }}
+                                className="rounded bg-slate-100 px-2.5 py-1 text-[11px] font-bold text-[#002F6C] hover:bg-[#002F6C] hover:text-white"
+                              >
+                                View Top 10
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {/* SUB-TAB 5: COMMITTED DB */}
+            {historyTab === 'db' && (
+              <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50/70 p-4">
+                  <div className="relative w-full sm:w-80">
+                    <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
+                    <input
+                      type="text"
+                      value={dbSearch}
+                      onChange={(e) => {
+                        setDbSearch(e.target.value);
+                        setDbPage(1);
+                      }}
+                      placeholder="Search athlete, event, mark, or meet..."
+                      className="w-full rounded-lg border border-slate-300 bg-white py-1.5 pl-8 pr-3 text-xs text-slate-900 focus:border-[#002F6C] focus:outline-none"
+                    />
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <div className="inline-flex rounded-lg bg-slate-200/70 p-0.5 text-xs">
+                      {['ALL', 'INDOOR', 'OUTDOOR', 'XC'].map((s) => (
+                        <button
+                          key={s}
+                          onClick={() => {
+                            setDbSeasonFilter(s);
+                            setDbPage(1);
+                          }}
+                          className={`rounded-md px-2.5 py-1 font-bold ${
+                            dbSeasonFilter === s ? 'bg-[#002F6C] text-white' : 'text-slate-600'
+                          }`}
+                        >
+                          {s}
+                        </button>
+                      ))}
+                    </div>
+                    <span className="text-xs font-semibold text-slate-500">
+                      {filteredCommittedDb.length.toLocaleString()} rows
+                    </span>
+                  </div>
+                </div>
+
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase text-slate-500">
+                      <tr>
+                        <th className="px-4 py-2.5">Athlete</th>
+                        <th className="px-4 py-2.5">Season / Event</th>
+                        <th className="px-4 py-2.5">Mark</th>
+                        <th className="px-4 py-2.5">Meet &amp; Date</th>
+                        <th className="px-4 py-2.5">Flags</th>
+                        <th className="px-4 py-2.5 text-right">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {filteredCommittedDb.slice((dbPage - 1) * 50, dbPage * 50).map((row) => (
+                        <tr key={row.id} className="hover:bg-slate-50">
+                          <td className="px-4 py-2">
+                            <button
+                              onClick={() => setSelectedAthlete(row)}
+                              className="font-bold text-[#002F6C] hover:underline"
+                            >
+                              {row.name}
+                            </button>{' '}
+                            <span className="text-[11px] text-slate-400">
+                              ({row.gender} {row.classYear ? `• ${row.classYear}` : ''})
+                            </span>
+                          </td>
+                          <td className="px-4 py-2 text-slate-700">
+                            {row.seasonType} • <strong>{row.eventName}</strong>
+                          </td>
+                          <td className="px-4 py-2 font-mono font-extrabold text-slate-900">
+                            {row.markDisplay}
+                          </td>
+                          <td className="px-4 py-2 text-slate-600">
+                            {row.meetName} • {row.meetDate}
+                          </td>
+                          <td className="px-4 py-2">
+                            <div className="flex flex-wrap gap-1">
+                              {row.isWindAided && (
+                                <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
+                                  {row.wind}w
+                                </span>
+                              )}
+                              {row.isMultiSubEvent && (
+                                <span className="rounded bg-purple-100 px-1.5 py-0.5 text-[10px] font-bold text-purple-800">
+                                  MULTI SUB
+                                </span>
+                              )}
+                            </div>
+                          </td>
+                          <td className="px-4 py-2 text-right">
+                            {!isFallbackMode && (
+                              <button
+                                onClick={() => handleDeleteCommittedRow(row.id)}
+                                title="Delete row from Firestore"
+                                className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                {filteredCommittedDb.length > 50 && (
+                  <div className="flex items-center justify-between border-t border-slate-200 bg-slate-50 px-4 py-2.5 text-xs">
+                    <span className="text-slate-500">
+                      Page {dbPage} of {Math.ceil(filteredCommittedDb.length / 50)}
+                    </span>
+                    <div className="flex gap-1.5">
+                      <button
+                        onClick={() => setDbPage((p) => Math.max(1, p - 1))}
+                        disabled={dbPage === 1}
+                        className="rounded border border-slate-300 bg-white px-2.5 py-1 font-bold text-slate-700 disabled:opacity-40"
+                      >
+                        Prev
+                      </button>
+                      <button
+                        onClick={() =>
+                          setDbPage((p) =>
+                            Math.min(Math.ceil(filteredCommittedDb.length / 50), p + 1)
+                          )
+                        }
+                        disabled={dbPage >= Math.ceil(filteredCommittedDb.length / 50)}
+                        className="rounded border border-slate-300 bg-white px-2.5 py-1 font-bold text-slate-700 disabled:opacity-40"
+                      >
+                        Next
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ==================================================================== */}
+        {/* PILLAR 2: RECORD BOOK & ALL-TIME TOP 10                              */}
         {/* ==================================================================== */}
         {activeSection === 'records' && (
           <div className="space-y-5">
@@ -2370,92 +3150,6 @@ export default function App() {
           </div>
         )}
       </main>
-
-      {/* =================================================================== */}
-      {/* GOOGLE SHEETS COPY-PASTE -> FIREBASE SYNC MODAL                     */}
-      {/* =================================================================== */}
-      {showSheetsModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs"
-          onClick={() => !syncingSheets && setShowSheetsModal(false)}
-        >
-          <div
-            className="w-full max-w-2xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between border-b-4 border-[#E87722] bg-[#002F6C] px-5 py-3.5 text-white">
-              <div className="flex items-center gap-2">
-                <Upload className="h-4 w-4 text-[#E87722]" />
-                <h2 className="text-sm font-extrabold">
-                  Import from Master_Performances &rarr; Firebase (xctf-records)
-                </h2>
-              </div>
-              <button
-                onClick={() => !syncingSheets && setShowSheetsModal(false)}
-                className="rounded-lg bg-white/10 p-1.5 text-white hover:bg-white/20"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="space-y-4 p-5">
-              <p className="text-xs text-slate-600">
-                Open <strong>Master_Performances</strong> in Google Sheets, select your rows
-                (Columns A–U), press{' '}
-                <kbd className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px]">
-                  Ctrl/Cmd + C
-                </kbd>
-                , and paste below. Existing rows deduplicate automatically via composite key.
-              </p>
-
-              <textarea
-                rows={8}
-                value={sheetsPasteText}
-                onChange={(e) => setSheetsPasteText(e.target.value)}
-                disabled={syncingSheets}
-                placeholder="Paste copied Google Sheets rows here..."
-                className="w-full rounded-xl border border-slate-300 bg-slate-50 p-3 font-mono text-xs text-slate-900 placeholder-slate-400 focus:border-[#002F6C] focus:bg-white focus:outline-none"
-              />
-
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-slate-600">
-                  {parsedSheetsRows.length > 0 ? (
-                    <span className="inline-flex items-center gap-1 text-emerald-700">
-                      <CheckCircle2 className="h-4 w-4" /> Ready to upload{' '}
-                      <strong>{parsedSheetsRows.length.toLocaleString()}</strong> valid rows
-                    </span>
-                  ) : (
-                    'Waiting for pasted TSV rows...'
-                  )}
-                </span>
-
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={() => setShowSheetsModal(false)}
-                    disabled={syncingSheets}
-                    className="rounded-lg border border-slate-300 bg-white px-3.5 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    onClick={handleSyncSheetsToFirebase}
-                    disabled={syncingSheets || parsedSheetsRows.length === 0}
-                    className="rounded-lg bg-[#E87722] px-4 py-1.5 text-xs font-extrabold text-white shadow-xs hover:bg-orange-600 disabled:opacity-40"
-                  >
-                    {syncingSheets ? 'Syncing...' : 'Sync to Firebase'}
-                  </button>
-                </div>
-              </div>
-
-              {sheetsSyncProgress && (
-                <div className="rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2.5 text-xs font-bold text-[#002F6C]">
-                  {sheetsSyncProgress}
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* =================================================================== */}
       {/* ATHLETE CAREER DOSSIER MODAL                                        */}
