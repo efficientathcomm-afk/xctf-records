@@ -185,6 +185,15 @@ export default async function handler(req, res) {
         if (out.seen.has(dedupKey)) return;
         out.seen.add(dedupKey);
 
+        const rankingsArr = Array.isArray(row.rks) ? row.rks : [];
+        const diiiRankObj =
+          rankingsArr.find((rk) => /diii|division\s*iii|ncaa/i.test(String(rk.n || rk.ab || ''))) ||
+          rankingsArr[0] ||
+          null;
+        const diiiRankLabel = diiiRankObj ? String(diiiRankObj.ab || diiiRankObj.n || '').trim() : '';
+        const diiiRankMatch = diiiRankLabel.match(/#(\d+)/);
+        const diiiRankNum = diiiRankMatch ? parseInt(diiiRankMatch[1], 10) : null;
+
         out.results.push({
           event_name: eventName,
           gender,
@@ -195,7 +204,9 @@ export default async function handler(req, res) {
           wind: windStr,
           place: placeStr,
           is_multi_sub: isMultiSub,
-          parent_multi: parentMulti
+          parent_multi: parentMulti,
+          diii_rank_label: diiiRankLabel,
+          diii_rank_num: diiiRankNum
         });
       });
     }
@@ -273,6 +284,15 @@ export default async function handler(req, res) {
       if (out.seen.has(relayKey)) return;
       out.seen.add(relayKey);
 
+      const rankingsArr = Array.isArray(row.rks) ? row.rks : [];
+      const diiiRankObj =
+        rankingsArr.find((rk) => /diii|division\s*iii|ncaa/i.test(String(rk.n || rk.ab || ''))) ||
+        rankingsArr[0] ||
+        null;
+      const diiiRankLabel = diiiRankObj ? String(diiiRankObj.ab || diiiRankObj.n || '').trim() : '';
+      const diiiRankMatch = diiiRankLabel.match(/#(\d+)/);
+      const diiiRankNum = diiiRankMatch ? parseInt(diiiRankMatch[1], 10) : null;
+
       out.results.push({
         event_name: `${gender} ${cleanEventName}`,
         gender,
@@ -282,7 +302,9 @@ export default async function handler(req, res) {
         year: '',
         mark: markStr,
         wind: '',
-        place: placeStr
+        place: placeStr,
+        diii_rank_label: diiiRankLabel,
+        diii_rank_num: diiiRankNum
       });
     });
 
