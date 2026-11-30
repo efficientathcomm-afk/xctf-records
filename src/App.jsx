@@ -105,6 +105,7 @@ const EVENT_CATEGORIES = [
 
 const INITIAL_EVENTS_CATALOG = [
   // ================= MEN'S INDOOR =================
+  { eventId: 'IN_55M', name: '55m', gender: 'M', season: 'INDOOR', category: 'Specialty / Non-Standard', type: 'TRACK' },
   { eventId: 'IN_60M', name: '60m', gender: 'M', season: 'INDOOR', category: 'Sprints & Hurdles', type: 'TRACK', ccStandard: 7.21, ccDisplay: '7.21', ncaaNote: 'Top 20 DIII List' },
   { eventId: 'IN_200M', name: '200m', gender: 'M', season: 'INDOOR', category: 'Sprints & Hurdles', type: 'TRACK', ccStandard: 23.38, ccDisplay: '23.38', ncaaNote: 'Top 20 DIII List' },
   { eventId: 'IN_300M', name: '300m', gender: 'M', season: 'INDOOR', category: 'Specialty / Non-Standard', type: 'TRACK' },
@@ -113,14 +114,17 @@ const INITIAL_EVENTS_CATALOG = [
   { eventId: 'IN_600M', name: '600m', gender: 'M', season: 'INDOOR', category: 'Specialty / Non-Standard', type: 'TRACK' },
   { eventId: 'IN_800M', name: '800m', gender: 'M', season: 'INDOOR', category: 'Mid-Distance & Distance', type: 'TRACK', ccStandard: 125.38, ccDisplay: '2:05.38', ncaaNote: 'Top 20 DIII List' },
   { eventId: 'IN_1000M', name: '1000m', gender: 'M', season: 'INDOOR', category: 'Specialty / Non-Standard', type: 'TRACK' },
+  { eventId: 'IN_1500M', name: '1500m', gender: 'M', season: 'INDOOR', category: 'Specialty / Non-Standard', type: 'TRACK' },
   { eventId: 'IN_MILE', name: 'Mile', gender: 'M', season: 'INDOOR', category: 'Mid-Distance & Distance', type: 'TRACK', ccStandard: 275.22, ccDisplay: '4:35.22', ncaaNote: 'Top 20 DIII List' },
   { eventId: 'IN_3000M', name: '3000m', gender: 'M', season: 'INDOOR', category: 'Mid-Distance & Distance', type: 'TRACK', ccStandard: 543.50, ccDisplay: '9:03.50', ncaaNote: 'Top 20 DIII List' },
   { eventId: 'IN_5000M', name: '5000m', gender: 'M', season: 'INDOOR', category: 'Mid-Distance & Distance', type: 'TRACK', ccStandard: 963.00, ccDisplay: '16:03.00', ncaaNote: 'Top 20 DIII List' },
+  { eventId: 'IN_55H', name: '55m Hurdles', gender: 'M', season: 'INDOOR', category: 'Specialty / Non-Standard', type: 'TRACK' },
   { eventId: 'IN_60H', name: '60m Hurdles', gender: 'M', season: 'INDOOR', category: 'Sprints & Hurdles', type: 'TRACK', ccStandard: 9.35, ccDisplay: '9.35', ncaaNote: 'Top 20 DIII List' },
   { eventId: 'IN_4X200', name: '4x200m Relay', gender: 'M', season: 'INDOOR', category: 'Relays', type: 'TRACK', isRelay: true },
   { eventId: 'IN_4X400', name: '4x400m Relay', gender: 'M', season: 'INDOOR', category: 'Relays', type: 'TRACK', isRelay: true },
   { eventId: 'IN_4X800', name: '4x800m Relay', gender: 'M', season: 'INDOOR', category: 'Relays', type: 'TRACK', isRelay: true },
   { eventId: 'IN_4X1600', name: '4x1600m Relay', gender: 'M', season: 'INDOOR', category: 'Specialty / Non-Standard', type: 'TRACK', isRelay: true },
+  { eventId: 'IN_SMR', name: 'Sprint Medley Relay', gender: 'M', season: 'INDOOR', category: 'Specialty / Non-Standard', type: 'TRACK', isRelay: true },
   { eventId: 'IN_DMR', name: 'Distance Medley Relay', gender: 'M', season: 'INDOOR', category: 'Relays', type: 'TRACK', isRelay: true },
   { eventId: 'IN_HJ', name: 'High Jump', gender: 'M', season: 'INDOOR', category: 'Jumps', type: 'FIELD', ccStandard: 1.78, ccDisplay: '1.78m (5\' 10")' },
   { eventId: 'IN_PV', name: 'Pole Vault', gender: 'M', season: 'INDOOR', category: 'Jumps', type: 'FIELD', ccStandard: 3.80, ccDisplay: '3.80m (12\' 5.5")' },
@@ -147,6 +151,7 @@ const INITIAL_EVENTS_CATALOG = [
   { eventId: 'OUT_4X200', name: '4x200m Relay', gender: 'M', season: 'OUTDOOR', category: 'Specialty / Non-Standard', type: 'TRACK', isRelay: true },
   { eventId: 'OUT_4X400', name: '4x400m Relay', gender: 'M', season: 'OUTDOOR', category: 'Relays', type: 'TRACK', isRelay: true },
   { eventId: 'OUT_4X800', name: '4x800m Relay', gender: 'M', season: 'OUTDOOR', category: 'Relays', type: 'TRACK', isRelay: true },
+  { eventId: 'OUT_SMR', name: 'Sprint Medley Relay', gender: 'M', season: 'OUTDOOR', category: 'Specialty / Non-Standard', type: 'TRACK', isRelay: true },
   { eventId: 'OUT_DMR', name: 'Distance Medley Relay', gender: 'M', season: 'OUTDOOR', category: 'Specialty / Non-Standard', type: 'TRACK', isRelay: true },
   { eventId: 'OUT_HJ', name: 'High Jump', gender: 'M', season: 'OUTDOOR', category: 'Jumps', type: 'FIELD', ccStandard: 1.78, ccDisplay: '1.78m (5\' 10")' },
   { eventId: 'OUT_PV', name: 'Pole Vault', gender: 'M', season: 'OUTDOOR', category: 'Jumps', type: 'FIELD', ccStandard: 3.85, ccDisplay: '3.85m (12\' 7.5")' },
@@ -159,6 +164,7 @@ const INITIAL_EVENTS_CATALOG = [
   { eventId: 'OUT_DEC', name: 'Decathlon', gender: 'M', season: 'OUTDOOR', category: 'Multi-Events', type: 'MULTI' },
 
   // ================= WOMEN'S INDOOR =================
+  { eventId: 'IN_55M', name: '55m', gender: 'W', season: 'INDOOR', category: 'Specialty / Non-Standard', type: 'TRACK' },
   { eventId: 'IN_60M', name: '60m', gender: 'W', season: 'INDOOR', category: 'Sprints & Hurdles', type: 'TRACK', ccStandard: 8.25, ccDisplay: '8.25' },
   { eventId: 'IN_200M', name: '200m', gender: 'W', season: 'INDOOR', category: 'Sprints & Hurdles', type: 'TRACK', ccStandard: 27.45, ccDisplay: '27.45' },
   { eventId: 'IN_300M', name: '300m', gender: 'W', season: 'INDOOR', category: 'Specialty / Non-Standard', type: 'TRACK' },
@@ -167,14 +173,17 @@ const INITIAL_EVENTS_CATALOG = [
   { eventId: 'IN_600M', name: '600m', gender: 'W', season: 'INDOOR', category: 'Specialty / Non-Standard', type: 'TRACK' },
   { eventId: 'IN_800M', name: '800m', gender: 'W', season: 'INDOOR', category: 'Mid-Distance & Distance', type: 'TRACK', ccStandard: 153.42, ccDisplay: '2:33.42' },
   { eventId: 'IN_1000M', name: '1000m', gender: 'W', season: 'INDOOR', category: 'Specialty / Non-Standard', type: 'TRACK' },
+  { eventId: 'IN_1500M', name: '1500m', gender: 'W', season: 'INDOOR', category: 'Specialty / Non-Standard', type: 'TRACK' },
   { eventId: 'IN_MILE', name: 'Mile', gender: 'W', season: 'INDOOR', category: 'Mid-Distance & Distance', type: 'TRACK', ccStandard: 340.06, ccDisplay: '5:40.06' },
   { eventId: 'IN_3000M', name: '3000m', gender: 'W', season: 'INDOOR', category: 'Mid-Distance & Distance', type: 'TRACK', ccStandard: 675.06, ccDisplay: '11:15.06' },
   { eventId: 'IN_5000M', name: '5000m', gender: 'W', season: 'INDOOR', category: 'Mid-Distance & Distance', type: 'TRACK', ccStandard: 1185.00, ccDisplay: '19:45.00' },
+  { eventId: 'IN_55H', name: '55m Hurdles', gender: 'W', season: 'INDOOR', category: 'Specialty / Non-Standard', type: 'TRACK' },
   { eventId: 'IN_60H', name: '60m Hurdles', gender: 'W', season: 'INDOOR', category: 'Sprints & Hurdles', type: 'TRACK', ccStandard: 10.45, ccDisplay: '10.45' },
   { eventId: 'IN_4X200', name: '4x200m Relay', gender: 'W', season: 'INDOOR', category: 'Relays', type: 'TRACK', isRelay: true },
   { eventId: 'IN_4X400', name: '4x400m Relay', gender: 'W', season: 'INDOOR', category: 'Relays', type: 'TRACK', isRelay: true },
   { eventId: 'IN_4X800', name: '4x800m Relay', gender: 'W', season: 'INDOOR', category: 'Relays', type: 'TRACK', isRelay: true },
   { eventId: 'IN_4X1600', name: '4x1600m Relay', gender: 'W', season: 'INDOOR', category: 'Specialty / Non-Standard', type: 'TRACK', isRelay: true },
+  { eventId: 'IN_SMR', name: 'Sprint Medley Relay', gender: 'W', season: 'INDOOR', category: 'Specialty / Non-Standard', type: 'TRACK', isRelay: true },
   { eventId: 'IN_DMR', name: 'Distance Medley Relay', gender: 'W', season: 'INDOOR', category: 'Relays', type: 'TRACK', isRelay: true },
   { eventId: 'IN_HJ', name: 'High Jump', gender: 'W', season: 'INDOOR', category: 'Jumps', type: 'FIELD', ccStandard: 1.48, ccDisplay: '1.48m (4\' 10.25")' },
   { eventId: 'IN_PV', name: 'Pole Vault', gender: 'W', season: 'INDOOR', category: 'Jumps', type: 'FIELD', ccStandard: 2.90, ccDisplay: '2.90m (9\' 6.25")' },
@@ -201,6 +210,7 @@ const INITIAL_EVENTS_CATALOG = [
   { eventId: 'OUT_4X200', name: '4x200m Relay', gender: 'W', season: 'OUTDOOR', category: 'Specialty / Non-Standard', type: 'TRACK', isRelay: true },
   { eventId: 'OUT_4X400', name: '4x400m Relay', gender: 'W', season: 'OUTDOOR', category: 'Relays', type: 'TRACK', isRelay: true },
   { eventId: 'OUT_4X800', name: '4x800m Relay', gender: 'W', season: 'OUTDOOR', category: 'Relays', type: 'TRACK', isRelay: true },
+  { eventId: 'OUT_SMR', name: 'Sprint Medley Relay', gender: 'W', season: 'OUTDOOR', category: 'Specialty / Non-Standard', type: 'TRACK', isRelay: true },
   { eventId: 'OUT_DMR', name: 'Distance Medley Relay', gender: 'W', season: 'OUTDOOR', category: 'Specialty / Non-Standard', type: 'TRACK', isRelay: true },
   { eventId: 'OUT_HJ', name: 'High Jump', gender: 'W', season: 'OUTDOOR', category: 'Jumps', type: 'FIELD', ccStandard: 1.48, ccDisplay: '1.48m (4\' 10.25")' },
   { eventId: 'OUT_PV', name: 'Pole Vault', gender: 'W', season: 'OUTDOOR', category: 'Jumps', type: 'FIELD', ccStandard: 2.95, ccDisplay: '2.95m (9\' 8")' },
@@ -217,12 +227,15 @@ const INITIAL_EVENTS_CATALOG = [
   { eventId: 'XC_3.4MI', name: '3.4 Mile', gender: 'M', season: 'XC', category: 'Specialty / Non-Standard', type: 'TRACK' },
   { eventId: 'XC_4K', name: '4K', gender: 'M', season: 'XC', category: 'Mid-Distance & Distance', type: 'TRACK' },
   { eventId: 'XC_5K', name: '5K', gender: 'M', season: 'XC', category: 'Mid-Distance & Distance', type: 'TRACK' },
+  { eventId: 'XC_5MI', name: '5 Mile', gender: 'M', season: 'XC', category: 'Specialty / Non-Standard', type: 'TRACK' },
   { eventId: 'XC_6K', name: '6K', gender: 'M', season: 'XC', category: 'Mid-Distance & Distance', type: 'TRACK' },
   { eventId: 'XC_8K', name: '8K', gender: 'M', season: 'XC', category: 'Mid-Distance & Distance', type: 'TRACK' },
+  { eventId: 'XC_10K', name: '10K', gender: 'M', season: 'XC', category: 'Specialty / Non-Standard', type: 'TRACK' },
   { eventId: 'XC_3K', name: '3K', gender: 'W', season: 'XC', category: 'Specialty / Non-Standard', type: 'TRACK' },
   { eventId: 'XC_3.4MI', name: '3.4 Mile', gender: 'W', season: 'XC', category: 'Specialty / Non-Standard', type: 'TRACK' },
   { eventId: 'XC_4K', name: '4K', gender: 'W', season: 'XC', category: 'Mid-Distance & Distance', type: 'TRACK' },
   { eventId: 'XC_5K', name: '5K', gender: 'W', season: 'XC', category: 'Mid-Distance & Distance', type: 'TRACK' },
+  { eventId: 'XC_5MI', name: '5 Mile', gender: 'W', season: 'XC', category: 'Specialty / Non-Standard', type: 'TRACK' },
   { eventId: 'XC_6K', name: '6K', gender: 'W', season: 'XC', category: 'Mid-Distance & Distance', type: 'TRACK' }
 ];
 
@@ -448,6 +461,8 @@ function parsePreTfrrsArchivalText(rawText, { gender = 'M', seasonType = 'OUTDOO
 
 // Universal Smart-Paste parser for raw scoreboard / TFRRS / Flash Results / DirectAthletics text
 const SMART_EVENT_PATTERNS = [
+  { re: /\b55\s*m(?:eter)?s?\s*hurdle|\b55h\b/i, code: '55H', name: '55m Hurdles', type: 'TRACK' },
+  { re: /\b55\s*m(?:eter)?s?\b/i, code: '55M', name: '55m', type: 'TRACK' },
   { re: /\b60\s*m(?:eter)?s?\s*hurdle|\b60h\b/i, code: '60H', name: '60m Hurdles', type: 'TRACK' },
   { re: /\b60\s*m(?:eter)?s?\b/i, code: '60M', name: '60m', type: 'TRACK' },
   { re: /\b100\s*m(?:eter)?s?\s*hurdle|\b100h\b/i, code: '100H', name: '100m Hurdles', type: 'TRACK' },
@@ -474,6 +489,7 @@ const SMART_EVENT_PATTERNS = [
   { re: /4\s*x\s*400/i, code: '4X400', name: '4x400m Relay', type: 'TRACK', isRelay: true },
   { re: /4\s*x\s*800/i, code: '4X800', name: '4x800m Relay', type: 'TRACK', isRelay: true },
   { re: /4\s*x\s*1600/i, code: '4X1600', name: '4x1600m Relay', type: 'TRACK', isRelay: true },
+  { re: /sprint medley|\bsmr\b/i, code: 'SMR', name: 'Sprint Medley Relay', type: 'TRACK', isRelay: true },
   { re: /distance medley|\bdmr\b/i, code: 'DMR', name: 'Distance Medley Relay', type: 'TRACK', isRelay: true },
   { re: /high jump|\bhj\b/i, code: 'HJ', name: 'High Jump', type: 'FIELD' },
   { re: /pole vault|\bpv\b/i, code: 'PV', name: 'Pole Vault', type: 'FIELD' },
