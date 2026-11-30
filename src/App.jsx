@@ -275,7 +275,10 @@ function metersToFeetInches(meters) {
 }
 
 function parseMarkValue(rawMark, eventType) {
-  const str = String(rawMark || '').trim().replace(/[#^*]+$/g, '');
+  const str = String(rawMark || '')
+    .trim()
+    .replace(/^J(?=\d)/i, '')
+    .replace(/[#^*]+$/g, '');
   if (!str || /^(?:DNS|DNF|DQ|NH|FOUL|ND|FS|--)$/i.test(str)) return null;
 
   if (eventType === 'MULTI') {
@@ -515,9 +518,28 @@ function parseSmartMeetText(rawText, { seasonType = 'OUTDOOR', meetName = 'Live 
   // Detect PrimeTime Timing (live.pttiming.com / Karmarush) multi-line copy-paste
   const isPtTiming = /PrimeTime Timing|Karmarush|Place\tAthlete\t(?:Result|Mark)/i.test(rawStr);
 
+  let detectedMeetName = meetName;
+  let detectedMeetDate = meetDate;
+  if (!isPtTiming) {
+    const topBanner = lines.slice(0, 6);
+    const titleCandidate = topBanner.find(
+      (l) =>
+        /\b20\d{2}\b/.test(l) &&
+        !/^(?:results|performance list|heat sheets|preliminaries|finals)$/i.test(l) &&
+        !SMART_EVENT_PATTERNS.some((p) => p.re.test(l))
+    );
+    if (titleCandidate && (!meetName || meetName === 'Live / Staged Meet' || meetName === 'AthleticLIVE Meet')) {
+      detectedMeetName = titleCandidate;
+    }
+    const dateCandidate = topBanner.find((l) => /^\d{1,2}\/\d{1,2}(?:-\d{1,2})?\/\d{2,4}$/.test(l));
+    if (dateCandidate) detectedMeetDate = dateCandidate;
+  }
+
   let currentGender = 'M';
   let currentEvent = null;
   let currentRound = 'Finals';
+  let currentMultiParent = '';
+  let inTeamRankingsFooter = false;
   const results = [];
 
   if (isPtTiming) {
@@ -657,33 +679,77 @@ function parseSmartMeetText(rawText, { seasonType = 'OUTDOOR', meetName = 'Live 
     return arr.slice(0, 10).join(' ');
   }
 
-  lines.forEach((line, idx) => {
+  for (let idx = 0; idx < lines.length; idx++) {
+    const line = lines[idx];
+
+    // Stop parsing when hitting Hy-Tek Team Rankings summary at the bottom
+    if (/Team Rankings\s*-\s*\d+\s*Events Scored/i.test(line)) {
+      inTeamRankingsFooter = true;
+      continue;
+    }
+    if (inTeamRankingsFooter) continue;
+
+    // Standalone Hy-Tek round sub-headers ("Preliminaries" / "Finals")
+    if (/^Preliminaries$/i.test(line)) {
+      currentRound = 'Prelims';
+      continue;
+    }
+    if (/^Finals$/i.test(line)) {
+      currentRound = 'Finals';
+      continue;
+    }
+
+    // Detect Hy-Tek Multi-Event sub-event header: e.g. "Heptathlon: #1 Women 100 Meter Hurdles Heptathlon"
+    const multiHeaderMatch = line.match(/^(Decathlon|Heptathlon|Pentathlon):\s*#\d+\s+(.+)$/i);
+    if (multiHeaderMatch) {
+      const multiKind = multiHeaderMatch[1].toLowerCase();
+      const subTitle = multiHeaderMatch[2].replace(/\b(?:decathlon|heptathlon|pentathlon)\b/gi, '').trim();
+      const subEvMatch = SMART_EVENT_PATTERNS.find((p) => p.re.test(subTitle));
+      if (subEvMatch) {
+        currentEvent = subEvMatch;
+        currentMultiParent =
+          multiKind === 'decathlon' ? 'OUT_DEC' : multiKind === 'heptathlon' ? 'OUT_HEP' : 'IN_PENT';
+        if (/\b(?:women|female)\b/i.test(subTitle)) currentGender = 'W';
+        else if (/\b(?:men|male)\b/i.test(subTitle)) currentGender = 'M';
+        currentRound = 'Finals';
+        continue;
+      }
+    }
+
     const evMatch = SMART_EVENT_PATTERNS.find((p) => p.re.test(line));
     const looksLikeHeader =
       evMatch &&
       !/\bgettysburg\b/i.test(line) &&
-      (line.length < 55 || /\b(?:men|women|prelim|final|event)\b/i.test(line));
+      !/^\d+\)/.test(line) &&
+      (line.length < 60 || /\b(?:men|women|prelim|final|event|heptathlon|decathlon|pentathlon)\b/i.test(line));
 
     if (looksLikeHeader) {
       currentEvent = evMatch;
+      currentMultiParent = '';
       if (/\b(?:women|female)\b/i.test(line)) currentGender = 'W';
       else if (/\b(?:men|male)\b/i.test(line)) currentGender = 'M';
       currentRound = /prelim|trial/i.test(line) && !/final/i.test(line) ? 'Prelims' : 'Finals';
-      return;
+      continue;
     }
 
-    if (!currentEvent) return;
+    if (!currentEvent) continue;
+
+    // Skip Hy-Tek series / bar-height / relay-leg lines that do not contain Gettysburg
+    if (/^\d+\)/.test(line) || /^(?:FOUL|PASS|X|O|XO|XXO|XXX|\d+\.\d{2}m?\()/i.test(line)) {
+      continue;
+    }
 
     const cols = line.includes('\t') ? line.split('\t').map((c) => c.trim()) : null;
     let place = '';
     let athleteName = '';
+    let relayRunners = '';
     let classYear = '';
     let rawMark = '';
     let wind = '';
 
     if (cols && cols.length >= 3) {
       const hasTeamCol = cols.some((c) => /gettysburg/i.test(c));
-      if (!hasTeamCol && cols.length >= 4) return;
+      if (!hasTeamCol && cols.length >= 4) continue;
       place = /^\d+/.test(cols[0]) ? cols[0] : '';
       const nameCandidate = cols.find(
         (c, ci) =>
@@ -706,40 +772,70 @@ function parseSmartMeetText(rawText, { seasonType = 'OUTDOOR', meetName = 'Live 
       const windCol = cols.find((c) => /^[+-]?\d\.\d$/.test(c) && c !== rawMark);
       wind = windCol || '';
     } else {
-      if (
-        /team/i.test(line) &&
-        !/gettysburg/i.test(line) &&
-        /\b(?:dickinson|f&m|johns hopkins|ursinus|muhlenberg|swarthmore|haverford|mcdaniel|bryn mawr)\b/i.test(line)
-      ) {
-        return;
-      }
+      // Require "Gettysburg" on flat-text scoreboard rows so other schools are ignored
+      if (!/\bgettysburg\b/i.test(line)) continue;
+
       const placeMatch = line.match(/^(\d{1,3})(?:st|nd|rd|th|\.)?\s+/i);
       if (placeMatch) place = placeMatch[1];
 
-      const windMatch = line.match(/\(([+-]?\d\.\d)\)|\s([+-]\d\.\d)\s*$/);
-      if (windMatch) wind = windMatch[1] || windMatch[2] || '';
+      if (currentEvent.isRelay) {
+        // Hy-Tek Relay row: "4 Gettysburg 'A' 43.84 2 5" followed by "1) Orlando, Stefano JR 2) ..."
+        const squadMatch = line.match(/Gettysburg\s+'([A-Z])'/i);
+        athleteName = squadMatch ? `Gettysburg '${squadMatch[1].toUpperCase()}'` : 'Gettysburg Relay';
+        const afterTeam = line.split(/Gettysburg(?:\s+'[A-Z]')?/i)[1] || '';
+        const markMatch = afterTeam.match(/(J?\d{1,2}:\d{2}\.\d{1,2}|J?\d{1,3}\.\d{2})/);
+        if (!markMatch) continue;
+        rawMark = markMatch[1];
 
-      const cleaned = line
-        .replace(/^(\d{1,3})(?:st|nd|rd|th|\.)?\s+/i, '')
-        .replace(/\bGettysburg(?:\s+College)?\b/i, ' ')
-        .replace(/\([+-]?\d\.\d\)/g, ' ')
-        .replace(/\s[+-]\d\.\d\s*$/g, ' ')
-        .trim();
+        // Collect runner legs from the next 1-2 lines ("1) Last, First YR  2) Last, First YR")
+        const legs = [];
+        for (let offset = 1; offset <= 2 && idx + offset < lines.length; offset++) {
+          const nextL = lines[idx + offset];
+          if (!/^\d+\)/.test(nextL)) break;
+          const legMatches = [...nextL.matchAll(/\d+\)\s*([^0-9\n]+?)(?=\s+\d+\)|$)/g)];
+          legMatches.forEach((lm) => {
+            const cleanedLeg = lm[1]
+              .replace(/\b(?:FR|SO|JR|SR)(?:-\d)?\b/gi, '')
+              .replace(/\s+/g, ' ')
+              .trim();
+            if (cleanedLeg.includes(',')) {
+              const [last, first] = cleanedLeg.split(',').map((s) => s.trim());
+              legs.push(first && last ? `${first[0]}. ${last}` : cleanedLeg);
+            } else if (cleanedLeg) {
+              legs.push(cleanedLeg);
+            }
+          });
+        }
+        relayRunners = legs.join(', ');
+      } else {
+        // Hy-Tek Individual row:
+        // "9 Boudreau, Lillian SR Gettysburg J12.68 2.3 3 12.679"
+        // "6 Rolley, Bethany SO Gettysburg J3.40m 11-01.75 3"
+        const parts = line.split(/\bGettysburg(?:\s+College)?\b/i);
+        const beforeTeam = (parts[0] || '').replace(/^(\d{1,3})(?:st|nd|rd|th|\.)?\s+/i, '').trim();
+        const afterTeam = (parts[1] || '').trim();
 
-      const yrMatch = cleaned.match(/\b((?:FR|SO|JR|SR)(?:-\d)?)\b/i);
-      if (yrMatch) classYear = yrMatch[1].toUpperCase();
+        const yrMatch = beforeTeam.match(/\b((?:FR|SO|JR|SR)(?:-\d)?)\b/i);
+        if (yrMatch) classYear = yrMatch[1].toUpperCase();
 
-      const markTokenMatch = cleaned.match(
-        /(\d{1,2}:\d{2}\.\d{1,2}|\d{1,3}\.\d{2}m?|\d{1,2}['\-]\d{1,2}(?:\.\d+)?"?|\b\d{4,5}\b)/
-      );
-      if (!markTokenMatch) return;
-      rawMark = markTokenMatch[1];
+        athleteName = beforeTeam
+          .replace(/\b(?:FR|SO|JR|SR)(?:-\d)?\b/gi, ' ')
+          .replace(/\s+/g, ' ')
+          .trim();
 
-      athleteName = cleaned
-        .replace(rawMark, ' ')
-        .replace(/\b(?:FR|SO|JR|SR)(?:-\d)?\b/gi, ' ')
-        .replace(/\s+/g, ' ')
-        .trim();
+        // Grab the primary official mark token right after Gettysburg (ignoring trailing thousandths/heat/pts)
+        const afterTokens = afterTeam.split(/\s+/).filter(Boolean);
+        const markIdx = afterTokens.findIndex((tok) => parseMarkValue(tok, currentEvent.type) !== null);
+        if (markIdx === -1) continue;
+        rawMark = afterTokens[markIdx];
+
+        // Wind reading in Hy-Tek sits immediately after the mark token (e.g. "2.3", "-2.1", "+0.0")
+        const nextTok = afterTokens[markIdx + 1] || '';
+        const windClean = nextTok.replace(/[()]/g, '');
+        if (/^[+-]?\d\.\d$/.test(windClean)) {
+          wind = windClean;
+        }
+      }
     }
 
     if (athleteName.includes(',')) {
@@ -748,10 +844,10 @@ function parseSmartMeetText(rawText, { seasonType = 'OUTDOOR', meetName = 'Live 
     }
 
     const parsedMark = parseMarkValue(rawMark, currentEvent.type);
-    if (!parsedMark) return;
+    if (!parsedMark) continue;
 
     const finalName = currentEvent.isRelay ? athleteName || 'Gettysburg Relay' : athleteName;
-    if (!finalName) return;
+    if (!finalName) continue;
 
     const matchedRoster = rosterMap?.get(normalizeNameKey(finalName));
     const prefix = seasonType === 'XC' ? 'XC' : seasonType === 'INDOOR' ? 'IN' : 'OUT';
@@ -763,20 +859,24 @@ function parseSmartMeetText(rawText, { seasonType = 'OUTDOOR', meetName = 'Live 
     const isWindAided = wind !== '' && parseFloat(wind) > 2.0;
     const athleteId =
       matchedRoster?.athleteId || `STAGE_${normalizeNameKey(finalName).replace(/\s+/g, '_')}`;
+    const isMultiSubEvent = Boolean(currentMultiParent);
 
     results.push({
-      id: `${athleteId}|${meetDate}|${eventId}|${parsedMark.markDisplay}|${idx}`.replace(
+      id: `${athleteId}|${detectedMeetDate}|${eventId}|${parsedMark.markDisplay}|${idx}`.replace(
         /[\/\\#?[\]]/g,
         '_'
       ),
       athleteId,
       name: matchedRoster?.name || finalName,
+      relayRunners,
       classYear: classYear || matchedRoster?.classYear || '',
       gender: currentGender,
       seasonType,
-      seasonLabel: `2026 ${seasonType === 'INDOOR' ? 'Indoor' : seasonType === 'XC' ? 'Cross Country' : 'Outdoor'}`,
+      seasonLabel: `${CURRENT_SEASON_YEAR} ${
+        seasonType === 'INDOOR' ? 'Indoor' : seasonType === 'XC' ? 'Cross Country' : 'Outdoor'
+      }`,
       eventId,
-      eventName: currentEvent.name,
+      eventName: isMultiSubEvent ? `${currentEvent.name} (Multi)` : currentEvent.name,
       eventType: currentEvent.type,
       markDisplay: parsedMark.markDisplay,
       secondaryDisplay: parsedMark.secondaryDisplay,
@@ -784,14 +884,14 @@ function parseSmartMeetText(rawText, { seasonType = 'OUTDOOR', meetName = 'Live 
       wind,
       isWindAided,
       roundLabel: currentRound,
-      isMultiSubEvent: false,
-      parentMultiEvent: '',
-      meetName,
-      meetDate,
+      isMultiSubEvent,
+      parentMultiEvent: currentMultiParent,
+      meetName: detectedMeetName,
+      meetDate: detectedMeetDate,
       place,
       isActive: true
     });
-  });
+  }
 
   return results;
 }
