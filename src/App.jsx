@@ -1937,7 +1937,15 @@ export default function App() {
         const rawEvName = String(evObj.name || entry.event_name || '');
         const genderRaw = String(evObj.gender || entry.gender || rawEvName);
         const g = /\b(?:women|female|w)\b/i.test(genderRaw) ? 'W' : 'M';
-        const matchedEv = SMART_EVENT_PATTERNS.find((p) => p.re.test(rawEvName));
+        const isMultiSub =
+          Boolean(entry.is_multi_sub) ||
+          /\b(?:decathlon|heptathlon|pentathlon)\s+\d+|\b(?:decathlon|heptathlon|pentathlon)\s+(?:high|long|pole|shot|discus|javelin)/i.test(
+            rawEvName
+          );
+        const cleanedEvForMatch = isMultiSub
+          ? rawEvName.replace(/\b(?:decathlon|heptathlon|pentathlon)\b/gi, '').trim()
+          : rawEvName;
+        const matchedEv = SMART_EVENT_PATTERNS.find((p) => p.re.test(cleanedEvForMatch));
         if (!matchedEv) return;
         const parsed = parseMarkValue(
           entry.mark || entry.time || entry.distance || entry.result,
@@ -1945,30 +1953,46 @@ export default function App() {
         );
         if (!parsed) return;
         const athleteName = matchedEv.isRelay
-          ? 'Gettysburg Relay'
+          ? String(entry.athlete_name || 'Gettysburg Relay').trim()
           : String(entry.athlete_name || `${entry.first_name || ''} ${entry.last_name || ''}`.trim());
+        const relayRunners = matchedEv.isRelay
+          ? String(entry.relay_runners || '').trim()
+          : '';
         const matchedAth = rosterByName.get(normalizeNameKey(athleteName));
         const windVal = entry.wind !== undefined && entry.wind !== null ? String(entry.wind) : '';
         const evId = `${prefix}_${matchedEv.code}`;
+        const parentMulti =
+          entry.parent_multi ||
+          (/\bdecathlon\b/i.test(rawEvName)
+            ? 'OUT_DEC'
+            : /\bheptathlon\b/i.test(rawEvName)
+            ? 'OUT_HEP'
+            : /\bpentathlon\b/i.test(rawEvName)
+            ? 'IN_PENT'
+            : '');
         normalized.push({
           id: `LIVE_${data.meetId}_${evId}_${idx}`,
           athleteId: matchedAth?.athleteId || `LIVE_${normalizeNameKey(athleteName)}`,
           name: matchedAth?.name || athleteName,
+          relayRunners,
           classYear: entry.year || '',
           gender: g,
           seasonType: data.isIndoor ? 'INDOOR' : 'OUTDOOR',
           seasonLabel: `2026 ${data.isIndoor ? 'Indoor' : 'Outdoor'}`,
           eventId: evId,
-          eventName: matchedEv.name,
+          eventName: isMultiSub ? `${matchedEv.name} (Multi)` : matchedEv.name,
           eventType: matchedEv.type,
           markDisplay: parsed.markDisplay,
           secondaryDisplay: parsed.secondaryDisplay,
           sortValue: parsed.sortValue,
           wind: windVal,
           isWindAided: windVal !== '' && parseFloat(windVal) > 2.0,
-          roundLabel: /prelim|trial/i.test(String(evObj.round || entry.round || ''))
+          isMultiSubEvent: isMultiSub,
+          parentMultiEvent: parentMulti,
+          roundLabel: /prelim|trial/i.test(`${rawEvName} ${evObj.round || entry.round || ''}`)
             ? 'Prelims'
             : 'Finals',
+          qualIndicator: String(entry.mark || '').match(/([Qq])$/)?.[1] || '',
           meetName: data.meetName || 'AthleticLIVE Meet',
           meetDate: data.meetDate || '2026',
           place: entry.place ? String(entry.place) : '',
@@ -1977,6 +2001,8 @@ export default function App() {
       });
 
       setLiveRawMarks(normalized);
+      if (data.meetName) setPostMeetName(data.meetName);
+      if (data.meetDate) setPostMeetDate(data.meetDate);
       if (normalized.length === 0) {
         setLiveError('Connected to meet, but no completed Gettysburg marks have posted yet.');
       }
@@ -4523,19 +4549,59 @@ export default function App() {
                           {evaluatedLiveMarks.map((m) => (
                             <tr key={m.id} className="hover:bg-indigo-50/30">
                               <td className="px-4 py-2.5 font-bold text-slate-900">
-                                {m.gender === 'M' ? 'Men' : 'Women'} {m.eventName}
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span>
+                                    {m.gender === 'M' ? 'Men' : 'Women'} {m.eventName}
+                                  </span>
+                                  {m.isMultiSubEvent && (
+                                    <span className="rounded bg-purple-100 px-1.5 py-0.5 text-[10px] font-black uppercase tracking-wide text-purple-800 ring-1 ring-purple-300">
+                                      {m.parentMultiEvent?.replace(/^(?:IN|OUT)_/, '') || 'MULTI'}
+                                    </span>
+                                  )}
+                                </div>
                               </td>
-                              <td className="px-4 py-2.5 font-bold text-[#002F6C]">{m.name}</td>
+                              <td className="px-4 py-2.5">
+                                <div className="font-bold text-[#002F6C]">{m.name}</div>
+                                {m.relayRunners && (
+                                  <div className="mt-0.5 text-[11px] font-medium text-slate-500">
+                                    {m.relayRunners}
+                                  </div>
+                                )}
+                              </td>
                               <td className="px-4 py-2.5 font-mono text-sm font-extrabold text-slate-900">
-                                {m.markDisplay}{' '}
+                                {m.markDisplay}
+                                {m.qualIndicator && (
+                                  <span
+                                    className={`ml-1 rounded px-1 py-0.5 text-[10px] font-black ${
+                                      m.qualIndicator === 'Q'
+                                        ? 'bg-emerald-600 text-white'
+                                        : 'bg-sky-600 text-white'
+                                    }`}
+                                  >
+                                    {m.qualIndicator}
+                                  </span>
+                                )}{' '}
                                 {m.wind && (
                                   <span className="text-xs font-normal text-slate-500">
                                     ({m.wind}w)
                                   </span>
                                 )}
                               </td>
-                              <td className="px-4 py-2.5 text-slate-600">
-                                {m.place ? `#${m.place}` : '—'} • {m.roundLabel}
+                              <td className="px-4 py-2.5">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="font-mono font-bold text-slate-700">
+                                    {m.place ? `#${m.place}` : '—'}
+                                  </span>
+                                  {m.roundLabel === 'Prelims' ? (
+                                    <span className="rounded bg-amber-100 px-2 py-0.5 text-[10px] font-black uppercase tracking-wide text-amber-900 ring-1 ring-amber-300">
+                                      PRELIMS
+                                    </span>
+                                  ) : (
+                                    <span className="rounded bg-slate-100 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-slate-700">
+                                      FINALS
+                                    </span>
+                                  )}
+                                </div>
                               </td>
                               <td className="px-4 py-2.5">
                                 <div className="flex flex-wrap gap-1">
