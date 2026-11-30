@@ -1993,6 +1993,10 @@ export default function App() {
             ? 'Prelims'
             : 'Finals',
           qualIndicator: String(entry.mark || '').match(/([Qq])$/)?.[1] || '',
+          diiiRankLabel: entry.diii_rank_label ? String(entry.diii_rank_label).trim() : '',
+          diiiRankNum: Number.isFinite(Number(entry.diii_rank_num))
+            ? Number(entry.diii_rank_num)
+            : null,
           meetName: data.meetName || 'AthleticLIVE Meet',
           meetDate: data.meetDate || '2026',
           place: entry.place ? String(entry.place) : '',
@@ -4635,6 +4639,17 @@ export default function App() {
                                       CC QUALIFIER
                                     </span>
                                   )}
+                                  {m.diiiRankNum !== null && m.diiiRankNum <= 30 && (
+                                    <span className="rounded bg-rose-600 px-2 py-0.5 text-[10px] font-black text-white shadow-2xs">
+                                      NCAA DIII #{m.diiiRankNum} (TOP 30)
+                                    </span>
+                                  )}
+                                  {m.diiiRankLabel &&
+                                    (m.diiiRankNum === null || m.diiiRankNum > 30) && (
+                                      <span className="rounded bg-indigo-100 px-2 py-0.5 text-[10px] font-extrabold text-indigo-800 ring-1 ring-indigo-200">
+                                        {m.diiiRankLabel}
+                                      </span>
+                                    )}
                                   {m.isWindAided && (
                                     <span className="rounded bg-amber-100 px-2 py-0.5 text-[10px] font-extrabold text-amber-800">
                                       WIND-AIDED
