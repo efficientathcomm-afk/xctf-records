@@ -1,137 +1,106 @@
-export default async function handler(req, res) {
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET,OPTIONS');
-  if (req.method === 'OPTIONS') return res.status(200).end();
-
-  const rawUrl = String(req.query.url || '').trim();
-  const targetTeam = String(req.query.team || 'Gettysburg').trim().toLowerCase();
-
-  if (!rawUrl) {
-    return res.status(400).json({ error: 'Missing ?url= parameter' });
-  }
-
-  let portalOrigin = 'https://live.athletic.net';
-  try {
-    const parsedUrl = new URL(rawUrl.startsWith('http') ? rawUrl : `https://${rawUrl}`);
-    portalOrigin = parsedUrl.origin;
-  } catch (_) {}
-
-  const idMatch = rawUrl.match(/\/meets\/(\d+)/i) || rawUrl.match(/\b(\d{4,7})\b/);
-  if (!idMatch) {
-    return res.status(400).json({ error: 'Could not extract AthleticLIVE meet ID from URL.' });
-  }
-  const meetId = idMatch[1];
-
-  // Extract direct team ID if user pasted /meets/67372/teams/1613518
-  const directTeamMatch = rawUrl.match(/\/teams\/(\d+)/i);
-  const directTeamId = directTeamMatch ? directTeamMatch[1] : null;
-
-  const headers = {
-    'User-Agent':
-      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
-    Accept: 'application/json, text/html;q=0.9, */*;q=0.8',
-    Referer: `${portalOrigin}/meets/${meetId}${directTeamId ? `/teams/${directTeamId}` : ''}`,
-    Origin: portalOrigin
-  };
-
-  // Helper: extract Angular Universal <script id="ng-state" type="application/json"> payload
-  function extractNgState(html) {
-    const match = html.match(/<script[^>]+id=["']ng-state["'][^>]*>([\s\S]*?)<\/script>/i);
-    if (!match) return null;
-    try {
-      return JSON.parse(match[1]);
-    } catch (_) {
-      return null;
-    }
-  }
-
-  // Recursive walker to harvest meet metadata, team IDs, and Gettysburg result entries from ng-state
-  function harvestFromState(node, ctx, out) {
-    if (!node || typeof node !== 'object') return;
-    if (Array.isArray(node)) {
-      for (const item of node) harvestFromState(item, ctx, out);
-      return;
-    }
-
-    if (node.name && (node.start_date || node.city || node.venue)) {
-      if (!out.meetName) out.meetName = String(node.name);
-      if (node.start_date && !out.meetDate) out.meetDate = String(node.start_date);
-      if (node.is_indoor !== undefined) out.isIndoor = Boolean(node.is_indoor);
-    }
-
-    // Track team ID if encountered
-    if (
-      (node.id || node.team_id) &&
-      (node.name || node.short_name || node.school_name) &&
-      String(node.name || node.short_name || node.school_name)
-        .toLowerCase()
-        .includes(targetTeam)
-    ) {
-      out.teamId = String(node.id || node.team_id);
-      out.teamName = String(node.name || node.short_name || 'Gettysburg');
-    }
-
-    // Inherit event context if present on parent object
-    const nextCtx = {
-      eventName:
-        node.event_name ||
-        (node.event && node.event.name) ||
-        (node.division && node.division.name) ||
-        ctx.eventName ||
-        '',
-      gender:
-        node.gender ||
-        (node.event && node.event.gender) ||
-        ctx.gender ||
-        '',
-      round:
-        node.round ||
-        (node.event && node.event.round) ||
-        ctx.round ||
-        'Finals',
-      isDirectTeamPayload: Boolean(ctx.isDirectTeamPayload)
-    };
-
-    // Detect result entry belonging to Gettysburg (or any entry if fetched from direct teamId endpoint)
-    const teamStr = String(
-      node.team_name ||
-        node.school_name ||
-        (node.team && (node.team.name || node.team.short_name)) ||
-        (node.athlete && node.athlete.team_name) ||
-        ''
-    ).toLowerCase();
-
-    const matchesTeam =
-      ctx.isDirectTeamPayload ||
-      teamStr.includes(targetTeam) ||
-      (out.teamId && String(node.team_id || (node.team && node.team.id) || '') === out.teamId);
-
-    const markVal = node.mark || node.time || node.distance || node.result || node.performance;
-    const athVal =
-      node.athlete_name ||
-      (node.athlete && (node.athlete.name || `${node.athlete.first_name || ''} ${node.athlete.last_name || ''}`.trim())) ||
-      (node.first_name || node.last_name ? `${node.first_name || ''} ${node.last_name || ''}`.trim() : '');
-
-    if (matchesTeam && markVal && nextCtx.eventName) {
-      const dedupKey = `${athVal}|${nextCtx.eventName}|${markVal}|${node.place || ''}`;
-      if (!out.seen.has(dedupKey)) {
-        out.seen.add(dedupKey);
-        out.results.push({
-          event_name: String(nextCtx.eventName),
-          gender: String(nextCtx.gender || nextCtx.eventName),
-          round: String(nextCtx.round || 'Finals'),
-          athlete_name: athVal || 'Gettysburg Relay',
-          year: String(node.year || node.grade || (node.athlete && node.athlete.year) || ''),
-          mark: String(markVal),
-          wind: node.wind !== undefined && node.wind !== null ? String(node.wind) : '',
-          place: node.place !== undefined && node.place !== null ? String(node.place) : ''
-        });
+// ... existing code ...
+  // Helper: parse rendered Angular SSR HTML from AthleticLIVE team & meet pages
+  function parseRenderedAthleticLiveHtml(html, out) {
+    // Extract meet title from <title> or <h1>
+    const titleMatch = html.match(/<title[^>]*>([^<]+)<\/title>/i);
+    if (titleMatch && !out.meetName) {
+      const cleanTitle = titleMatch[1]
+        .replace(/^(?:Teams|Events|Winners|Records)\s*-\s*/i, '')
+        .split('|')[0]
+        .trim();
+      if (cleanTitle && cleanTitle !== 'AthleticLIVE') {
+        out.meetName = cleanTitle;
+        if (/\bindoor\b/i.test(cleanTitle)) out.isIndoor = true;
       }
     }
 
-    for (const val of Object.values(node)) {
-      if (val && typeof val === 'object') {
-        harvestFromState(val, nextCtx, out);
+    // Extract meet date if present (e.g., "May 1 – 3, 2026" or "Feb 28, 2026")
+    const dateMatch = html.match(
+      /\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{1,2}(?:\s*[–-]\s*\d{1,2})?,?\s+20\d{2}\b/i
+    );
+    if (dateMatch && out.meetDate === '2026') {
+      out.meetDate = dateMatch[0].trim();
+    }
+
+    // Strip scripts/styles and convert block tags into newline-delimited text lines
+    const textLines = html
+      .replace(/<script[\s\S]*?<\/script>/gi, '\n')
+      .replace(/<style[\s\S]*?<\/style>/gi, '\n')
+      .replace(/<\/(?:div|tr|li|p|h[1-6]|td|th|section|article|a|span)>/gi, '\n')
+      .replace(/<br\s*\/?>/gi, '\n')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/&amp;/g, '&')
+      .replace(/&nbsp;/g, ' ')
+      .replace(/&#39;/g, "'")
+      .replace(/&quot;/g, '"')
+      .split(/\r?\n/)
+      .map((l) => l.replace(/\s+/g, ' ').trim())
+      .filter(Boolean);
+
+    const eventHeaderRe =
+      /^(Men|Women)\s+((?:Dec|Hept|Pent)\s+)?(60mH|60m Hurdles|60m|100mH|100m Hurdles|110mH|110m Hurdles|100m|200m|300m|400mH|400m Hurdles|400m|500m|600m|800m|1000m|1500m|Mile|3000m Steeple(?:chase)?|3000m|5000m|10000m|4x100mR?|4x200mR?|4x400mR?|4x800mR?|4x1600mR?|Distance Medley Relay|DMR|High Jump|Pole Vault|Long Jump|Triple Jump|Shot Put|Discus(?: Throw)?|Hammer(?: Throw)?|Javelin(?: Throw)?|Weight Throw|Decathlon|Heptathlon|Pentathlon)(?:\s*-\s*(Finals|Prelims|Trials))?$/i;
+
+    const markLineRe =
+      /^(\d{1,2}:\d{2}\.\d{1,2}|\d{1,3}\.\d{2}m|\d{1,2}['\-]\d{1,2}(?:\.\d+)?["']?|\d{4,5})$/;
+
+    let currentEvent = '';
+    let currentGender = '';
+    let currentRound = 'Finals';
+
+    for (let i = 0; i < textLines.length; i++) {
+      const line = textLines[i];
+      const evMatch = line.match(eventHeaderRe);
+      if (evMatch) {
+        currentGender = evMatch[1];
+        const multiPrefix = evMatch[2] ? evMatch[2].trim() + ' ' : '';
+        currentEvent = `${evMatch[1]} ${multiPrefix}${evMatch[3].replace(/R$/i, ' Relay')}`.trim();
+        currentRound = evMatch[4] || 'Finals';
+        continue;
+      }
+
+      if (!currentEvent) continue;
+
+      // On /teams/1613518 page, entries list Athlete Name, Place/Mark/Wind/Year nearby
+      // On event/report pages, "Gettysburg" appears right after the athlete name
+      const isTeamToken = /^gettysburg(?:\s+college)?$/i.test(line);
+      if (isTeamToken || (out.teamId && markLineRe.test(line))) {
+        const windowSlice = textLines.slice(Math.max(0, i - 4), Math.min(textLines.length, i + 6));
+        const markStr = windowSlice.find((w) => markLineRe.test(w));
+        if (!markStr) continue;
+
+        const placeStr = windowSlice.find((w) => /^\d{1,3}$/.test(w) && w !== markStr) || '';
+        const windMatch = windowSlice.join(' ').match(/([+-]?\d\.\d)\s*m\/s/i);
+        const yrMatch = windowSlice.join(' ').match(/\bYr:\s*(FR|SO|JR|SR)\b/i);
+
+        // Find athlete name (non-numeric, non-status, not "Gettysburg", not event name)
+        const athleteCandidate =
+          windowSlice.find(
+            (w) =>
+              w !== markStr &&
+              w !== placeStr &&
+              !/^gettysburg/i.test(w) &&
+              !/^(?:official|finals|prelims|dns|dnf|dq|nh|foul|--)$/i.test(w) &&
+              !/pts|m\/s|Yr:|H\d|New '/i.test(w) &&
+              !/^\d/.test(w) &&
+              /[a-zA-Z]{2,}\s+[a-zA-Z]{2,}/.test(w)
+          ) || (/4x|dmr|medley/i.test(currentEvent) ? 'Gettysburg Relay' : '');
+
+        if (!athleteCandidate) continue;
+
+        const dedupKey = `${athleteCandidate}|${currentEvent}|${markStr}|${currentRound}`;
+        if (!out.seen.has(dedupKey)) {
+          out.seen.add(dedupKey);
+          out.results.push({
+            event_name: currentEvent,
+            gender: currentGender,
+            round: currentRound,
+            athlete_name: athleteCandidate,
+            year: yrMatch ? yrMatch[1].toUpperCase() : '',
+            mark: markStr,
+            wind: windMatch ? windMatch[1] : '',
+            place: placeStr
+          });
+        }
       }
     }
   }
@@ -147,144 +116,50 @@ export default async function handler(req, res) {
       seen: new Set()
     };
 
-    // 1. Fetch meet/team shell HTML and inspect embedded Angular SSR state (ng-state)
-    const entryUrl = `${portalOrigin}/meets/${meetId}${directTeamId ? `/teams/${directTeamId}` : ''}`;
-    let meetHtml = '';
+    // 1. Fetch meet overview HTML to discover teamId (if not in URL) and meet metadata
+    const meetPageUrl = `${portalOrigin}/meets/${meetId}`;
     try {
-      const pageRes = await fetch(entryUrl, { headers });
-      if (pageRes.ok) {
-        meetHtml = await pageRes.text();
+      const meetRes = await fetch(meetPageUrl, { headers });
+      if (meetRes.ok) {
+        const meetHtml = await meetRes.text();
+        parseRenderedAthleticLiveHtml(meetHtml, out);
         const ngState = extractNgState(meetHtml);
-        if (ngState) {
-          harvestFromState(ngState, { isDirectTeamPayload: Boolean(directTeamId) }, out);
+        if (ngState) harvestFromState(ngState, {}, out);
+
+        // Discover teamId from href="/meets/67372/teams/1613518" or text if not passed
+        if (!out.teamId) {
+          const teamLinkMatch = meetHtml.match(
+            new RegExp(`/meets/${meetId}/teams/(\\d+)[^>]*>[^<]*gettysburg`, 'i')
+          );
+          if (teamLinkMatch) out.teamId = teamLinkMatch[1];
         }
       }
     } catch (_) {}
 
-    // 2. Discover backend API / Firebase RTDB / Firestore host from the Angular main bundle
-    const backendTargets = [
-      'https://api.athletic.live/api',
-      'https://athleticlive-meets.firebaseio.com',
-      'https://athleticlive.firebaseio.com',
-      'https://athleticlive-prod.firebaseio.com'
-    ];
-    let discoveredProjectId = null;
-    let discoveredAuthHeader = null;
-
-    const scriptSrcs = Array.from(
-      meetHtml.matchAll(/<script[^>]+src=["']([^"']+\.js)["']/gi),
-      (m) => (m[1].startsWith('http') ? m[1] : `${portalOrigin}/${m[1].replace(/^\//, '')}`)
-    );
-
-    for (const src of scriptSrcs.slice(0, 8)) {
+    // 2. Fetch the dedicated team results SSR page (/meets/67372/teams/1613518)
+    if (out.teamId) {
+      const teamPageUrl = `${portalOrigin}/meets/${meetId}/teams/${out.teamId}`;
       try {
-        const jsText = await (await fetch(src, { headers })).text();
-        const fbMatches = jsText.match(/https:\/\/[a-z0-9-]+\.firebaseio\.com/gi) || [];
-        for (const fbUrl of fbMatches) {
-          if (!backendTargets.includes(fbUrl)) backendTargets.unshift(fbUrl);
-        }
-        const apiMatches =
-          jsText.match(/https:\/\/[a-z0-9.-]*athletic[a-z0-9.-]*\/api(?:\/v\d+)?/gi) || [];
-        for (const apiUrl of apiMatches) {
-          if (!backendTargets.includes(apiUrl)) backendTargets.unshift(apiUrl);
-        }
-        const projMatch = jsText.match(/projectId\s*:\s*["']([a-z0-9-]+)["']/i);
-        if (projMatch) discoveredProjectId = projMatch[1];
-
-        // Extract Bearer / Token / API key if embedded in Angular environment config
-        const authMatch = jsText.match(/["']((?:Bearer|Token|Api-Key)\s+[A-Za-z0-9._-]+)["']/i);
-        if (authMatch && !discoveredAuthHeader) {
-          discoveredAuthHeader = authMatch[1];
+        const teamRes = await fetch(teamPageUrl, { headers });
+        if (teamRes.ok) {
+          const teamHtml = await teamRes.text();
+          parseRenderedAthleticLiveHtml(teamHtml, out);
+          const ngState = extractNgState(teamHtml);
+          if (ngState) {
+            harvestFromState(ngState, { isDirectTeamPayload: true }, out);
+          }
         }
       } catch (_) {}
     }
 
-    const apiHeaders = {
-      ...headers,
-      ...(discoveredAuthHeader ? { Authorization: discoveredAuthHeader } : {})
-    };
-
-    // 3. Query backend JSON endpoints for meet metadata, team ID (if unknown), and team results
-    const probedStatuses = [];
-    for (const base of backendTargets) {
-      if (out.results.length > 0) break;
-      const isFirebase = base.includes('firebaseio.com');
-
-      try {
-        const meetEndpoint = isFirebase
-          ? `${base}/meets/${meetId}.json`
-          : `${base}/meets/${meetId}/`;
-        const mRes = await fetch(meetEndpoint, { headers: apiHeaders });
-        probedStatuses.push(`${meetEndpoint} -> ${mRes.status}`);
-        if (mRes.ok) {
-          const mJson = await mRes.json();
-          if (mJson && typeof mJson === 'object') {
-            harvestFromState(mJson, {}, out);
-          }
-        }
-      } catch (_) {}
-
-      if (!out.teamId) {
+    // 3. Also check /reports/winners and /reports/records SSR pages if results are still sparse
+    if (out.results.length === 0) {
+      for (const reportPath of ['reports/winners', 'reports/records']) {
         try {
-          const teamsEndpoint = isFirebase
-            ? `${base}/meets/${meetId}/teams.json`
-            : `${base}/meets/${meetId}/teams/`;
-          const tRes = await fetch(teamsEndpoint, { headers: apiHeaders });
-          if (tRes.ok) {
-            const tJson = await tRes.json();
-            if (tJson && typeof tJson === 'object') {
-              harvestFromState(tJson, {}, out);
-            }
-          }
-        } catch (_) {}
-      }
-
-      if (out.teamId) {
-        const teamEndpoints = isFirebase
-          ? [
-              `${base}/meets/${meetId}/teams/${out.teamId}.json`,
-              `${base}/team_results/${meetId}/${out.teamId}.json`,
-              `${base}/meet_teams/${meetId}/${out.teamId}.json`,
-              `${base}/results/${meetId}.json?orderBy=%22team_id%22&equalTo=${out.teamId}`,
-              `${base}/results/${meetId}.json?orderBy=%22team_id%22&equalTo=%22${out.teamId}%22`
-            ]
-          : [
-              `${base}/meets/${meetId}/teams/${out.teamId}/`,
-              `${base}/meets/${meetId}/teams/${out.teamId}/results/`,
-              `${base}/meets/${meetId}/results/?team=${out.teamId}`,
-              `${base}/team-results/?meet=${meetId}&team=${out.teamId}`,
-              `${base}/results/?meet=${meetId}&team=${out.teamId}`
-            ];
-
-        for (const ep of teamEndpoints) {
-          try {
-            const trRes = await fetch(ep, { headers: apiHeaders });
-            probedStatuses.push(`${ep} -> ${trRes.status}`);
-            if (trRes.ok) {
-              const trJson = await trRes.json();
-              if (trJson && typeof trJson === 'object') {
-                harvestFromState(trJson, { isDirectTeamPayload: true }, out);
-                if (out.results.length > 0) break;
-              }
-            }
-          } catch (_) {}
-        }
-      }
-    }
-
-    // 4. Probe Firestore REST API if projectId was discovered in bundle
-    if (out.results.length === 0 && discoveredProjectId && out.teamId) {
-      const fsEndpoints = [
-        `https://firestore.googleapis.com/v1/projects/${discoveredProjectId}/databases/(default)/documents/meets/${meetId}/teams/${out.teamId}`,
-        `https://firestore.googleapis.com/v1/projects/${discoveredProjectId}/databases/(default)/documents/meets/${meetId}`
-      ];
-      for (const fsEp of fsEndpoints) {
-        try {
-          const fsRes = await fetch(fsEp, { headers });
-          probedStatuses.push(`${fsEp} -> ${fsRes.status}`);
-          if (fsRes.ok) {
-            const fsJson = await fsRes.json();
-            harvestFromState(fsJson, { isDirectTeamPayload: true }, out);
+          const repRes = await fetch(`${portalOrigin}/meets/${meetId}/${reportPath}`, { headers });
+          if (repRes.ok) {
+            const repHtml = await repRes.text();
+            parseRenderedAthleticLiveHtml(repHtml, out);
           }
         } catch (_) {}
       }
@@ -298,8 +173,6 @@ export default async function handler(req, res) {
       teamFound: Boolean(out.teamId || out.results.length > 0),
       teamId: out.teamId,
       teamName: out.teamName,
-      discoveredProjectId,
-      probedStatuses: out.results.length === 0 ? probedStatuses.slice(0, 12) : undefined,
       rawTeamPayload: {
         results: out.results
       }
