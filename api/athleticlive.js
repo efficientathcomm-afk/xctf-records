@@ -75,6 +75,23 @@ export default async function handler(req, res) {
     const nextCtx = {
       eventName:
         node.event_name ||
+        (node.event && node.event.name) ||
+        (node.division && node.division.name) ||
+        ctx.eventName ||
+        '',
+      gender:
+        node.gender ||
+        (node.event && node.event.gender) ||
+        ctx.gender ||
+        '',
+      round:
+        node.round ||
+        (node.event && node.event.round) ||
+        ctx.round ||
+        'Finals',
+      isDirectTeamPayload: Boolean(ctx.isDirectTeamPayload)
+    };
+
     // Detect result entry belonging to Gettysburg (or any entry if fetched from direct teamId endpoint)
     const teamStr = String(
       node.team_name ||
