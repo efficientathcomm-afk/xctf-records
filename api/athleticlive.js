@@ -161,6 +161,46 @@ export default async function handler(req, res) {
             : isRelay
             ? 'Gettysburg Relay'
             : '';
+
+        if (!eventName || !finalAthlete) return;
+
+        const windStr = row.w !== undefined && row.w !== null ? String(row.w).trim() : '';
+        const placeStr =
+          row.p !== undefined && row.p !== null
+            ? String(row.p).trim()
+            : row.pi !== undefined && row.pi !== null
+            ? String(row.pi).trim()
+            : '';
+        const isMultiSub =
+          /\b(?:decathlon|heptathlon|pentathlon)\s+\d+|\b(?:decathlon|heptathlon|pentathlon)\s+(?:high|long|pole|shot|discus|javelin)/i.test(
+            eventName
+          );
+
+        const dedupKey = `${gender}|${eventName}|${finalAthlete}|${markStr}|${round}`;
+        if (out.seen.has(dedupKey)) return;
+        out.seen.add(dedupKey);
+
+        out.results.push({
+          event_name: eventName,
+          gender,
+          round,
+          athlete_name: finalAthlete,
+          year: athObj.y || row.y || '',
+          mark: markStr,
+          wind: windStr,
+          place: placeStr,
+          is_multi_sub: isMultiSub,
+          parent_multi: isMultiSub
+            ? /\bdecathlon\b/i.test(eventName)
+              ? 'OUT_DEC'
+              : /\bheptathlon\b/i.test(eventName)
+              ? 'OUT_HEP'
+              : 'IN_PENT'
+            : ''
+        });
+      });
+    }
+
     // 4. Parse detailed relay results with runner legs & places from `teamSource.rts` AND relay event docs
     const relayEventIds = new Set();
     const collectRelayIds = (list) => {
