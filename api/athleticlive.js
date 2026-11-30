@@ -163,20 +163,20 @@ export default async function handler(req, res) {
 
     // 2. Discover backend API / Firebase RTDB / Firestore host from the Angular main bundle
     const backendTargets = [
-      'https://api.athletic.live/api/v1',
-      'https://api.athletic.live/api/v2',
+      'https://api.athletic.live/api',
       'https://athleticlive-meets.firebaseio.com',
       'https://athleticlive.firebaseio.com',
       'https://athleticlive-prod.firebaseio.com'
     ];
     let discoveredProjectId = null;
+    let discoveredAuthHeader = null;
 
     const scriptSrcs = Array.from(
       meetHtml.matchAll(/<script[^>]+src=["']([^"']+\.js)["']/gi),
       (m) => (m[1].startsWith('http') ? m[1] : `${portalOrigin}/${m[1].replace(/^\//, '')}`)
-    ).filter((src) => /main|app|chunk|runtime/i.test(src));
+    );
 
-    for (const src of scriptSrcs.slice(0, 5)) {
+    for (const src of scriptSrcs.slice(0, 8)) {
       try {
         const jsText = await (await fetch(src, { headers })).text();
         const fbMatches = jsText.match(/https:\/\/[a-z0-9-]+\.firebaseio\.com/gi) || [];
@@ -190,8 +190,19 @@ export default async function handler(req, res) {
         }
         const projMatch = jsText.match(/projectId\s*:\s*["']([a-z0-9-]+)["']/i);
         if (projMatch) discoveredProjectId = projMatch[1];
+
+        // Extract Bearer / Token / API key if embedded in Angular environment config
+        const authMatch = jsText.match(/["']((?:Bearer|Token|Api-Key)\s+[A-Za-z0-9._-]+)["']/i);
+        if (authMatch && !discoveredAuthHeader) {
+          discoveredAuthHeader = authMatch[1];
+        }
       } catch (_) {}
     }
+
+    const apiHeaders = {
+      ...headers,
+      ...(discoveredAuthHeader ? { Authorization: discoveredAuthHeader } : {})
+    };
 
     // 3. Query backend JSON endpoints for meet metadata, team ID (if unknown), and team results
     const probedStatuses = [];
@@ -203,7 +214,7 @@ export default async function handler(req, res) {
         const meetEndpoint = isFirebase
           ? `${base}/meets/${meetId}.json`
           : `${base}/meets/${meetId}/`;
-        const mRes = await fetch(meetEndpoint, { headers });
+        const mRes = await fetch(meetEndpoint, { headers: apiHeaders });
         probedStatuses.push(`${meetEndpoint} -> ${mRes.status}`);
         if (mRes.ok) {
           const mJson = await mRes.json();
@@ -218,7 +229,7 @@ export default async function handler(req, res) {
           const teamsEndpoint = isFirebase
             ? `${base}/meets/${meetId}/teams.json`
             : `${base}/meets/${meetId}/teams/`;
-          const tRes = await fetch(teamsEndpoint, { headers });
+          const tRes = await fetch(teamsEndpoint, { headers: apiHeaders });
           if (tRes.ok) {
             const tJson = await tRes.json();
             if (tJson && typeof tJson === 'object') {
@@ -240,12 +251,14 @@ export default async function handler(req, res) {
           : [
               `${base}/meets/${meetId}/teams/${out.teamId}/`,
               `${base}/meets/${meetId}/teams/${out.teamId}/results/`,
-              `${base}/meets/${meetId}/results/?team=${out.teamId}`
+              `${base}/meets/${meetId}/results/?team=${out.teamId}`,
+              `${base}/team-results/?meet=${meetId}&team=${out.teamId}`,
+              `${base}/results/?meet=${meetId}&team=${out.teamId}`
             ];
 
         for (const ep of teamEndpoints) {
           try {
-            const trRes = await fetch(ep, { headers });
+            const trRes = await fetch(ep, { headers: apiHeaders });
             probedStatuses.push(`${ep} -> ${trRes.status}`);
             if (trRes.ok) {
               const trJson = await trRes.json();
