@@ -1128,6 +1128,46 @@ export default function App() {
     [masterRosterList]
   );
 
+  // Filtered Master Roster for Section 1 -> Master Roster sub-tab
+  const filteredMasterRoster = useMemo(() => {
+    const q = rosterSearch.trim().toLowerCase();
+    return masterRosterList.filter((a) => {
+      if (rosterGenderFilter !== 'ALL' && a.gender !== rosterGenderFilter) return false;
+      if (rosterActiveOnly && !a.isActive) return false;
+      if (q && !String(a.name || '').toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [masterRosterList, rosterSearch, rosterGenderFilter, rosterActiveOnly]);
+
+  // Deduplicated & Filtered Competitions List for Section 1 -> Competitions sub-tab
+  const filteredCompetitions = useMemo(() => {
+    const q = compSearch.trim().toLowerCase();
+    const byKey = new Map();
+    effectivePerformances.forEach((p) => {
+      const meetName = String(p.meetName || '').trim();
+      const meetDate = String(p.meetDate || '').trim();
+      const seasonType = String(p.seasonType || 'OUTDOOR').trim();
+      if (!meetName) return;
+      const key = `${meetName}|${meetDate}|${seasonType}`;
+      if (!byKey.has(key)) {
+        byKey.set(key, { key, meetName, meetDate, seasonType });
+      }
+    });
+    return Array.from(byKey.values())
+      .filter((m) => {
+        if (compSeasonFilter !== 'ALL' && m.seasonType !== compSeasonFilter) return false;
+        if (
+          q &&
+          !m.meetName.toLowerCase().includes(q) &&
+          !m.meetDate.toLowerCase().includes(q)
+        ) {
+          return false;
+        }
+        return true;
+      })
+      .sort((a, b) => a.meetName.localeCompare(b.meetName));
+  }, [effectivePerformances, compSearch, compSeasonFilter]);
+
   // ==========================================================================
   // SECTION 1 ACTIONS: ROSTER TOGGLE, INLINE CRUD, DUPLICATE SCANNER
   // ==========================================================================
@@ -1448,16 +1488,6 @@ export default function App() {
         setCloudStatus('error');
         setCloudSourceDetail(`Delete Error: ${err.message}`);
       }
-    }
-  }
-
-  async function handleDeleteCommittedRow(rowId) {
-    if (!rowId) return;
-    setPerformances((prev) => prev.filter((p) => p.id !== rowId));
-    if (!isFallbackMode) {
-      try {
-        await deleteDoc(doc(db, PERF_COLLECTION, rowId));
-      } catch (_) {}
     }
   }
 
