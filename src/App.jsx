@@ -792,9 +792,9 @@ function parseSmartMeetText(rawText, { seasonType = 'OUTDOOR', meetName = 'Live 
         for (let offset = 1; offset <= 2 && idx + offset < lines.length; offset++) {
           const nextL = lines[idx + offset];
           if (!/^\d+\)/.test(nextL)) break;
-          const legMatches = [...nextL.matchAll(/\d+\)\s*([^0-9\n]+?)(?=\s+\d+\)|$)/g)];
-          legMatches.forEach((lm) => {
-            const cleanedLeg = lm[1]
+          const parts = nextL.split(/\s*\d+\)\s*/).filter(Boolean);
+          parts.forEach((part) => {
+            const cleanedLeg = part
               .replace(/\b(?:FR|SO|JR|SR)(?:-\d)?\b/gi, '')
               .replace(/\s+/g, ' ')
               .trim();
@@ -898,8 +898,39 @@ function parseSmartMeetText(rawText, { seasonType = 'OUTDOOR', meetName = 'Live 
 
 // Evaluate live or staged marks against historical database for SR / FR / Top-10 / PR / SB / CC badges
 function evaluateMarksAgainstHistory(incomingMarks, historicalPerformances, eventsCatalog) {
+  if (!Array.isArray(incomingMarks) || incomingMarks.length === 0) return [];
+
+  // Pre-index historical performances once in O(M) instead of scanning 20,900 rows per incoming mark
+  const eventMetaMap = new Map();
+  eventsCatalog.forEach((ev) => eventMetaMap.set(`${ev.gender}|${ev.eventId}`, ev));
+
+  const marksByGenderEvent = new Map();
+  const marksByAthleteEvent = new Map();
+
+  for (let i = 0; i < historicalPerformances.length; i++) {
+    const p = historicalPerformances[i];
+    const val = Number(p.sortValue);
+    if (!Number.isFinite(val) || val <= 0) continue;
+
+    const evKey = `${p.gender}|${p.eventId}`;
+    if (!marksByGenderEvent.has(evKey)) marksByGenderEvent.set(evKey, []);
+    marksByGenderEvent.get(evKey).push(p);
+
+    if (p.athleteId) {
+      const athIdKey = `${p.athleteId}|${p.eventId}`;
+      if (!marksByAthleteEvent.has(athIdKey)) marksByAthleteEvent.set(athIdKey, []);
+      marksByAthleteEvent.get(athIdKey).push(p);
+    }
+    const normName = normalizeNameKey(p.name);
+    if (normName) {
+      const athNameKey = `NAME:${normName}|${p.eventId}`;
+      if (!marksByAthleteEvent.has(athNameKey)) marksByAthleteEvent.set(athNameKey, []);
+      marksByAthleteEvent.get(athNameKey).push(p);
+    }
+  }
+
   return incomingMarks.map((m) => {
-    const meta = eventsCatalog.find((ev) => ev.gender === m.gender && ev.eventId === m.eventId);
+    const meta = eventMetaMap.get(`${m.gender}|${m.eventId}`);
     const isDesc =
       meta?.type === 'FIELD' ||
       meta?.type === 'MULTI' ||
@@ -907,23 +938,18 @@ function evaluateMarksAgainstHistory(incomingMarks, historicalPerformances, even
       m.eventType === 'MULTI';
     const isBetter = (a, b) => (isDesc ? a > b : a < b);
 
-    const officialEventMarks = historicalPerformances.filter(
-      (p) =>
-        p.gender === m.gender &&
-        p.eventId === m.eventId &&
-        !p.isWindAided &&
-        Number.isFinite(Number(p.sortValue)) &&
-        Number(p.sortValue) > 0
-    );
+    const eventPool = marksByGenderEvent.get(`${m.gender}|${m.eventId}`) || [];
+    const officialEventMarks = eventPool.filter((p) => !p.isWindAided);
 
     const bestByAthlete = new Map();
-    officialEventMarks.forEach((p) => {
+    for (let i = 0; i < officialEventMarks.length; i++) {
+      const p = officialEventMarks[i];
       const key = p.athleteId || p.name;
       const prev = bestByAthlete.get(key);
       if (!prev || isBetter(p.sortValue, prev.sortValue)) {
         bestByAthlete.set(key, p);
       }
-    });
+    }
 
     const topPerformers = Array.from(bestByAthlete.values()).sort((a, b) =>
       isDesc ? b.sortValue - a.sortValue : a.sortValue - b.sortValue
@@ -942,27 +968,37 @@ function evaluateMarksAgainstHistory(incomingMarks, historicalPerformances, even
       if (allTimeRank === 1) isSchoolRecord = true;
 
       if (/^FR/i.test(String(m.classYear || ''))) {
-        const bestFr = officialEventMarks
-          .filter((p) => /^FR/i.test(String(p.classYear || '')))
-          .reduce((best, p) => (!best || isBetter(p.sortValue, best.sortValue) ? p : best), null);
+        let bestFr = null;
+        for (let i = 0; i < officialEventMarks.length; i++) {
+          const p = officialEventMarks[i];
+          if (/^FR/i.test(String(p.classYear || ''))) {
+            if (!bestFr || isBetter(p.sortValue, bestFr.sortValue)) bestFr = p;
+          }
+        }
         if (!bestFr || isBetter(m.sortValue, bestFr.sortValue)) {
           isFreshmanRecord = true;
         }
       }
     }
 
-    const athleteMarks = historicalPerformances.filter(
-      (p) =>
-        (p.athleteId === m.athleteId || normalizeNameKey(p.name) === normalizeNameKey(m.name)) &&
-        p.eventId === m.eventId
-    );
-    const careerBest = athleteMarks.reduce(
-      (best, p) => (!best || isBetter(p.sortValue, best.sortValue) ? p : best),
-      null
-    );
-    const seasonBest = athleteMarks
-      .filter((p) => String(p.seasonLabel || p.meetDate || '').includes('2026'))
-      .reduce((best, p) => (!best || isBetter(p.sortValue, best.sortValue) ? p : best), null);
+    const athleteMarks =
+      marksByAthleteEvent.get(`${m.athleteId}|${m.eventId}`) ||
+      marksByAthleteEvent.get(`NAME:${normalizeNameKey(m.name)}|${m.eventId}`) ||
+      [];
+
+    let careerBest = null;
+    let seasonBest = null;
+    for (let i = 0; i < athleteMarks.length; i++) {
+      const p = athleteMarks[i];
+      if (!careerBest || isBetter(p.sortValue, careerBest.sortValue)) {
+        careerBest = p;
+      }
+      if (String(p.seasonLabel || p.meetDate || '').includes(CURRENT_SEASON_YEAR)) {
+        if (!seasonBest || isBetter(p.sortValue, seasonBest.sortValue)) {
+          seasonBest = p;
+        }
+      }
+    }
 
     const isCareerPR = Boolean(careerBest && isBetter(m.sortValue, careerBest.sortValue));
     const isSeasonBest =
