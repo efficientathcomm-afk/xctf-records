@@ -10,7 +10,6 @@ export default async function handler(req, res) {
     return res.status(400).json({ error: 'Missing ?url= parameter' });
   }
 
-  // Extract origin host (e.g. https://lexicontiming.com) & numeric meet ID (e.g. 67372)
   let portalOrigin = 'https://live.athletic.net';
   try {
     const parsedUrl = new URL(rawUrl.startsWith('http') ? rawUrl : `https://${rawUrl}`);
@@ -24,107 +23,199 @@ export default async function handler(req, res) {
   const meetId = idMatch[1];
 
   const headers = {
-    'User-Agent': 'Mozilla/5.0 (compatible; GettysburgAthletics/1.0)',
-    Accept: 'application/json, text/html;q=0.9',
+    'User-Agent':
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+    Accept: 'text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8',
     Referer: `${portalOrigin}/meets/${meetId}`
   };
 
-  // Candidate AthleticLIVE JSON endpoints across custom white-label hosts & Athletic.live
-  const candidateMeetEndpoints = [
-    `${portalOrigin}/api/v1/meets/${meetId}/`,
-    `${portalOrigin}/api/v2/meets/${meetId}/`,
-    `${portalOrigin}/api/meets/${meetId}/`,
-    `https://api.athletic.live/api/v1/meets/${meetId}/`,
-    `https://api.athletic.live/api/v2/meets/${meetId}/`,
-    `https://live.athletic.net/api/v1/meets/${meetId}/`
-  ];
+  // Helper: extract Angular Universal <script id="ng-state" type="application/json"> payload
+  function extractNgState(html) {
+    const match = html.match(/<script[^>]+id=["']ng-state["'][^>]*>([\s\S]*?)<\/script>/i);
+    if (!match) return null;
+    try {
+      return JSON.parse(match[1]);
+    } catch (_) {
+      return null;
+    }
+  }
 
-  try {
-    let meetData = null;
-    let activeApiBase = null;
-
-    for (const endpoint of candidateMeetEndpoints) {
-      try {
-        const r = await fetch(endpoint, { headers });
-        if (r.ok) {
-          const contentType = r.headers.get('content-type') || '';
-          if (contentType.includes('application/json')) {
-            meetData = await r.json();
-            activeApiBase = endpoint.replace(/\/$/, '');
-            break;
-          }
-        }
-      } catch (_) {}
+  // Recursive walker to harvest meet metadata, team IDs, and Gettysburg result entries from ng-state
+  function harvestFromState(node, ctx, out) {
+    if (!node || typeof node !== 'object') return;
+    if (Array.isArray(node)) {
+      for (const item of node) harvestFromState(item, ctx, out);
+      return;
     }
 
-    // Fallback: inspect meet page HTML for embedded API config / Firebase URL / event links
-    if (!meetData) {
-      const pageRes = await fetch(`${portalOrigin}/meets/${meetId}`, { headers });
-      const html = pageRes.ok ? await pageRes.text() : '';
-      const discoveredApi = html.match(/https?:\/\/[^"'\\\s]+\/api\/v\d+/i);
-      if (discoveredApi) {
-        const retryRes = await fetch(`${discoveredApi[0]}/meets/${meetId}/`, { headers });
-        if (retryRes.ok) {
-          meetData = await retryRes.json();
-          activeApiBase = `${discoveredApi[0]}/meets/${meetId}`;
-        }
-      }
+    if (node.name && (node.start_date || node.city || node.venue)) {
+      if (!out.meetName) out.meetName = String(node.name);
+      if (node.start_date && !out.meetDate) out.meetDate = String(node.start_date);
+      if (node.is_indoor !== undefined) out.isIndoor = Boolean(node.is_indoor);
+    }
 
-      if (!meetData) {
-        return res.status(200).json({
-          meetId,
-          meetName: `AthleticLIVE Meet #${meetId}`,
-          meetDate: '2026',
-          isIndoor: /indoor/i.test(html),
-          teamFound: false,
-          proxyNotice: `AthleticLIVE portal (${portalOrigin}) uses a dynamic SPA stream for meet #${meetId}. Copy-paste from the Teams -> Gettysburg tab into Smart-Paste for instant evaluation.`,
-          rawTeamPayload: null
+    // Track team ID if encountered
+    if (
+      (node.id || node.team_id) &&
+      (node.name || node.short_name || node.school_name) &&
+      String(node.name || node.short_name || node.school_name)
+        .toLowerCase()
+        .includes(targetTeam)
+    ) {
+      out.teamId = String(node.id || node.team_id);
+      out.teamName = String(node.name || node.short_name || 'Gettysburg');
+    }
+
+    // Inherit event context if present on parent object
+    const nextCtx = {
+      eventName:
+        node.event_name ||
+        (node.event && node.event.name) ||
+        (node.division && node.name) ||
+        ctx.eventName,
+      gender:
+        node.gender ||
+        (node.event && node.event.gender) ||
+        ctx.gender,
+      round:
+        node.round ||
+        (node.event && node.event.round) ||
+        ctx.round
+    };
+
+    // Detect result entry belonging to Gettysburg
+    const teamStr = String(
+      node.team_name ||
+        node.school_name ||
+        (node.team && (node.team.name || node.team.short_name)) ||
+        (node.athlete && node.athlete.team_name) ||
+        ''
+    ).toLowerCase();
+
+    const markVal = node.mark || node.time || node.distance || node.result || node.performance;
+    const athVal =
+      node.athlete_name ||
+      (node.athlete && (node.athlete.name || `${node.athlete.first_name || ''} ${node.athlete.last_name || ''}`.trim())) ||
+      (node.first_name || node.last_name ? `${node.first_name || ''} ${node.last_name || ''}`.trim() : '');
+
+    if (teamStr.includes(targetTeam) && markVal && nextCtx.eventName) {
+      const dedupKey = `${athVal}|${nextCtx.eventName}|${markVal}|${node.place || ''}`;
+      if (!out.seen.has(dedupKey)) {
+        out.seen.add(dedupKey);
+        out.results.push({
+          event_name: String(nextCtx.eventName),
+          gender: String(nextCtx.gender || nextCtx.eventName),
+          round: String(nextCtx.round || 'Finals'),
+          athlete_name: athVal || 'Gettysburg Relay',
+          year: String(node.year || node.grade || (node.athlete && node.athlete.year) || ''),
+          mark: String(markVal),
+          wind: node.wind !== undefined && node.wind !== null ? String(node.wind) : '',
+          place: node.place !== undefined && node.place !== null ? String(node.place) : ''
         });
       }
     }
 
-    const meetName = meetData.name || `AthleticLIVE Meet #${meetId}`;
-    const meetDate = meetData.start_date || meetData.date || '2026';
-    const isIndoor =
-      Boolean(meetData.is_indoor) || /\bindoor\b/i.test(`${meetName} ${meetData.venue || ''}`);
+    for (const val of Object.values(node)) {
+      if (val && typeof val === 'object') {
+        harvestFromState(val, nextCtx, out);
+      }
+    }
+  }
 
-    // Locate Gettysburg in meet teams list
-    const teams = Array.isArray(meetData.teams) ? meetData.teams : [];
-    const matchedTeam = teams.find((t) =>
-      String(t.name || t.short_name || t.school_name || '')
-        .toLowerCase()
-        .includes(targetTeam)
-    );
+  try {
+    const out = {
+      meetName: '',
+      meetDate: '2026',
+      isIndoor: false,
+      teamId: null,
+      teamName: 'Gettysburg',
+      results: [],
+      seen: new Set()
+    };
 
-    if (!matchedTeam) {
-      return res.status(200).json({
-        meetId,
-        meetName,
-        meetDate,
-        isIndoor,
-        teamFound: false,
-        rawTeamPayload: null
+    // 1. Fetch main meet SSR page + teams index page
+    const [meetRes, teamsRes] = await Promise.all([
+      fetch(`${portalOrigin}/meets/${meetId}`, { headers }),
+      fetch(`${portalOrigin}/meets/${meetId}/teams`, { headers }).catch(() => null)
+    ]);
+
+    if (!meetRes.ok) {
+      return res.status(404).json({
+        error: `AthleticLIVE portal returned HTTP ${meetRes.status} for meet #${meetId}`
       });
     }
 
-    // Fetch Gettysburg's compiled team results from the resolved API base
-    const teamId = matchedTeam.id || matchedTeam.team_id;
-    const teamRes = await fetch(`${activeApiBase}/teams/${teamId}/`, { headers });
-    const rawTeamPayload = teamRes.ok ? await teamRes.json() : {};
+    const meetHtml = await meetRes.text();
+    const titleMatch = meetHtml.match(/<title>([^|<]+)/i);
+    if (titleMatch) out.meetName = titleMatch[1].trim();
+    if (/\bindoor\b/i.test(out.meetName)) out.isIndoor = true;
+
+    const meetState = extractNgState(meetHtml);
+    if (meetState) harvestFromState(meetState, {}, out);
+
+    // Check teams page HTML + ng-state for Gettysburg team link/ID
+    let teamsHtml = '';
+    if (teamsRes && teamsRes.ok) {
+      teamsHtml = await teamsRes.text();
+      const teamsState = extractNgState(teamsHtml);
+      if (teamsState) harvestFromState(teamsState, {}, out);
+
+      if (!out.teamId) {
+        const teamHrefMatch = teamsHtml.match(
+          new RegExp(`href=["']/meets/${meetId}/teams/(\\d+)["'][^>]*>[^<]*${targetTeam}`, 'i')
+        );
+        if (teamHrefMatch) out.teamId = teamHrefMatch[1];
+      }
+    }
+
+    // 2. If Gettysburg teamId was discovered, fetch Gettysburg's compiled team SSR page!
+    if (out.teamId) {
+      const teamPageRes = await fetch(`${portalOrigin}/meets/${meetId}/teams/${out.teamId}`, {
+        headers
+      });
+      if (teamPageRes.ok) {
+        const teamHtml = await teamPageRes.text();
+        const teamState = extractNgState(teamHtml);
+        if (teamState) harvestFromState(teamState, {}, out);
+      }
+    }
+
+    // 3. Fallback: scan individual event URLs embedded in the SSR HTML if team page yielded 0 marks
+    if (out.results.length === 0) {
+      const eventPaths = Array.from(
+        new Set(
+          (meetHtml.match(new RegExp(`/meets/${meetId}/events/(?:individual|relay)/\\d+`, 'g')) || [])
+        )
+      ).slice(0, 45);
+
+      await Promise.all(
+        eventPaths.map(async (evPath) => {
+          try {
+            const evRes = await fetch(`${portalOrigin}${evPath}`, { headers });
+            if (!evRes.ok) return;
+            const evHtml = await evRes.text();
+            const evState = extractNgState(evHtml);
+            if (evState) harvestFromState(evState, {}, out);
+          } catch (_) {}
+        })
+      );
+    }
 
     return res.status(200).json({
       meetId,
-      meetName,
-      meetDate,
-      isIndoor,
-      teamFound: true,
-      teamId,
-      teamName: matchedTeam.name || 'Gettysburg',
-      rawTeamPayload
+      meetName: out.meetName || `AthleticLIVE Meet #${meetId}`,
+      meetDate: out.meetDate,
+      isIndoor: out.isIndoor,
+      teamFound: Boolean(out.teamId || out.results.length > 0),
+      teamId: out.teamId,
+      teamName: out.teamName,
+      rawTeamPayload: {
+        results: out.results
+      }
     });
   } catch (err) {
     return res.status(502).json({
-      error: `Failed to reach AthleticLIVE upstream: ${err.message}`
+      error: `Failed to parse AthleticLIVE SSR stream: ${err.message}`
     });
   }
 }
