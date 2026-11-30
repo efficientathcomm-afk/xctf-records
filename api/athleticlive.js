@@ -1,7 +1,135 @@
-// ... existing code ...
-  // Helper: parse rendered Angular SSR HTML from AthleticLIVE team & meet pages
+export default async function handler(req, res) {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET,OPTIONS');
+  if (req.method === 'OPTIONS') return res.status(200).end();
+
+  const { url } = req.query;
+  if (!url) {
+    return res.status(400).json({ error: 'Missing AthleticLIVE meet URL parameter.' });
+  }
+
+  let portalOrigin = 'https://lexicontiming.com';
+  try {
+    const parsedUrl = new URL(url);
+    portalOrigin = parsedUrl.origin;
+  } catch (_) {}
+
+  const meetMatch = String(url).match(/\/meets\/(\d+)/i);
+  if (!meetMatch) {
+    return res.status(400).json({
+      error: 'Could not extract numeric meet ID from URL (expected /meets/12345).'
+    });
+  }
+  const meetId = meetMatch[1];
+
+  const teamUrlMatch = String(url).match(/\/meets\/\d+\/teams\/(\d+)/i);
+  const directTeamId = teamUrlMatch ? teamUrlMatch[1] : null;
+
+  const headers = {
+    Accept: 'text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8',
+    'User-Agent':
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36'
+  };
+
+  async function safeFetchText(targetUrl, timeoutMs = 4500) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const response = await fetch(targetUrl, { headers, signal: controller.signal });
+      if (!response.ok) return null;
+      return await response.text();
+    } catch (_) {
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  function extractNgState(html) {
+    const match = html.match(/<script[^>]*id=["']ng-state["'][^>]*>([\s\S]*?)<\/script>/i);
+    if (!match) return null;
+    try {
+      const decoded = match[1]
+        .replace(/&q;/g, '"')
+        .replace(/&a;/g, '&')
+        .replace(/&l;/g, '<')
+        .replace(/&g;/g, '>')
+        .replace(/&s;/g, "'");
+      return JSON.parse(decoded);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function harvestFromState(node, context, out) {
+    if (!node || typeof node !== 'object') return;
+    if (Array.isArray(node)) {
+      node.forEach((item) => harvestFromState(item, context, out));
+      return;
+    }
+
+    if (typeof node.name === 'string' && node.start_date && !out.meetName) {
+      out.meetName = node.name;
+      out.meetDate = String(node.start_date).slice(0, 10);
+      if (/\bindoor\b/i.test(node.name) || node.is_indoor === true) out.isIndoor = true;
+    }
+
+    const nextCtx = {
+      eventName:
+        node.event_name ||
+        (node.event && node.event.name) ||
+        (node.distance && node.gender ? `${node.gender} ${node.distance}` : context.eventName),
+      gender: node.gender || (node.event && node.event.gender) || context.gender,
+      round: node.round || (node.event && node.event.round) || context.round
+    };
+
+    const teamStr = String(
+      node.team_name ||
+        (node.team && node.team.name) ||
+        node.school ||
+        node.affiliation ||
+        ''
+    );
+
+    const markRaw =
+      node.mark || node.result || node.time || node.distance_display || node.formatted_mark;
+    const athleteRaw =
+      node.athlete_name ||
+      node.full_name ||
+      (node.athlete && (node.athlete.full_name || node.athlete.name)) ||
+      (node.first_name && node.last_name ? `${node.first_name} ${node.last_name}` : '');
+
+    if (
+      markRaw &&
+      nextCtx.eventName &&
+      (/gettysburg/i.test(teamStr) || context.isDirectTeamPayload)
+    ) {
+      const dedupKey = `${athleteRaw}|${nextCtx.eventName}|${markRaw}|${nextCtx.round || ''}`;
+      if (!out.seen.has(dedupKey)) {
+        out.seen.add(dedupKey);
+        out.results.push({
+          event_name: nextCtx.eventName,
+          gender: nextCtx.gender || '',
+          round: nextCtx.round || 'Finals',
+          athlete_name: athleteRaw || 'Gettysburg Relay',
+          year: node.year || node.grade || '',
+          mark: String(markRaw),
+          wind: node.wind !== undefined && node.wind !== null ? String(node.wind) : '',
+          place: node.place !== undefined && node.place !== null ? String(node.place) : ''
+        });
+      }
+    }
+
+    for (const val of Object.values(node)) {
+      if (val && typeof val === 'object') {
+        harvestFromState(val, nextCtx, out);
+      }
+    }
+  }
+
   function parseRenderedAthleticLiveHtml(html, out) {
-    // Extract meet title from <title> or <h1>
+    if (!html) return;
+
     const titleMatch = html.match(/<title[^>]*>([^<]+)<\/title>/i);
     if (titleMatch && !out.meetName) {
       const cleanTitle = titleMatch[1]
@@ -14,7 +142,6 @@
       }
     }
 
-    // Extract meet date if present (e.g., "May 1 – 3, 2026" or "Feb 28, 2026")
     const dateMatch = html.match(
       /\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{1,2}(?:\s*[–-]\s*\d{1,2})?,?\s+20\d{2}\b/i
     );
@@ -22,7 +149,6 @@
       out.meetDate = dateMatch[0].trim();
     }
 
-    // Strip scripts/styles and convert block tags into newline-delimited text lines
     const textLines = html
       .replace(/<script[\s\S]*?<\/script>/gi, '\n')
       .replace(/<style[\s\S]*?<\/style>/gi, '\n')
@@ -60,8 +186,6 @@
 
       if (!currentEvent) continue;
 
-      // On /teams/1613518 page, entries list Athlete Name, Place/Mark/Wind/Year nearby
-      // On event/report pages, "Gettysburg" appears right after the athlete name
       const isTeamToken = /^gettysburg(?:\s+college)?$/i.test(line);
       if (isTeamToken || (out.teamId && markLineRe.test(line))) {
         const windowSlice = textLines.slice(Math.max(0, i - 4), Math.min(textLines.length, i + 6));
@@ -72,7 +196,6 @@
         const windMatch = windowSlice.join(' ').match(/([+-]?\d\.\d)\s*m\/s/i);
         const yrMatch = windowSlice.join(' ').match(/\bYr:\s*(FR|SO|JR|SR)\b/i);
 
-        // Find athlete name (non-numeric, non-status, not "Gettysburg", not event name)
         const athleteCandidate =
           windowSlice.find(
             (w) =>
@@ -117,51 +240,37 @@
     };
 
     // 1. Fetch meet overview HTML to discover teamId (if not in URL) and meet metadata
-    const meetPageUrl = `${portalOrigin}/meets/${meetId}`;
-    try {
-      const meetRes = await fetch(meetPageUrl, { headers });
-      if (meetRes.ok) {
-        const meetHtml = await meetRes.text();
-        parseRenderedAthleticLiveHtml(meetHtml, out);
-        const ngState = extractNgState(meetHtml);
-        if (ngState) harvestFromState(ngState, {}, out);
+    const meetHtml = await safeFetchText(`${portalOrigin}/meets/${meetId}`);
+    if (meetHtml) {
+      parseRenderedAthleticLiveHtml(meetHtml, out);
+      const ngState = extractNgState(meetHtml);
+      if (ngState) harvestFromState(ngState, {}, out);
 
-        // Discover teamId from href="/meets/67372/teams/1613518" or text if not passed
-        if (!out.teamId) {
-          const teamLinkMatch = meetHtml.match(
-            new RegExp(`/meets/${meetId}/teams/(\\d+)[^>]*>[^<]*gettysburg`, 'i')
-          );
-          if (teamLinkMatch) out.teamId = teamLinkMatch[1];
-        }
+      if (!out.teamId) {
+        const teamLinkMatch = meetHtml.match(
+          new RegExp(`/meets/${meetId}/teams/(\\d+)[^>]*>[^<]*gettysburg`, 'i')
+        );
+        if (teamLinkMatch) out.teamId = teamLinkMatch[1];
       }
-    } catch (_) {}
+    }
 
     // 2. Fetch the dedicated team results SSR page (/meets/67372/teams/1613518)
     if (out.teamId) {
-      const teamPageUrl = `${portalOrigin}/meets/${meetId}/teams/${out.teamId}`;
-      try {
-        const teamRes = await fetch(teamPageUrl, { headers });
-        if (teamRes.ok) {
-          const teamHtml = await teamRes.text();
-          parseRenderedAthleticLiveHtml(teamHtml, out);
-          const ngState = extractNgState(teamHtml);
-          if (ngState) {
-            harvestFromState(ngState, { isDirectTeamPayload: true }, out);
-          }
+      const teamHtml = await safeFetchText(`${portalOrigin}/meets/${meetId}/teams/${out.teamId}`);
+      if (teamHtml) {
+        parseRenderedAthleticLiveHtml(teamHtml, out);
+        const ngState = extractNgState(teamHtml);
+        if (ngState) {
+          harvestFromState(ngState, { isDirectTeamPayload: true }, out);
         }
-      } catch (_) {}
+      }
     }
 
-    // 3. Also check /reports/winners and /reports/records SSR pages if results are still sparse
+    // 3. Fallback to /reports/winners and /reports/records if results are still empty
     if (out.results.length === 0) {
       for (const reportPath of ['reports/winners', 'reports/records']) {
-        try {
-          const repRes = await fetch(`${portalOrigin}/meets/${meetId}/${reportPath}`, { headers });
-          if (repRes.ok) {
-            const repHtml = await repRes.text();
-            parseRenderedAthleticLiveHtml(repHtml, out);
-          }
-        } catch (_) {}
+        const repHtml = await safeFetchText(`${portalOrigin}/meets/${meetId}/${reportPath}`);
+        if (repHtml) parseRenderedAthleticLiveHtml(repHtml, out);
       }
     }
 
