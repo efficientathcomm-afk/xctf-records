@@ -151,27 +151,27 @@ export default async function handler(req, res) {
     const meetSource = meetDoc.data?._source || meetDoc.data || null;
 
     if (meetSource) {
-      const mName = meetSource.name || meetSource.n || meetSource.mn || '';
+      const mName = meetSource.n || meetSource.name || meetSource.mn || '';
       if (mName) {
         out.meetName = String(mName);
-        if (/\bindoor\b/i.test(out.meetName) || meetSource.is_indoor === true || meetSource.ii === true) {
+        if (/\bindoor\b/i.test(out.meetName) || meetSource.ii === true || meetSource.is_indoor === true) {
           out.isIndoor = true;
         }
       }
-      const mDate = meetSource.start_date || meetSource.date || meetSource.sd || meetSource.d || '';
+      const mDate = meetSource.sd || meetSource.start_date || meetSource.d || meetSource.date || '';
       if (mDate) {
         out.meetDate = String(mDate).slice(0, 10);
       }
 
-      const teamsArr = meetSource.teams || meetSource.tms || meetSource.t || [];
+      const teamsArr = meetSource.tms || meetSource.teams || meetSource.t || [];
       if (!teamId && Array.isArray(teamsArr)) {
         const teamRegex = new RegExp(team.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
         const matchedTeam = teamsArr.find((t) =>
-          teamRegex.test(String(t.name || t.n || t.team_name || t.short_name || ''))
+          teamRegex.test(String(t.n || t.name || t.sn || t.team_name || ''))
         );
         if (matchedTeam) {
-          teamId = String(matchedTeam.id || matchedTeam.i || matchedTeam.team_id || matchedTeam._id);
-          out.teamName = matchedTeam.name || matchedTeam.n || team;
+          teamId = String(matchedTeam.i || matchedTeam.id || matchedTeam.team_id || matchedTeam._id);
+          out.teamName = matchedTeam.n || matchedTeam.name || team;
         }
       }
     }
@@ -185,10 +185,7 @@ export default async function handler(req, res) {
         teamFound: false,
         teamId: null,
         teamName: team,
-        rawTeamPayload: {
-          results: [],
-          meetKeys: meetSource ? Object.keys(meetSource) : []
-        }
+        rawTeamPayload: { results: [] }
       });
     }
 
@@ -208,105 +205,80 @@ export default async function handler(req, res) {
       if (/\bindoor\b/i.test(out.meetName)) out.isIndoor = true;
     }
 
-    // Build event lookup map from compressed `en` (events) dictionary/array
-    const eventLookup = new Map();
-    const rawEvents = teamSource.en || teamSource.events || [];
-    if (Array.isArray(rawEvents)) {
-      rawEvents.forEach((ev) => {
-        const id = String(ev.i || ev.id || '');
-        const label = ev.n || ev.name || ev.en || '';
-        const gender = ev.g || ev.gender || '';
-        const round = ev.rn || ev.r || ev.round || 'Finals';
-        if (id) eventLookup.set(id, { label, gender, round });
-      });
-    } else if (rawEvents && typeof rawEvents === 'object') {
-      Object.entries(rawEvents).forEach(([id, ev]) => {
-        if (typeof ev === 'string') {
-          eventLookup.set(id, { label: ev, gender: '', round: 'Finals' });
-        } else if (ev && typeof ev === 'object') {
-          eventLookup.set(id, {
-            label: ev.n || ev.name || ev.en || '',
-            gender: ev.g || ev.gender || '',
-            round: ev.rn || ev.r || ev.round || 'Finals'
-          });
-        }
-      });
-    }
-
-    // Parse compressed results from `r` and `ers` (event results)
-    const pushCompressedResult = (item, fallbackEv = {}) => {
-      if (!item || typeof item !== 'object') return;
-      const evId = String(item.ei || item.e || item.event_id || fallbackEv.id || '');
-      const evMeta = eventLookup.get(evId) || fallbackEv;
-
-      const eventName = String(
-        item.en || item.event_name || evMeta.label || fallbackEv.label || ''
-      ).trim();
-      const gender = String(item.g || item.gender || evMeta.gender || fallbackEv.gender || '').trim();
-      const round = String(
-        item.rn || item.round || evMeta.round || fallbackEv.round || 'Finals'
-      ).trim();
-
-      const markRaw =
-        item.m ?? item.mark ?? item.mk ?? item.r ?? item.result ?? item.t ?? item.time;
-      if (markRaw === undefined || markRaw === null || typeof markRaw === 'object') return;
-      const markStr = String(markRaw).trim();
-      if (!markStr || /^(?:DNS|DNF|DQ|NH|FOUL|ND|FS|--)$/i.test(markStr)) return;
-
-      const athleteRaw =
-        item.an ||
-        item.athlete_name ||
-        item.n ||
-        item.name ||
-        (item.fn && item.ln ? `${item.fn} ${item.ln}` : '') ||
-        (item.a && (item.a.n || item.a.name || (item.a.fn && item.a.ln ? `${item.a.fn} ${item.a.ln}` : '')));
-
-      const isRelay = /4x|relay|dmr|medley/i.test(eventName) || item.ir === true;
-      const finalAthlete =
-        athleteRaw && !/gettysburg/i.test(String(athleteRaw))
-          ? String(athleteRaw).trim()
-          : isRelay
-          ? 'Gettysburg Relay'
-          : '';
-
-      if (!finalAthlete || !eventName) return;
-
-      const dedupKey = `${finalAthlete}|${eventName}|${markStr}|${round}`;
-      if (out.seen.has(dedupKey)) return;
-      out.seen.add(dedupKey);
-
-      out.results.push({
-        event_name: eventName,
-        gender,
-        round,
-        athlete_name: finalAthlete,
-        year: String(item.y || item.yr || item.year || item.grade || '').trim(),
-        mark: markStr,
-        wind: item.w !== undefined && item.w !== null ? String(item.w).trim() : '',
-        place: item.p !== undefined && item.p !== null ? String(item.p).trim() : ''
-      });
-    };
-
+    // 3. Parse completed individual & multi-event results from `teamSource.r`
     if (Array.isArray(teamSource.r)) {
-      teamSource.r.forEach((row) => pushCompressedResult(row));
-    }
-    if (Array.isArray(teamSource.ers)) {
-      teamSource.ers.forEach((evBlock) => {
-        const blockMeta = {
-          id: evBlock.i || evBlock.id || evBlock.ei,
-          label: evBlock.n || evBlock.name || evBlock.en || '',
-          gender: evBlock.g || evBlock.gender || '',
-          round: evBlock.rn || evBlock.round || 'Finals'
-        };
-        const rows = evBlock.r || evBlock.rs || evBlock.results || [];
-        if (Array.isArray(rows)) {
-          rows.forEach((row) => pushCompressedResult(row, blockMeta));
-        }
+      teamSource.r.forEach((row) => {
+        if (!row || typeof row !== 'object') return;
+        const markStr = row.m !== undefined && row.m !== null ? String(row.m).trim() : '';
+        if (!markStr || /^(?:DNS|DNF|DQ|NH|FOUL|ND|FS|--)$/i.test(markStr)) return;
+
+        const evObj = row.ev || {};
+        const eventName = String(evObj.n || evObj.sn || row.en || '').trim();
+        const gender = String(evObj.gl || row.g || '').trim();
+        const round = String(evObj.runm || row.rn || 'Finals').trim();
+
+        const athObj = row.a || {};
+        const athleteRaw =
+          athObj.n ||
+          (athObj.fn && athObj.l ? `${athObj.fn} ${athObj.l}` : '') ||
+          row.an ||
+          row.n ||
+          '';
+
+        const isRelay = /4x|relay|dmr|medley/i.test(eventName);
+        const finalAthlete =
+          athleteRaw && !/gettysburg/i.test(String(athleteRaw))
+            ? String(athleteRaw).trim()
+            : isRelay
+            ? 'Gettysburg Relay'
+            : '';
+
+        if (!finalAthlete || !eventName) return;
+
+        const dedupKey = `${finalAthlete}|${eventName}|${markStr}|${round}`;
+        if (out.seen.has(dedupKey)) return;
+        out.seen.add(dedupKey);
+
+        out.results.push({
+          event_name: eventName,
+          gender,
+          round,
+          athlete_name: finalAthlete,
+          year: String(athObj.y || row.y || '').trim(),
+          mark: markStr,
+          wind: row.w !== undefined && row.w !== null ? String(row.w).trim() : '',
+          place: row.p !== undefined && row.p !== null ? String(row.p).trim() : ''
+        });
       });
     }
 
-    if (out.results.length === 0) {
-      harvestResults(teamSource, {}, out);
+    // 4. Parse completed team relay results from `teamSource.ers` (e.g. { v: "4x100 Relay (M)", m: "43.84" })
+    if (Array.isArray(teamSource.ers)) {
+      teamSource.ers.forEach((rel) => {
+        if (!rel || typeof rel !== 'object') return;
+        const markStr = rel.m !== undefined && rel.m !== null ? String(rel.m).trim() : '';
+        const labelStr = rel.v !== undefined && rel.v !== null ? String(rel.v).trim() : '';
+        if (!markStr || !labelStr || /^(?:DNS|DNF|DQ|NH|FOUL|ND|FS|--)$/i.test(markStr)) return;
+
+        const gender = /\((?:F|W|Women)\)/i.test(labelStr) ? 'Women' : 'Men';
+        const cleanEventName = labelStr.replace(/\s*\((?:M|F|W|Men|Women)\)\s*/gi, '').trim();
+        const round = String(rel.runm || rel.rn || 'Finals').trim();
+
+        const dedupKey = `Gettysburg Relay|${gender} ${cleanEventName}|${markStr}|${round}`;
+        if (out.seen.has(dedupKey)) return;
+        out.seen.add(dedupKey);
+
+        out.results.push({
+          event_name: `${gender} ${cleanEventName}`,
+          gender,
+          round,
+          athlete_name: 'Gettysburg Relay',
+          year: '',
+          mark: markStr,
+          wind: '',
+          place: rel.p !== undefined && rel.p !== null ? String(rel.p).trim() : ''
+        });
+      });
     }
 
     return res.status(200).json({
@@ -318,19 +290,7 @@ export default async function handler(req, res) {
       teamId,
       teamName: out.teamName,
       rawTeamPayload: {
-        results: out.results,
-        sampleShape:
-          out.results.length === 0
-            ? {
-                enSample: Array.isArray(teamSource.en)
-                  ? teamSource.en.slice(0, 2)
-                  : teamSource.en,
-                rSample: Array.isArray(teamSource.r) ? teamSource.r.slice(0, 2) : teamSource.r,
-                ersSample: Array.isArray(teamSource.ers)
-                  ? teamSource.ers.slice(0, 2)
-                  : teamSource.ers
-              }
-            : undefined
+        results: out.results
       }
     });
   } catch (err) {
