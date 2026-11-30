@@ -44,6 +44,7 @@ import {
   BookOpen,
   Cloud,
   CloudOff,
+  Timer,
   ArrowUpDown,
   ArrowUp,
   ArrowDown
@@ -2940,110 +2941,42 @@ export default function App() {
     stagedPostMarks.length > 0 ? stagedPostMarks.length : evaluatedLiveMarks.length;
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900">
+    <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col">
       {/* =================================================================== */}
-      {/* TOP NAVIGATION BAR (SWIMMING COMMAND CENTER ARCHITECTURE)           */}
+      {/* TOP GLOBAL HEADER (SWIM COMMAND CENTER DESIGN + ORANGE WATCH)       */}
       {/* =================================================================== */}
-      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur-xs">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          <div className="flex items-center gap-3">
-            <button
-              onClick={() => setActiveSection('home')}
-              className="flex items-center gap-2.5 text-left"
-            >
-              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#002F6C] text-xs font-black tracking-tighter text-white shadow-xs">
-                GC
-              </span>
-              <div>
-                <div className="text-sm font-extrabold tracking-tight text-slate-900 sm:text-base">
-                  Gettysburg Track &amp; Field / XC
-                </div>
-                <div className="text-[11px] font-medium text-slate-500">
-                  Athletic Communications Command Center
-                </div>
-              </div>
-            </button>
-
-            <nav className="ml-2 hidden items-center gap-1 rounded-xl bg-slate-100 p-1 lg:flex">
-              {[
-                { id: 'home', label: 'Home Hub', icon: Home },
-                { id: 'history', label: '1. Master Data', icon: Database },
-                { id: 'records', label: '2. Record Book', icon: Trophy },
-                { id: 'inmeet', label: '3. Live Meet Tracking', icon: Sparkles },
-                { id: 'postmeet', label: '4. Post-Meet & SID', icon: Award }
-              ].map((nav) => {
-                const active = activeSection === nav.id;
-                return (
-                  <button
-                    key={nav.id}
-                    onClick={() => setActiveSection(nav.id)}
-                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
-                      active
-                        ? 'bg-white text-[#002F6C] shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    {renderLucideIcon(
-                      nav.icon,
-                      `h-3.5 w-3.5 ${active ? 'text-[#E87722]' : 'text-slate-400'}`
-                    )}
-                    {nav.label}
-                  </button>
-                );
-              })}
-            </nav>
+      <header className="bg-slate-900 text-white border-b border-slate-800 sticky top-0 z-30">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+          <div
+            onClick={() => setActiveSection('home')}
+            className="flex items-center gap-3 cursor-pointer group"
+          >
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-orange-500 to-amber-600 flex items-center justify-center shadow-lg shadow-orange-500/25">
+              <Timer className="w-5 h-5 text-white" />
+            </div>
+            <div>
+              <h1 className="text-sm sm:text-base font-extrabold tracking-tight leading-tight group-hover:text-orange-300 transition">
+                Gettysburg Track &amp; Field / XC Command Center
+              </h1>
+              <p className="text-[11px] text-slate-400 hidden sm:block">
+                Program History and Records • Live Meet &amp; SID Analytics
+              </p>
+            </div>
           </div>
 
           <div className="flex items-center gap-2">
-            {/* Prominent Cloud Sync Status Pill */}
-            <div
-              title={cloudSourceDetail}
-              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold transition ${
-                cloudStatus === 'synced'
-                  ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                  : cloudStatus === 'syncing'
-                  ? 'border-blue-200 bg-blue-50 text-[#002F6C]'
-                  : cloudStatus === 'error'
-                  ? 'border-rose-200 bg-rose-50 text-rose-800'
-                  : 'border-amber-200 bg-amber-50 text-amber-800'
-              }`}
-            >
-              {cloudStatus === 'synced' && <Cloud className="h-3.5 w-3.5 text-emerald-600" />}
-              {cloudStatus === 'syncing' && (
-                <RefreshCw className="h-3.5 w-3.5 animate-spin text-[#002F6C]" />
-              )}
-              {cloudStatus === 'error' && <CloudOff className="h-3.5 w-3.5 text-rose-600" />}
-              {cloudStatus === 'seed' && <Cloud className="h-3.5 w-3.5 text-amber-600" />}
-              <span>
-                {cloudStatus === 'synced'
-                  ? `Cloud Synced (${effectivePerformances.length.toLocaleString()})`
-                  : cloudStatus === 'syncing'
-                  ? 'Syncing...'
-                  : cloudStatus === 'error'
-                  ? 'Cloud Error'
-                  : 'Preview Seed (0 DB)'}
-              </span>
-              <button
-                onClick={fetchFromFirebase}
-                disabled={loading}
-                title="Refresh from Firestore"
-                className="ml-0.5 rounded-full p-0.5 hover:bg-black/5 disabled:opacity-40"
-              >
-                <RefreshCw className={`h-3 w-3 ${loading ? 'animate-spin' : ''}`} />
-              </button>
-            </div>
-
-            <div className="relative hidden w-48 xl:block">
+            {/* Global Athlete Quick Search */}
+            <div className="relative hidden md:block w-52">
               <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search athlete..."
-                className="w-full rounded-lg border border-slate-200 bg-slate-50 py-1.5 pl-8 pr-3 text-xs text-slate-900 placeholder-slate-400 focus:border-[#002F6C] focus:bg-white focus:outline-none"
+                className="w-full rounded-lg border border-slate-700 bg-slate-800/90 py-1.5 pl-8 pr-3 text-xs text-white placeholder-slate-400 focus:border-orange-500 focus:bg-slate-800 focus:outline-none"
               />
               {athleteSearchResults.length > 0 && (
-                <div className="absolute right-0 z-40 mt-1 w-64 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl">
+                <div className="absolute right-0 z-40 mt-1 w-64 overflow-hidden rounded-xl border border-slate-200 bg-white text-slate-900 shadow-xl">
                   {athleteSearchResults.map((a) => (
                     <button
                       key={a.athleteId}
@@ -3063,62 +2996,139 @@ export default function App() {
               )}
             </div>
 
+            {/* Cloud Sync Status Indicator */}
+            <button
+              onClick={fetchFromFirebase}
+              disabled={loading}
+              title={cloudSourceDetail}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer transition ${
+                cloudStatus === 'synced'
+                  ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30 hover:bg-emerald-500/25'
+                  : cloudStatus === 'syncing'
+                  ? 'bg-slate-800 text-slate-300 border-slate-700'
+                  : cloudStatus === 'error'
+                  ? 'bg-rose-500/15 text-rose-300 border-rose-500/30 hover:bg-rose-500/25'
+                  : 'bg-amber-500/15 text-amber-300 border-amber-500/30 hover:bg-amber-500/25'
+              }`}
+            >
+              {cloudStatus === 'synced' ? (
+                <>
+                  <Cloud className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>
+                    Cloud Synced ({effectivePerformances.length.toLocaleString()})
+                  </span>
+                </>
+              ) : cloudStatus === 'syncing' ? (
+                <>
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin text-orange-400" />
+                  <span>Connecting...</span>
+                </>
+              ) : cloudStatus === 'error' ? (
+                <>
+                  <CloudOff className="w-3.5 h-3.5 text-rose-400" />
+                  <span>Cloud Error</span>
+                </>
+              ) : (
+                <>
+                  <CloudOff className="w-3.5 h-3.5 text-amber-400" />
+                  <span>Preview Seed (0 DB)</span>
+                </>
+              )}
+            </button>
+
+            {activeSection !== 'home' && (
+              <button
+                onClick={() => setActiveSection('home')}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition cursor-pointer"
+              >
+                <Home className="w-4 h-4 text-orange-400" />
+                <span>Command Hub</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Sub-Navigation Bar when inside a section */}
+        {activeSection !== 'home' && (
+          <div className="bg-slate-950/70 border-t border-slate-800 overflow-x-auto">
+            <div className="max-w-7xl mx-auto px-4 sm:px-6 flex items-center gap-1 py-1.5 text-xs font-semibold whitespace-nowrap">
+              {[
+                {
+                  id: 'history',
+                  label: '1. Master Data',
+                  icon: Database,
+                  activeClass: 'bg-cyan-600 text-white shadow-sm'
+                },
+                {
+                  id: 'records',
+                  label: '2. Record Book',
+                  icon: Trophy,
+                  activeClass: 'bg-amber-500 text-slate-950 shadow-sm'
+                },
+                {
+                  id: 'inmeet',
+                  label: '3. Live Meet Tracking',
+                  icon: Sparkles,
+                  activeClass: 'bg-indigo-600 text-white shadow-sm'
+                },
+                {
+                  id: 'postmeet',
+                  label: '4. Post-Meet & SID',
+                  icon: Award,
+                  activeClass: 'bg-emerald-600 text-white shadow-sm'
+                }
+              ].map((nav) => {
+                const active = activeSection === nav.id;
+                return (
+                  <button
+                    key={nav.id}
+                    onClick={() => setActiveSection(nav.id)}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition cursor-pointer ${
+                      active
+                        ? nav.activeClass
+                        : 'text-slate-400 hover:text-white hover:bg-slate-800'
+                    }`}
+                  >
+                    {renderLucideIcon(nav.icon, 'w-3.5 h-3.5')}
+                    <span>{nav.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </header>
+
+      {/* Clear Banner Indicating Live Firestore vs. Preview Seed Mode */}
+      {!loading && isFallbackMode && (
+        <div className="border-b border-amber-200 bg-amber-50 px-4 py-1.5 text-center text-[11px] font-semibold text-amber-900">
+          <span>
+            <strong>Preview Seed Mode:</strong> Displaying 16 built-in Gettysburg sample marks because{' '}
+            <code>xctf-records</code> Firestore currently has 0 saved documents. Click{' '}
             <button
               onClick={() => {
                 setActiveSection('history');
                 setHistoryTab('import');
               }}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 shadow-2xs transition hover:border-[#E87722] hover:text-[#002F6C]"
+              className="font-extrabold underline hover:text-[#E87722]"
             >
-              <Upload className="h-3.5 w-3.5 text-[#E87722]" />
-              <span>Import / Reconcile</span>
-            </button>
-          </div>
-        </div>
-      </header>
-
-      {/* Clear Banner Indicating Live Firestore vs. Preview Seed Mode */}
-      {!loading && (
-        <div
-          className={`border-b px-4 py-1.5 text-center text-[11px] font-semibold ${
-            isFallbackMode
-              ? 'border-amber-200 bg-amber-50 text-amber-900'
-              : 'border-emerald-200/70 bg-emerald-50/70 text-emerald-900'
-          }`}
-        >
-          {isFallbackMode ? (
-            <span>
-              <strong>Preview Seed Mode:</strong> Displaying 16 built-in Gettysburg sample marks because{' '}
-              <code>xctf-records</code> Firestore currently has 0 saved documents. Click{' '}
-              <button
-                onClick={() => {
-                  setActiveSection('history');
-                  setHistoryTab('import');
-                }}
-                className="font-extrabold underline hover:text-[#E87722]"
-              >
-                Import &amp; Reconcile
-              </button>{' '}
-              to sync your Master_Performances rows.
-            </span>
-          ) : (
-            <span>
-              <strong>Live Firestore Connected (xctf-records):</strong> {cloudSourceDetail}
-            </span>
-          )}
+              Import &amp; Reconcile
+            </button>{' '}
+            to sync your Master_Performances rows.
+          </span>
         </div>
       )}
 
-      <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
+      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6">
         {/* ==================================================================== */}
-        {/* HOME: 4-PILLAR COMMAND CENTER HUB                                    */}
+        {/* SECTION 0: HOME COMMAND HUB                                          */}
         {/* ==================================================================== */}
         {activeSection === 'home' && (
-          <div className="space-y-8">
-            <div className="rounded-2xl border border-slate-800 bg-gradient-to-br from-slate-900 via-[#002F6C] to-slate-900 p-6 text-white shadow-xl sm:p-8">
-              <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
+          <div className="space-y-6">
+            <div className="rounded-2xl bg-gradient-to-r from-[#002F6C] via-[#003b85] to-[#001f49] p-6 text-white shadow-md sm:p-8">
+              <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
                 <div className="max-w-2xl space-y-2">
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-orange-500/30 bg-orange-500/20 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-orange-300">
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-orange-300">
                     Gettysburg Track &amp; Field / XC Operations Hub
                   </span>
                   <h2 className="text-2xl font-extrabold tracking-tight sm:text-3xl">
