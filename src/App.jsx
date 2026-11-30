@@ -85,6 +85,7 @@ const ROSTER_COLLECTION = 'master_roster';
 const COMP_COLLECTION = 'master_competitions';
 const EVENTS_COLLECTION = 'master_events';
 const STANDARDS_COLLECTION = 'qual_standards';
+const ALIASES_COLLECTION = 'master_aliases';
 const CHUNK_SIZE = 500;
 const CURRENT_SEASON_YEAR = String(new Date().getFullYear());
 
@@ -329,6 +330,17 @@ function normalizeNameKey(name) {
     .replace(/[^a-z\s]/g, '')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+function normalizeEventAliasKey(rawEvent, gender = '') {
+  const cleanEv = String(rawEvent || '')
+    .toLowerCase()
+    .replace(/\s*\(multi\)\s*/gi, '')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const gPrefix = String(gender || '').toUpperCase();
+  return gPrefix ? `${gPrefix}:${cleanEv}` : cleanEv;
 }
 
 // Parse 21-column TSV copied directly from Google Sheets Master_Performances
@@ -1207,6 +1219,15 @@ export default function App() {
   const [performances, setPerformances] = useState([]);
   const [rosterOverrides, setRosterOverrides] = useState({}); // { athleteId: { name, gender, isActive } }
   const [eventsCatalog, setEventsCatalog] = useState(INITIAL_EVENTS_CATALOG);
+  const [nameAliases, setNameAliases] = useState({}); // { normSourceName: { sourceName, targetAthleteId, targetName, gender } }
+  const [eventAliases, setEventAliases] = useState({}); // { normKey: { sourceLabel, gender, targetEventId, targetEventName } }
+  const [newNameAliasSource, setNewNameAliasSource] = useState('');
+  const [newNameAliasTargetId, setNewNameAliasTargetId] = useState('');
+  const [newEventAliasSource, setNewEventAliasSource] = useState('');
+  const [newEventAliasGender, setNewEventAliasGender] = useState('M');
+  const [newEventAliasTargetId, setNewEventAliasTargetId] = useState('OUT_100M');
+  const [aliasStatusMsg, setAliasStatusMsg] = useState('');
+  const [applyingAliasesToDb, setApplyingAliasesToDb] = useState(false);
   const [loading, setLoading] = useState(true);
   const [isFallbackMode, setIsFallbackMode] = useState(false);
 
@@ -1373,7 +1394,7 @@ export default function App() {
   // ==========================================================================
   // MULTI-PATH FIRESTORE AUTO-DISCOVERY & LOADER
   // Scans: performances_chunks, performances, master_roster, master_competitions,
-  //        master_events, qual_standards (+ legacy paths)
+  //        master_events, qual_standards, master_aliases (+ legacy paths)
   // ==========================================================================
   async function fetchFromFirebase() {
     setLoading(true);
@@ -1390,7 +1411,8 @@ export default function App() {
         legacyRosterSnap,
         compSnap,
         eventsSnap,
-        standardsSnap
+        standardsSnap,
+        aliasesSnap
       ] = await Promise.all([
         getDocs(collection(db, CHUNKS_COLLECTION)).catch(() => null),
         getDocs(collection(db, PERF_COLLECTION)).catch(() => null),
@@ -1402,7 +1424,8 @@ export default function App() {
         getDocs(collection(db, 'roster')).catch(() => null),
         getDocs(collection(db, COMP_COLLECTION)).catch(() => null),
         getDocs(collection(db, EVENTS_COLLECTION)).catch(() => null),
-        getDocs(collection(db, STANDARDS_COLLECTION)).catch(() => null)
+        getDocs(collection(db, STANDARDS_COLLECTION)).catch(() => null),
+        getDocs(collection(db, ALIASES_COLLECTION)).catch(() => null)
       ]);
 
       const overrides = {};
@@ -1417,6 +1440,33 @@ export default function App() {
         });
       }
       setRosterOverrides(overrides);
+
+      const loadedNameAliases = {};
+      const loadedEventAliases = {};
+      if (aliasesSnap && !aliasesSnap.empty) {
+        aliasesSnap.forEach((d) => {
+          const data = d.data() || {};
+          if (data.aliasType === 'NAME' && data.sourceKey) {
+            loadedNameAliases[data.sourceKey] = {
+              docId: d.id,
+              sourceName: data.sourceName || data.sourceKey,
+              targetAthleteId: data.targetAthleteId || '',
+              targetName: data.targetName || '',
+              gender: data.gender || 'M'
+            };
+          } else if (data.aliasType === 'EVENT' && data.sourceKey) {
+            loadedEventAliases[data.sourceKey] = {
+              docId: d.id,
+              sourceLabel: data.sourceLabel || data.sourceKey,
+              gender: data.gender || 'M',
+              targetEventId: data.targetEventId || '',
+              targetEventName: data.targetEventName || ''
+            };
+          }
+        });
+      }
+      setNameAliases(loadedNameAliases);
+      setEventAliases(loadedEventAliases);
 
       // Merge any saved master_events & qual_standards overrides into eventsCatalog
       const savedEventsMap = new Map();
@@ -1509,7 +1559,10 @@ export default function App() {
           Object.keys(overrides).length > 0 ? 'master_roster' : null,
           compSnap && !compSnap.empty ? 'master_competitions' : null,
           savedEventsMap.size > 0 ? 'master_events' : null,
-          savedStandardsMap.size > 0 ? 'qual_standards' : null
+          savedStandardsMap.size > 0 ? 'qual_standards' : null,
+          Object.keys(loadedNameAliases).length + Object.keys(loadedEventAliases).length > 0
+            ? 'master_aliases'
+            : null
         ].filter(Boolean);
         setCloudSourceDetail(
           `Cloud Synced • ${loaded.length.toLocaleString()} marks (${[...sourcesFound, ...extraCollections].join(' + ')})`
@@ -1614,13 +1667,50 @@ export default function App() {
     masterRosterList.forEach((a) => {
       map.set(normalizeNameKey(a.name), a);
     });
+    // Also map persistent name aliases so new/staged rows resolve automatically
+    Object.entries(nameAliases).forEach(([aliasKey, entry]) => {
+      if (!entry?.targetAthleteId && !entry?.targetName) return;
+      const targetObj =
+        masterRosterList.find((a) => a.athleteId === entry.targetAthleteId) ||
+        map.get(normalizeNameKey(entry.targetName)) || {
+          athleteId: entry.targetAthleteId || `ALIAS_${aliasKey.toUpperCase().replace(/\s+/g, '_')}`,
+          name: entry.targetName,
+          gender: entry.gender || 'M',
+          isActive: true
+        };
+      map.set(aliasKey, targetObj);
+    });
     return map;
-  }, [masterRosterList]);
+  }, [masterRosterList, nameAliases]);
 
   const activeRosterCount = useMemo(
     () => masterRosterList.filter((a) => a.isActive).length,
     [masterRosterList]
   );
+
+  // Resolve an event name/code via saved event aliases + canonical catalog
+  function resolveEventAlias(rawEventName, rawEventId, rowGender) {
+    const g = rowGender === 'W' ? 'W' : 'M';
+    const keyWithGender = normalizeEventAliasKey(rawEventName, g);
+    const keyPlain = normalizeEventAliasKey(rawEventName, '');
+    const aliasMatch = eventAliases[keyWithGender] || eventAliases[keyPlain] || null;
+    if (aliasMatch?.targetEventId) {
+      const catEv = eventsCatalog.find(
+        (ev) => ev.gender === (aliasMatch.gender || g) && ev.eventId === aliasMatch.targetEventId
+      );
+      return {
+        eventId: aliasMatch.targetEventId,
+        eventName: aliasMatch.targetEventName || catEv?.name || rawEventName,
+        matchedAlias: aliasMatch
+      };
+    }
+    const directEv = eventsCatalog.find((ev) => ev.gender === g && ev.eventId === rawEventId);
+    return {
+      eventId: rawEventId,
+      eventName: directEv?.name || rawEventName,
+      matchedAlias: null
+    };
+  }
 
   // Filtered & Sorted Master Roster for Section 1 -> Master Roster sub-tab
   const filteredMasterRoster = useMemo(() => {
@@ -1631,11 +1721,10 @@ export default function App() {
       if (q && !String(a.name || '').toLowerCase().includes(q)) return false;
       return true;
     });
-
     const mult = rosterSort.dir === 'asc' ? 1 : -1;
     return [...list].sort((a, b) => {
       if (rosterSort.key === 'gender') {
-        return mult * String(a.gender).localeCompare(String(b.gender));
+        return mult * String(a.gender || '').localeCompare(String(b.gender || ''));
       }
       if (rosterSort.key === 'isActive') {
         return mult * (Number(Boolean(b.isActive)) - Number(Boolean(a.isActive)));
@@ -1847,6 +1936,112 @@ export default function App() {
     }
   }
 
+  async function handleSaveCompetitionEdit(comp) {
+    const nextName = editCompDraft.meetName.trim();
+    if (!nextName) return;
+    const compDocId = `${nextName}|${editCompDraft.meetDate.trim()}|${editCompDraft.seasonType}`.replace(
+      /[\/\\#?[\]]/g,
+      '_'
+    );
+    const matching = performances.filter(
+      (p) =>
+        String(p.meetName || '').trim() === comp.meetName &&
+        String(p.meetDate || '').trim() === comp.meetDate &&
+        String(p.seasonType || '').trim() === comp.seasonType
+    );
+    const nextPerformances = performances.map((p) =>
+      matching.some((m) => m.id === p.id)
+        ? {
+            ...p,
+            meetName: nextName,
+            meetDate: editCompDraft.meetDate.trim(),
+            seasonType: editCompDraft.seasonType
+          }
+        : p
+    );
+    setPerformances(nextPerformances);
+    setEditingCompKey(null);
+    setCloudStatus('syncing');
+    try {
+      await setDoc(
+        doc(db, COMP_COLLECTION, compDocId),
+        {
+          meetName: nextName,
+          meetDate: editCompDraft.meetDate.trim(),
+          seasonType: editCompDraft.seasonType
+        },
+        { merge: true }
+      );
+      if (!isFallbackMode && matching.length > 0) {
+        await persistMasterChunksToFirebase(nextPerformances);
+      }
+      setCloudStatus('synced');
+    } catch (err) {
+      setCloudStatus('error');
+      setCloudSourceDetail(`Sync Error: ${err.message}`);
+    }
+  }
+
+  // Commit staged Import & Reconcile rows to Firestore + save new name aliases
+  async function handleSyncImportToFirebase() {
+    if (parsedImportRows.length === 0) return;
+    setSyncingSheets(true);
+    setSheetsSyncProgress('Preparing reconciled rows for Firestore...');
+    setCloudStatus('syncing');
+    try {
+      const baseMap = new Map();
+      if (!isFallbackMode) {
+        performances.forEach((p) => baseMap.set(p.id, p));
+      }
+
+      parsedImportRows.forEach((row) => {
+        const {
+          resolvedAthleteId,
+          matchedName,
+          isReconciled,
+          ...cleanRow
+        } = row;
+        const nextRow = {
+          ...cleanRow,
+          athleteId: resolvedAthleteId || cleanRow.athleteId,
+          name: matchedName || cleanRow.name
+        };
+        baseMap.set(nextRow.id, nextRow);
+      });
+
+      // Persist any manual reconciliation selections made on this batch as name aliases
+      for (const [rowId, chosenAthleteId] of Object.entries(aliasOverrides)) {
+        const stagedRow = parsedImportRows.find((r) => r.id === rowId);
+        const chosenAthlete = masterRosterList.find((a) => a.athleteId === chosenAthleteId);
+        if (
+          stagedRow &&
+          chosenAthlete &&
+          normalizeNameKey(stagedRow.name) !== normalizeNameKey(chosenAthlete.name)
+        ) {
+          await handleSaveNameAliasRule(stagedRow.name, chosenAthlete, false);
+        }
+      }
+
+      const mergedAll = Array.from(baseMap.values());
+      setSheetsSyncProgress(`Writing ${mergedAll.length.toLocaleString()} total marks to Firestore...`);
+      await persistMasterChunksToFirebase(mergedAll);
+      setPerformances(mergedAll);
+      setIsFallbackMode(false);
+      setSheetsPasteText('');
+      setPreTfrrsText('');
+      setAliasOverrides({});
+      setSheetsSyncProgress(
+        `✓ Synced ${parsedImportRows.length.toLocaleString()} rows (${mergedAll.length.toLocaleString()} total in DB).`
+      );
+      setCloudStatus('synced');
+    } catch (err) {
+      setCloudStatus('error');
+      setSheetsSyncProgress(`Sync Error: ${err.message}`);
+    } finally {
+      setSyncingSheets(false);
+    }
+  }
+
   // Events & Qualifying Standards Inline Edit / Delete -> Persists to master_events & qual_standards
   async function handleSaveEventEdit(ev) {
     const nextName = editEventDraft.name.trim();
@@ -2015,8 +2210,13 @@ export default function App() {
       const matchedRoster = rosterByName.get(normalizeNameKey(row.name));
       const resolvedAthleteId = overrideId || matchedRoster?.athleteId || row.athleteId || '';
       const matchedObj = masterRosterList.find((a) => a.athleteId === resolvedAthleteId) || matchedRoster;
+      const resolvedEv = resolveEventAlias(row.eventName, row.eventId, row.gender);
       return {
         ...row,
+        eventId: resolvedEv.eventId,
+        eventName: row.isMultiSubEvent && !/\(Multi\)$/i.test(resolvedEv.eventName)
+          ? `${resolvedEv.eventName} (Multi)`
+          : resolvedEv.eventName,
         resolvedAthleteId,
         matchedName: matchedObj?.name || row.name,
         isReconciled: Boolean(overrideId || matchedRoster)
@@ -2032,46 +2232,228 @@ export default function App() {
     eventsCatalog,
     aliasOverrides,
     rosterByName,
-    masterRosterList
+    masterRosterList,
+    eventAliases
   ]);
 
-  async function handleSyncImportToFirebase() {
-    if (parsedImportRows.length === 0) {
-      setSheetsSyncProgress('No valid rows detected to import.');
-      return;
+  // Persist & optionally propagate a single reconciliation choice or alias rule across the DB
+  async function handleSaveNameAliasRule(sourceName, targetAthlete, propagateNow = false) {
+    const cleanSource = String(sourceName || '').trim();
+    const sourceKey = normalizeNameKey(cleanSource);
+    if (!sourceKey || !targetAthlete) return;
+    const docId = `NAME_${sourceKey.replace(/\s+/g, '_')}`;
+    const rule = {
+      docId,
+      sourceName: cleanSource,
+      targetAthleteId: targetAthlete.athleteId,
+      targetName: targetAthlete.name,
+      gender: targetAthlete.gender || 'M'
+    };
+    setNameAliases((prev) => ({ ...prev, [sourceKey]: rule }));
+    setAliasStatusMsg(`Saved name alias: "${cleanSource}" → ${targetAthlete.name}`);
+    try {
+      await setDoc(
+        doc(db, ALIASES_COLLECTION, docId),
+        {
+          aliasType: 'NAME',
+          sourceKey,
+          sourceName: rule.sourceName,
+          targetAthleteId: rule.targetAthleteId,
+          targetName: rule.targetName,
+          gender: rule.gender,
+          updatedAt: new Date().toISOString()
+        },
+        { merge: true }
+      );
+      if (propagateNow) {
+        await handleApplyAllAliasesAcrossDatabase([rule], []);
+      }
+    } catch (err) {
+      setAliasStatusMsg(`Alias save warning: ${err.message}`);
     }
-    setSyncingSheets(true);
-    setSheetsSyncProgress(
-      `Preparing ${parsedImportRows.length.toLocaleString()} reconciled rows for Firestore...`
+  }
+
+  async function handleAddNameAliasFromForm() {
+    if (!newNameAliasSource.trim() || !newNameAliasTargetId) return;
+    const target = masterRosterList.find((a) => a.athleteId === newNameAliasTargetId);
+    if (!target) return;
+    await handleSaveNameAliasRule(newNameAliasSource.trim(), target, false);
+    setNewNameAliasSource('');
+  }
+
+  async function handleDeleteNameAlias(sourceKey) {
+    const existing = nameAliases[sourceKey];
+    setNameAliases((prev) => {
+      const next = { ...prev };
+      delete next[sourceKey];
+      return next;
+    });
+    if (existing?.docId) {
+      await deleteDoc(doc(db, ALIASES_COLLECTION, existing.docId)).catch(() => {});
+    }
+    setAliasStatusMsg('Removed name alias rule.');
+  }
+
+  async function handleAddEventAliasFromForm() {
+    if (!newEventAliasSource.trim() || !newEventAliasTargetId) return;
+    const targetEv = eventsCatalog.find(
+      (ev) => ev.gender === newEventAliasGender && ev.eventId === newEventAliasTargetId
+    );
+    if (!targetEv) return;
+    const cleanSource = newEventAliasSource.trim();
+    const sourceKey = normalizeEventAliasKey(cleanSource, newEventAliasGender);
+    const docId = `EVENT_${newEventAliasGender}_${cleanSource
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_|_$/g, '')}`;
+    const rule = {
+      docId,
+      sourceLabel: cleanSource,
+      gender: newEventAliasGender,
+      targetEventId: targetEv.eventId,
+      targetEventName: targetEv.name
+    };
+    setEventAliases((prev) => ({ ...prev, [sourceKey]: rule }));
+    setNewEventAliasSource('');
+    setAliasStatusMsg(
+      `Saved event alias (${newEventAliasGender}): "${cleanSource}" → ${targetEv.name}`
     );
     try {
-      const baseMap = new Map();
-      if (!isFallbackMode) {
-        performances.forEach((p) => baseMap.set(p.id, p));
-      }
-      parsedImportRows.forEach((row) => {
-        const nextRow = {
-          ...row,
-          athleteId: row.resolvedAthleteId || row.athleteId,
-          name: row.matchedName || row.name
-        };
-        baseMap.set(nextRow.id, nextRow);
+      await setDoc(
+        doc(db, ALIASES_COLLECTION, docId),
+        {
+          aliasType: 'EVENT',
+          sourceKey,
+          sourceLabel: rule.sourceLabel,
+          gender: rule.gender,
+          targetEventId: rule.targetEventId,
+          targetEventName: rule.targetEventName,
+          updatedAt: new Date().toISOString()
+        },
+        { merge: true }
+      );
+    } catch (err) {
+      setAliasStatusMsg(`Event alias save warning: ${err.message}`);
+    }
+  }
+
+  async function handleDeleteEventAlias(sourceKey) {
+    const existing = eventAliases[sourceKey];
+    setEventAliases((prev) => {
+      const next = { ...prev };
+      delete next[sourceKey];
+      return next;
+    });
+    if (existing?.docId) {
+      await deleteDoc(doc(db, ALIASES_COLLECTION, existing.docId)).catch(() => {});
+    }
+    setAliasStatusMsg('Removed event alias rule.');
+  }
+
+  async function handleApplyAllAliasesAcrossDatabase(
+    explicitNameRules = null,
+    explicitEventRules = null
+  ) {
+    const activeNameRules = explicitNameRules || Object.values(nameAliases);
+    const activeEventRules = explicitEventRules || Object.values(eventAliases);
+    if (activeNameRules.length === 0 && activeEventRules.length === 0) {
+      setAliasStatusMsg('No name or event aliases configured yet.');
+      return;
+    }
+
+    setApplyingAliasesToDb(true);
+    setAliasStatusMsg('Scanning database and applying alias rules...');
+    setCloudStatus('syncing');
+
+    try {
+      const nameRuleByKey = new Map();
+      activeNameRules.forEach((r) => {
+        const k = normalizeNameKey(r.sourceName || r.sourceKey);
+        if (k) nameRuleByKey.set(k, r);
       });
 
-      const mergedAll = Array.from(baseMap.values());
-      await persistMasterChunksToFirebase(mergedAll);
+      const eventRuleByKey = new Map();
+      activeEventRules.forEach((r) => {
+        const k1 = normalizeEventAliasKey(r.sourceLabel || r.sourceKey, r.gender);
+        const k2 = normalizeEventAliasKey(r.sourceLabel || r.sourceKey, '');
+        if (k1) eventRuleByKey.set(k1, r);
+        if (k2) eventRuleByKey.set(k2, r);
+      });
 
-      setSheetsSyncProgress(
-        `✓ Synced ${parsedImportRows.length.toLocaleString()} rows (${mergedAll.length.toLocaleString()} total in DB)!`
+      let updatedRowsCount = 0;
+      const nextPerformances = performances.map((p) => {
+        let changed = false;
+        let nextRow = { ...p };
+
+        const nKey = normalizeNameKey(p.name);
+        const nRule = nameRuleByKey.get(nKey);
+        if (nRule && (p.name !== nRule.targetName || p.athleteId !== nRule.targetAthleteId)) {
+          nextRow.name = nRule.targetName;
+          nextRow.athleteId = nRule.targetAthleteId;
+          changed = true;
+        }
+
+        const eKey1 = normalizeEventAliasKey(p.eventName, p.gender);
+        const eKey2 = normalizeEventAliasKey(p.eventName, '');
+        const eRule = eventRuleByKey.get(eKey1) || eventRuleByKey.get(eKey2);
+        if (
+          eRule &&
+          (!eRule.gender || eRule.gender === p.gender) &&
+          (p.eventId !== eRule.targetEventId ||
+            (!p.isMultiSubEvent && p.eventName !== eRule.targetEventName))
+        ) {
+          nextRow.eventId = eRule.targetEventId;
+          nextRow.eventName = p.isMultiSubEvent
+            ? `${eRule.targetEventName} (Multi)`
+            : eRule.targetEventName;
+          changed = true;
+        }
+
+        if (changed) updatedRowsCount++;
+        return nextRow;
+      });
+
+      setPerformances(nextPerformances);
+
+      // Update rosterOverrides for aliased names
+      const nextRosterOverrides = { ...rosterOverrides };
+      activeNameRules.forEach((r) => {
+        if (r.targetAthleteId) {
+          nextRosterOverrides[r.targetAthleteId] = {
+            ...(nextRosterOverrides[r.targetAthleteId] || {}),
+            name: r.targetName,
+            gender: r.gender || nextRosterOverrides[r.targetAthleteId]?.gender || 'M',
+            isActive: nextRosterOverrides[r.targetAthleteId]?.isActive ?? true
+          };
+        }
+      });
+      setRosterOverrides(nextRosterOverrides);
+
+      if (!isFallbackMode) {
+        await persistMasterChunksToFirebase(nextPerformances);
+        for (const r of activeNameRules) {
+          if (r.targetAthleteId) {
+            await setDoc(
+              doc(db, ROSTER_COLLECTION, r.targetAthleteId),
+              {
+                name: r.targetName,
+                gender: r.gender || 'M'
+              },
+              { merge: true }
+            ).catch(() => {});
+          }
+        }
+      }
+
+      setCloudStatus('synced');
+      setAliasStatusMsg(
+        `✓ Committed aliases across database: updated ${updatedRowsCount.toLocaleString()} performance mark(s).`
       );
-      setSheetsPasteText('');
-      setPreTfrrsText('');
-      setAliasOverrides({});
-      await fetchFromFirebase();
     } catch (err) {
-      setSheetsSyncProgress(`Sync Error: ${err.message}`);
+      setCloudStatus('error');
+      setAliasStatusMsg(`Database Commit Error: ${err.message}`);
     } finally {
-      setSyncingSheets(false);
+      setApplyingAliasesToDb(false);
     }
   }
 
@@ -2801,14 +3183,10 @@ export default function App() {
           roundImproved,
           hasCompletedFinal,
           isAdvancingPrelim,
-          ...dbFields
+          relayRunners,
+          ...clean
         } = m;
-        baseMap.set(dbFields.id, {
-          ...dbFields,
-          meetName: postMeetName || dbFields.meetName,
-          meetDate: postMeetDate || dbFields.meetDate,
-          isActive: true
-        });
+        baseMap.set(clean.id, clean);
       });
 
       const mergedAll = Array.from(baseMap.values());
@@ -3300,6 +3678,7 @@ export default function App() {
                   { id: 'roster', label: 'Master Roster', icon: Users },
                   { id: 'competitions', label: 'Competitions', icon: Flag },
                   { id: 'events', label: 'Events', icon: Layers },
+                  { id: 'aliases', label: 'Aliases', icon: BookOpen },
                   { id: 'committed', label: 'Committed DB', icon: Database }
                 ].map((t) => {
                   const active = historyTab === t.id;
@@ -3724,365 +4103,188 @@ export default function App() {
               </div>
             )}
 
-            {/* SUB-TAB 3: COMPETITIONS (INLINE EDIT/DELETE, NO COUNTER COLUMNS) */}
-            {historyTab === 'competitions' && (
-              <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50/70 p-4">
-                  <div className="relative w-full sm:w-80">
-                    <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
-                    <input
-                      type="text"
-                      value={compSearch}
-                      onChange={(e) => setCompSearch(e.target.value)}
-                      placeholder="Search meet name or date..."
-                      className="w-full rounded-lg border border-slate-300 bg-white py-1.5 pl-8 pr-3 text-xs text-slate-900 focus:border-[#002F6C] focus:outline-none"
-                    />
-                  </div>
-                  <div className="inline-flex rounded-lg bg-slate-200/70 p-0.5 text-xs">
-                    {['ALL', 'INDOOR', 'OUTDOOR', 'XC'].map((s) => (
-                      <button
-                        key={s}
-                        onClick={() => setCompSeasonFilter(s)}
-                        className={`rounded-md px-2.5 py-1 font-bold ${
-                          compSeasonFilter === s
-                            ? 'bg-[#E87722] text-white'
-                            : 'text-slate-600 hover:text-slate-900'
-                        }`}
-                      >
-                        {s}
-                      </button>
-                    ))}
-                  </div>
-                </div>
+            {/* SUB-TAB 4B: PERSISTENT NAME & EVENT ALIASES + DB PROPAGATION */}
+            {historyTab === 'aliases' && (
+              <div className="space-y-5">
+                <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
+                    <div>
+                      <h3 className="text-sm font-extrabold text-[#002F6C]">
+                        Persistent Name &amp; Event Aliases (master_aliases)
+                      </h3>
+                      <p className="mt-0.5 text-xs text-slate-500">
+                        Saved alias rules automatically resolve future imports and can be committed
+                        throughout the entire database at any time.
+                      </p>
+                    </div>
 
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs">
-                    <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase text-slate-500">
-                      <tr>
-                        <SortableHeader
-                          label="Meet Name"
-                          sortKey="meetName"
-                          sortConfig={compSort}
-                          onToggle={(k) => setCompSort((prev) => toggleSortConfig(prev, k))}
+                    <button
+                      onClick={() => handleApplyAllAliasesAcrossDatabase()}
+                      disabled={applyingAliasesToDb}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#E87722] px-4 py-2 text-xs font-extrabold text-white shadow-xs hover:bg-orange-600 disabled:opacity-40"
+                    >
+                      <RefreshCw
+                        className={`h-3.5 w-3.5 ${applyingAliasesToDb ? 'animate-spin' : ''}`}
+                      />
+                      {applyingAliasesToDb
+                        ? 'Committing to Database...'
+                        : 'Commit Aliases Across Database'}
+                    </button>
+                  </div>
+
+                  {aliasStatusMsg && (
+                    <div className="mt-3 rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs font-bold text-[#002F6C]">
+                      {aliasStatusMsg}
+                    </div>
+                  )}
+
+                  <div className="mt-5 grid grid-cols-1 gap-5 lg:grid-cols-2">
+                    {/* Name Aliases Card */}
+                    <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4">
+                      <h4 className="text-xs font-extrabold uppercase tracking-wider text-[#002F6C]">
+                        Athlete Name Aliases ({Object.keys(nameAliases).length})
+                      </h4>
+                      <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+                        <input
+                          type="text"
+                          value={newNameAliasSource}
+                          onChange={(e) => setNewNameAliasSource(e.target.value)}
+                          placeholder="Variant / legacy name..."
+                          className="flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
                         />
-                        <SortableHeader
-                          label="Meet Date"
-                          sortKey="meetDate"
-                          sortConfig={compSort}
-                          onToggle={(k) => setCompSort((prev) => toggleSortConfig(prev, k))}
-                        />
-                        <SortableHeader
-                          label="Season"
-                          sortKey="seasonType"
-                          sortConfig={compSort}
-                          onToggle={(k) => setCompSort((prev) => toggleSortConfig(prev, k))}
-                        />
-                        <th className="px-4 py-2.5 text-right">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {filteredCompetitions.slice(0, 200).map((m) => {
-                        const isEditing = editingCompKey === m.key;
-                        return (
-                          <tr key={m.key} className="hover:bg-slate-50">
-                            <td className="px-4 py-2.5 font-bold text-slate-900">
-                              {isEditing ? (
-                                <input
-                                  type="text"
-                                  value={editCompDraft.meetName}
-                                  onChange={(e) =>
-                                    setEditCompDraft((d) => ({ ...d, meetName: e.target.value }))
-                                  }
-                                  className="w-full rounded border border-slate-300 bg-white px-2.5 py-1 text-xs font-bold text-slate-900"
-                                />
-                              ) : (
-                                m.meetName
-                              )}
-                            </td>
-                            <td className="px-4 py-2.5 text-slate-600">
-                              {isEditing ? (
-                                <input
-                                  type="text"
-                                  value={editCompDraft.meetDate}
-                                  onChange={(e) =>
-                                    setEditCompDraft((d) => ({ ...d, meetDate: e.target.value }))
-                                  }
-                                  className="w-36 rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-800"
-                                />
-                              ) : (
-                                m.meetDate
-                              )}
-                            </td>
-                            <td className="px-4 py-2.5">
-                              {isEditing ? (
-                                <select
-                                  value={editCompDraft.seasonType}
-                                  onChange={(e) =>
-                                    setEditCompDraft((d) => ({ ...d, seasonType: e.target.value }))
-                                  }
-                                  className="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-bold text-slate-800"
-                                >
-                                  <option value="INDOOR">INDOOR</option>
-                                  <option value="OUTDOOR">OUTDOOR</option>
-                                  <option value="XC">XC</option>
-                                </select>
-                              ) : (
-                                <span className="rounded bg-slate-100 px-2 py-0.5 text-[10px] font-extrabold text-slate-700">
-                                  {m.seasonType}
+                        <select
+                          value={newNameAliasTargetId}
+                          onChange={(e) => setNewNameAliasTargetId(e.target.value)}
+                          className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-800"
+                        >
+                          <option value="">Select canonical athlete...</option>
+                          {masterRosterList.map((a) => (
+                            <option key={a.athleteId} value={a.athleteId}>
+                              {a.name} ({a.gender})
+                            </option>
+                          ))}
+                        </select>
+                        <button
+                          onClick={handleAddNameAliasFromForm}
+                          disabled={!newNameAliasSource.trim() || !newNameAliasTargetId}
+                          className="inline-flex items-center justify-center gap-1 rounded-lg bg-[#002F6C] px-3 py-1.5 text-xs font-bold text-white hover:bg-blue-900 disabled:opacity-40"
+                        >
+                          <Plus className="h-3.5 w-3.5" /> Add
+                        </button>
+                      </div>
+
+                      <div className="mt-3 max-h-64 divide-y divide-slate-200 overflow-y-auto rounded-lg border border-slate-200 bg-white">
+                        {Object.keys(nameAliases).length === 0 ? (
+                          <div className="p-4 text-center text-xs text-slate-400">
+                            No saved athlete name aliases yet.
+                          </div>
+                        ) : (
+                          Object.entries(nameAliases).map(([key, rule]) => (
+                            <div
+                              key={key}
+                              className="flex items-center justify-between gap-2 px-3 py-2 text-xs"
+                            >
+                              <div>
+                                <span className="font-semibold text-slate-700">
+                                  &ldquo;{rule.sourceName}&rdquo;
+                                </span>{' '}
+                                <ArrowRight className="mx-1 inline h-3 w-3 text-[#E87722]" />{' '}
+                                <span className="font-extrabold text-[#002F6C]">
+                                  {rule.targetName}
                                 </span>
-                              )}
-                            </td>
-                            <td className="px-4 py-2.5 text-right">
-                              <div className="inline-flex items-center gap-1">
-                                {isEditing ? (
-                                  <>
-                                    <button
-                                      onClick={() => handleSaveCompetitionEdit(m)}
-                                      className="inline-flex items-center gap-1 rounded bg-emerald-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-emerald-700"
-                                    >
-                                      <Save className="h-3 w-3" /> Save
-                                    </button>
-                                    <button
-                                      onClick={() => setEditingCompKey(null)}
-                                      className="rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-bold text-slate-600"
-                                    >
-                                      Cancel
-                                    </button>
-                                  </>
-                                ) : (
-                                  <>
-                                    <button
-                                      onClick={() => {
-                                        setEditingCompKey(m.key);
-                                        setEditCompDraft({
-                                          meetName: m.meetName,
-                                          meetDate: m.meetDate,
-                                          seasonType: m.seasonType
-                                        });
-                                      }}
-                                      title="Edit competition"
-                                      className="rounded p-1.5 text-slate-500 hover:bg-slate-100 hover:text-[#002F6C]"
-                                    >
-                                      <Edit3 className="h-3.5 w-3.5" />
-                                    </button>
-                                    <button
-                                      onClick={() => handleDeleteCompetition(m)}
-                                      title="Delete competition"
-                                      className="rounded p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                                    >
-                                      <Trash2 className="h-3.5 w-3.5" />
-                                    </button>
-                                  </>
-                                )}
                               </div>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            )}
-
-            {/* SUB-TAB 4: EVENTS (INLINE EDIT/DELETE, NO COUNTER COLUMNS) */}
-            {historyTab === 'events' && (
-              <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50/70 p-4">
-                  <div className="flex items-center gap-2">
-                    <div className="inline-flex rounded-lg bg-slate-200/70 p-0.5 text-xs">
-                      {[
-                        { id: 'M', label: "Men's" },
-                        { id: 'W', label: "Women's" }
-                      ].map((g) => (
-                        <button
-                          key={g.id}
-                          onClick={() => setEventsTabGender(g.id)}
-                          className={`rounded-md px-3 py-1 font-bold ${
-                            eventsTabGender === g.id ? 'bg-[#002F6C] text-white' : 'text-slate-600'
-                          }`}
-                        >
-                          {g.label}
-                        </button>
-                      ))}
+                              <button
+                                onClick={() => handleDeleteNameAlias(key)}
+                                className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                                title="Delete name alias"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          ))
+                        )}
+                      </div>
                     </div>
-                    <div className="inline-flex rounded-lg bg-slate-200/70 p-0.5 text-xs">
-                      {['INDOOR', 'OUTDOOR', 'XC'].map((s) => (
-                        <button
-                          key={s}
-                          onClick={() => setEventsTabSeason(s)}
-                          className={`rounded-md px-3 py-1 font-bold ${
-                            eventsTabSeason === s ? 'bg-[#E87722] text-white' : 'text-slate-600'
-                          }`}
+
+                    {/* Event Aliases Card */}
+                    <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4">
+                      <h4 className="text-xs font-extrabold uppercase tracking-wider text-[#002F6C]">
+                        Event Name Aliases ({Object.keys(eventAliases).length})
+                      </h4>
+                      <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+                        <select
+                          value={newEventAliasGender}
+                          onChange={(e) => setNewEventAliasGender(e.target.value)}
+                          className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-bold text-slate-800"
                         >
-                          {s}
+                          <option value="M">M</option>
+                          <option value="W">W</option>
+                        </select>
+                        <input
+                          type="text"
+                          value={newEventAliasSource}
+                          onChange={(e) => setNewEventAliasSource(e.target.value)}
+                          placeholder="Raw event label (e.g. 55 Hurdles)..."
+                          className="flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
+                        />
+                        <select
+                          value={newEventAliasTargetId}
+                          onChange={(e) => setNewEventAliasTargetId(e.target.value)}
+                          className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-800"
+                        >
+                          {eventsCatalog
+                            .filter((ev) => ev.gender === newEventAliasGender)
+                            .map((ev) => (
+                              <option key={`${ev.gender}-${ev.eventId}-${ev.season}`} value={ev.eventId}>
+                                {ev.season.slice(0, 2)} • {ev.name}
+                              </option>
+                            ))}
+                        </select>
+                        <button
+                          onClick={handleAddEventAliasFromForm}
+                          disabled={!newEventAliasSource.trim()}
+                          className="inline-flex items-center justify-center gap-1 rounded-lg bg-[#002F6C] px-3 py-1.5 text-xs font-bold text-white hover:bg-blue-900 disabled:opacity-40"
+                        >
+                          <Plus className="h-3.5 w-3.5" /> Add
                         </button>
-                      ))}
+                      </div>
+
+                      <div className="mt-3 max-h-64 divide-y divide-slate-200 overflow-y-auto rounded-lg border border-slate-200 bg-white">
+                        {Object.keys(eventAliases).length === 0 ? (
+                          <div className="p-4 text-center text-xs text-slate-400">
+                            No saved event name aliases yet.
+                          </div>
+                        ) : (
+                          Object.entries(eventAliases).map(([key, rule]) => (
+                            <div
+                              key={key}
+                              className="flex items-center justify-between gap-2 px-3 py-2 text-xs"
+                            >
+                              <div>
+                                <span className="mr-1.5 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-extrabold text-slate-700">
+                                  {rule.gender}
+                                </span>
+                                <span className="font-semibold text-slate-700">
+                                  &ldquo;{rule.sourceLabel}&rdquo;
+                                </span>{' '}
+                                <ArrowRight className="mx-1 inline h-3 w-3 text-[#E87722]" />{' '}
+                                <span className="font-extrabold text-[#002F6C]">
+                                  {rule.targetEventName}
+                                </span>
+                              </div>
+                              <button
+                                onClick={() => handleDeleteEventAlias(key)}
+                                className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                                title="Delete event alias"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          ))
+                        )}
+                      </div>
                     </div>
                   </div>
-                  <span className="text-xs text-slate-500">
-                    Includes Specialty Indoor (300m–1000m, 4x1600m) &amp; Variable XC Distances
-                  </span>
-                </div>
-
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs">
-                    <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase text-slate-500">
-                      <tr>
-                        <SortableHeader
-                          label="Event Name"
-                          sortKey="name"
-                          sortConfig={eventsSort}
-                          onToggle={(k) => setEventsSort((prev) => toggleSortConfig(prev, k))}
-                        />
-                        <SortableHeader
-                          label="Group"
-                          sortKey="category"
-                          sortConfig={eventsSort}
-                          onToggle={(k) => setEventsSort((prev) => toggleSortConfig(prev, k))}
-                        />
-                        <SortableHeader
-                          label="CC Standard"
-                          sortKey="ccStandard"
-                          sortConfig={eventsSort}
-                          onToggle={(k) => setEventsSort((prev) => toggleSortConfig(prev, k))}
-                        />
-                        <th className="px-4 py-2.5 text-right">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {sortedMasterEvents.map((ev) => {
-                          const evKey = `${ev.gender}-${ev.eventId}`;
-                          const isEditing = editingEventKey === evKey;
-                          return (
-                            <tr key={evKey} className="hover:bg-slate-50">
-                              <td className="px-4 py-2.5 font-bold text-slate-900">
-                                {isEditing ? (
-                                  <input
-                                    type="text"
-                                    value={editEventDraft.name}
-                                    onChange={(e) =>
-                                      setEditEventDraft((d) => ({ ...d, name: e.target.value }))
-                                    }
-                                    className="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-bold text-slate-900"
-                                  />
-                                ) : (
-                                  ev.name
-                                )}
-                              </td>
-                              <td className="px-4 py-2.5 text-slate-600">
-                                {isEditing ? (
-                                  <select
-                                    value={editEventDraft.category}
-                                    onChange={(e) =>
-                                      setEditEventDraft((d) => ({ ...d, category: e.target.value }))
-                                    }
-                                    className="rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-800"
-                                  >
-                                    {EVENT_CATEGORIES.filter((c) => c !== 'ALL').map((c) => (
-                                      <option key={c} value={c}>
-                                        {c}
-                                      </option>
-                                    ))}
-                                  </select>
-                                ) : (
-                                  ev.category
-                                )}
-                              </td>
-                              <td className="px-4 py-2.5 font-mono font-semibold text-emerald-700">
-                                {isEditing ? (
-                                  <div className="flex items-center gap-1.5">
-                                    <input
-                                      type="text"
-                                      placeholder="Display (e.g. 11.45)"
-                                      value={editEventDraft.ccDisplay}
-                                      onChange={(e) =>
-                                        setEditEventDraft((d) => ({
-                                          ...d,
-                                          ccDisplay: e.target.value
-                                        }))
-                                      }
-                                      className="w-28 rounded border border-slate-300 bg-white px-2 py-1 text-xs"
-                                    />
-                                    <input
-                                      type="text"
-                                      placeholder="Numeric"
-                                      value={editEventDraft.ccStandard}
-                                      onChange={(e) =>
-                                        setEditEventDraft((d) => ({
-                                          ...d,
-                                          ccStandard: e.target.value
-                                        }))
-                                      }
-                                      className="w-20 rounded border border-slate-300 bg-white px-2 py-1 text-xs"
-                                    />
-                                  </div>
-                                ) : (
-                                  ev.ccDisplay || '—'
-                                )}
-                              </td>
-                              <td className="px-4 py-2.5 text-right">
-                                <div className="inline-flex items-center gap-1.5">
-                                  {isEditing ? (
-                                    <>
-                                      <button
-                                        onClick={() => handleSaveEventEdit(ev)}
-                                        className="inline-flex items-center gap-1 rounded bg-emerald-600 px-2.5 py-1 text-[11px] font-bold text-white"
-                                      >
-                                        <Save className="h-3 w-3" /> Save
-                                      </button>
-                                      <button
-                                        onClick={() => setEditingEventKey(null)}
-                                        className="rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-bold text-slate-600"
-                                      >
-                                        Cancel
-                                      </button>
-                                    </>
-                                  ) : (
-                                    <>
-                                      <button
-                                        onClick={() => {
-                                          setGender(ev.gender);
-                                          setSeason(ev.season);
-                                          setCategory('ALL');
-                                          setEventId(ev.eventId);
-                                          setActiveSection('records');
-                                        }}
-                                        className="rounded bg-slate-100 px-2.5 py-1 text-[11px] font-bold text-[#002F6C] hover:bg-[#002F6C] hover:text-white"
-                                      >
-                                        Top 10
-                                      </button>
-                                      <button
-                                        onClick={() => {
-                                          setEditingEventKey(evKey);
-                                          setEditEventDraft({
-                                            name: ev.name,
-                                            category: ev.category,
-                                            ccDisplay: ev.ccDisplay || '',
-                                            ccStandard: ev.ccStandard ? String(ev.ccStandard) : ''
-                                          });
-                                        }}
-                                        title="Edit event"
-                                        className="rounded p-1.5 text-slate-500 hover:bg-slate-100 hover:text-[#002F6C]"
-                                      >
-                                        <Edit3 className="h-3.5 w-3.5" />
-                                      </button>
-                                      <button
-                                        onClick={() => handleDeleteEvent(ev)}
-                                        title="Delete event"
-                                        className="rounded p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                                      >
-                                        <Trash2 className="h-3.5 w-3.5" />
-                                      </button>
-                                    </>
-                                  )}
-                                </div>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                    </tbody>
-                  </table>
                 </div>
               </div>
             )}
