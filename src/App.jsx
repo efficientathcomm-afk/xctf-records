@@ -539,8 +539,9 @@ function parseSmartMeetText(rawText, { seasonType = 'OUTDOOR', meetName = 'Live 
   let currentEvent = null;
   let currentRound = 'Finals';
   let currentMultiParent = '';
-  let inTeamRankingsFooter = false;
+  let inMeetProHeatBreakdown = false;
   const results = [];
+  const seenMeetProKeys = new Set();
 
   if (isPtTiming) {
     // Detect whether this is a full-meet "Compiled Results" dump (multiple event tables)
@@ -681,21 +682,21 @@ function parseSmartMeetText(rawText, { seasonType = 'OUTDOOR', meetName = 'Live 
 
   for (let idx = 0; idx < lines.length; idx++) {
     const line = lines[idx];
-
-    // Stop parsing when hitting Hy-Tek Team Rankings summary at the bottom
-    if (/Team Rankings\s*-\s*\d+\s*Events Scored/i.test(line)) {
-      inTeamRankingsFooter = true;
-      continue;
-    }
-    if (inTeamRankingsFooter) continue;
-
-    // Standalone Hy-Tek round sub-headers ("Preliminaries" / "Finals")
-    if (/^Preliminaries$/i.test(line)) {
+    // Standalone Hy-Tek / MeetPro round sub-headers ("Preliminaries" / "Prelims" / "Finals")
+    if (/^(?:Preliminaries|Prelims)$/i.test(line)) {
       currentRound = 'Prelims';
+      inMeetProHeatBreakdown = false;
       continue;
     }
     if (/^Finals$/i.test(line)) {
       currentRound = 'Finals';
+      inMeetProHeatBreakdown = false;
+      continue;
+    }
+
+    // MeetPro repeats every athlete inside "Prelims Heat: X" / "Finals Section: X" tables after the main summary
+    if (/^(?:Prelims|Finals)\s+(?:Heat|Section):\s*\d+/i.test(line)) {
+      inMeetProHeatBreakdown = true;
       continue;
     }
 
@@ -726,13 +727,14 @@ function parseSmartMeetText(rawText, { seasonType = 'OUTDOOR', meetName = 'Live 
     if (looksLikeHeader) {
       currentEvent = evMatch;
       currentMultiParent = '';
+      inMeetProHeatBreakdown = false;
       if (/\b(?:women|female)\b/i.test(line)) currentGender = 'W';
       else if (/\b(?:men|male)\b/i.test(line)) currentGender = 'M';
       currentRound = /prelim|trial/i.test(line) && !/final/i.test(line) ? 'Prelims' : 'Finals';
       continue;
     }
 
-    if (!currentEvent) continue;
+    if (!currentEvent || inMeetProHeatBreakdown) continue;
 
     // Skip Hy-Tek series / bar-height / relay-leg lines that do not contain Gettysburg
     if (/^\d+\)/.test(line) || /^(?:FOUL|PASS|X|O|XO|XXO|XXX|\d+\.\d{2}m?\()/i.test(line)) {
@@ -860,6 +862,9 @@ function parseSmartMeetText(rawText, { seasonType = 'OUTDOOR', meetName = 'Live 
     const athleteId =
       matchedRoster?.athleteId || `STAGE_${normalizeNameKey(finalName).replace(/\s+/g, '_')}`;
     const isMultiSubEvent = Boolean(currentMultiParent);
+    const meetProDedupKey = `${athleteId}|${eventId}|${currentRound}|${parsedMark.markDisplay}`;
+    if (seenMeetProKeys.has(meetProDedupKey)) continue;
+    seenMeetProKeys.add(meetProDedupKey);
 
     results.push({
       id: `${athleteId}|${detectedMeetDate}|${eventId}|${parsedMark.markDisplay}|${idx}`.replace(
@@ -2375,26 +2380,33 @@ export default function App() {
       setLiveRawMarks(normalized);
       if (data.meetName) setPostMeetName(data.meetName);
       if (data.meetDate) setPostMeetDate(data.meetDate);
-      if (normalized.length === 0) {
-        setLiveError('Connected to meet, but no completed Gettysburg marks have posted yet.');
-      }
     } catch (err) {
-      setLiveError(
-        `AthleticLIVE proxy unreachable (${err.message}). Use Smart-Paste below for instant live comparison.`
-      );
+      setLiveError(err.message || 'Failed to fetch AthleticLIVE meet.');
     } finally {
       setFetchingLive(false);
     }
   }
 
-  function handleParseLiveSmartPaste() {
+  function handleParseLiveSmartPaste(appendMode = false) {
     const parsed = parseSmartMeetText(liveSmartPaste, {
       seasonType: liveSeasonType,
       meetName: liveMeetTitle,
       meetDate: '2026',
       rosterMap: rosterByName
     });
-    setLiveRawMarks(parsed);
+    if (appendMode && liveRawMarks.length > 0) {
+      const mergedMap = new Map();
+      liveRawMarks.forEach((m) =>
+        mergedMap.set(`${m.athleteId}|${m.eventId}|${m.roundLabel}|${m.markDisplay}`, m)
+      );
+      parsed.forEach((m) =>
+        mergedMap.set(`${m.athleteId}|${m.eventId}|${m.roundLabel}|${m.markDisplay}`, m)
+      );
+      setLiveRawMarks(Array.from(mergedMap.values()));
+    } else {
+      setLiveRawMarks(parsed);
+    }
+    setLiveSmartPaste('');
   }
 
   const evaluatedLiveMarks = useMemo(
@@ -3112,36 +3124,37 @@ export default function App() {
                   <h2 className="text-2xl font-extrabold tracking-tight sm:text-3xl">
                     Master Warehouse, Program Record Book &amp; Live Meet Analytics
                   </h2>
-                  <p className="text-sm leading-relaxed text-slate-300">
-                    Manage your master roster, competitions, and committed marks, explore Men&apos;s and
-                    Women&apos;s Indoor, Outdoor, and XC All-Time Top-10 lists, or track live
-                    AthleticLIVE meets into instant SID recaps.
+                  <p className="text-xs leading-relaxed text-blue-100/90 sm:text-sm">
+                    Centralized Gettysburg College Track &amp; Field and Cross Country database
+                    powered by Firebase Firestore ({effectivePerformances.length.toLocaleString()}{' '}
+                    marks across {masterRosterList.length.toLocaleString()} athletes, including{' '}
+                    {activeRosterCount} active student-athletes).
                   </p>
                 </div>
 
-                <div className="grid shrink-0 grid-cols-3 gap-3 sm:gap-4">
-                  <div className="rounded-xl border border-white/10 bg-white/5 p-3.5 text-center">
-                    <div className="text-xl font-extrabold text-[#E87722] sm:text-2xl">
-                      {loading ? '...' : effectivePerformances.length.toLocaleString()}
+                <div className="grid grid-cols-3 gap-2.5 sm:gap-3">
+                  <div className="rounded-xl border border-white/15 bg-white/10 px-3.5 py-2.5 text-center backdrop-blur-xs">
+                    <div className="font-mono text-xl font-black text-white sm:text-2xl">
+                      {effectivePerformances.length.toLocaleString()}
                     </div>
-                    <div className="mt-0.5 text-[11px] font-medium text-slate-400">
-                      {isFallbackMode ? 'Seed Marks' : 'DB Marks'}
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-blue-200">
+                      Total Marks
                     </div>
                   </div>
-                  <div className="rounded-xl border border-white/10 bg-white/5 p-3.5 text-center">
-                    <div className="text-xl font-extrabold text-emerald-400 sm:text-2xl">
-                      {loading ? '...' : activeRosterCount}
+                  <div className="rounded-xl border border-white/15 bg-white/10 px-3.5 py-2.5 text-center backdrop-blur-xs">
+                    <div className="font-mono text-xl font-black text-emerald-300 sm:text-2xl">
+                      {activeRosterCount}
                     </div>
-                    <div className="mt-0.5 text-[11px] font-medium text-slate-400">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-blue-200">
                       Active Roster
                     </div>
                   </div>
-                  <div className="rounded-xl border border-white/10 bg-white/5 p-3.5 text-center">
-                    <div className="text-xl font-extrabold text-sky-400 sm:text-2xl">
+                  <div className="rounded-xl border border-white/15 bg-white/10 px-3.5 py-2.5 text-center backdrop-blur-xs">
+                    <div className="font-mono text-xl font-black text-orange-300 sm:text-2xl">
                       {activeMeetMarksCount}
                     </div>
-                    <div className="mt-0.5 text-[11px] font-medium text-slate-400">
-                      Staged Meet Marks
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-blue-200">
+                      Staged Meet
                     </div>
                   </div>
                 </div>
@@ -5046,17 +5059,36 @@ export default function App() {
                       placeholder={`Paste raw event header + result lines, e.g.:\nMen's 100m Finals\n1  Stefano Orlando   JR   Gettysburg   11.42   +1.2`}
                       className="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 p-3 font-mono text-xs text-slate-900 placeholder-slate-400 focus:border-indigo-600 focus:bg-white focus:outline-none"
                     />
-                    <div className="mt-2 flex items-center justify-between">
+                    <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
                       <span className="text-[11px] text-slate-500">
                         Auto-detects event headers, wind readings, and Gettysburg athletes
                       </span>
-                      <button
-                        onClick={handleParseLiveSmartPaste}
-                        disabled={!liveSmartPaste.trim()}
-                        className="rounded-lg bg-slate-900 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-slate-800 disabled:opacity-40"
-                      >
-                        Evaluate Live Marks
-                      </button>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {liveRawMarks.length > 0 && (
+                          <>
+                            <button
+                              onClick={() => setLiveRawMarks([])}
+                              className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-50"
+                            >
+                              Clear Live ({liveRawMarks.length})
+                            </button>
+                            <button
+                              onClick={() => handleParseLiveSmartPaste(true)}
+                              disabled={!liveSmartPaste.trim()}
+                              className="rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-extrabold text-white shadow-xs hover:bg-indigo-700 disabled:opacity-40"
+                            >
+                              + Append to Live Marks
+                            </button>
+                          </>
+                        )}
+                        <button
+                          onClick={() => handleParseLiveSmartPaste(false)}
+                          disabled={!liveSmartPaste.trim()}
+                          className="rounded-lg bg-slate-900 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-slate-800 disabled:opacity-40"
+                        >
+                          {liveRawMarks.length > 0 ? 'Replace & Evaluate' : 'Evaluate Live Marks'}
+                        </button>
+                      </div>
                     </div>
                   </div>
                 </div>
