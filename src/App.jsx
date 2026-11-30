@@ -72,7 +72,10 @@ const COMP_COLLECTION = 'master_competitions';
 const EVENTS_COLLECTION = 'master_events';
 const STANDARDS_COLLECTION = 'qual_standards';
 const CHUNK_SIZE = 1500;
+const CURRENT_SEASON_YEAR = String(new Date().getFullYear());
 
+// ============================================================================
+// 1. CANONICAL EVENTS & CENTENNIAL CONFERENCE STANDARDS
 // ============================================================================
 // 1. CANONICAL EVENTS & 2026-27 CENTENNIAL CONFERENCE STANDARDS
 // ============================================================================
@@ -771,7 +774,7 @@ function computeRecordBook({
   scope = 'PERFORMERS',
   windLegalOnly = false,
   currentSeasonOnly = false,
-  currentYear = '2026',
+  currentYear = CURRENT_SEASON_YEAR,
   limit = 10
 }) {
   if (!eventMeta) return { rows: [], schoolRecord: null, freshmanRecord: null, ccQualifiersCount: 0 };
@@ -2288,7 +2291,8 @@ export default function App() {
       const sbMark = athMarks
         .filter(
           (m) =>
-            m.eventId === pr.eventId && String(m.seasonLabel || m.meetDate || '').includes('2026')
+            m.eventId === pr.eventId &&
+            String(m.seasonLabel || m.meetDate || '').includes(CURRENT_SEASON_YEAR)
         )
         .sort((a, b) =>
           pr.meta?.type === 'FIELD' || pr.meta?.type === 'MULTI'
@@ -2313,7 +2317,7 @@ export default function App() {
     };
   }, [deckSearchQuery, effectivePerformances, eventsCatalog]);
 
-  // 2026-27 Centennial Qualifying Standards Matrix (Sub-Tab 3 in In-Meet)
+  // Centennial Conference Qualifying Standards Matrix (Current Season Only)
   const standardsMatrixRows = useMemo(() => {
     const base = eventsCatalog
       .filter(
@@ -2325,23 +2329,23 @@ export default function App() {
       .map((ev) => {
         const hasStandard = Number.isFinite(Number(ev.ccStandard)) && Number(ev.ccStandard) > 0;
         const isDesc = ev.type === 'FIELD' || ev.type === 'MULTI';
-        const season2026Marks = effectivePerformances
+        const currentSeasonMarks = effectivePerformances
           .filter(
             (p) =>
               p.gender === ev.gender &&
               p.eventId === ev.eventId &&
               !p.isWindAided &&
-              String(p.seasonLabel || p.meetDate || '').includes('2026') &&
+              String(p.seasonLabel || p.meetDate || '').includes(CURRENT_SEASON_YEAR) &&
               Number.isFinite(Number(p.sortValue)) &&
               Number(p.sortValue) > 0
           )
           .sort((a, b) => (isDesc ? b.sortValue - a.sortValue : a.sortValue - b.sortValue));
 
-        const leader = season2026Marks[0] || null;
+        const leader = currentSeasonMarks[0] || null;
         const qualifiedAthletes = [];
         const seen = new Set();
         if (hasStandard) {
-          season2026Marks.forEach((m) => {
+          currentSeasonMarks.forEach((m) => {
             const meets = isDesc ? m.sortValue >= ev.ccStandard : m.sortValue <= ev.ccStandard;
             if (meets && !seen.has(m.athleteId || m.name)) {
               seen.add(m.athleteId || m.name);
@@ -2468,17 +2472,30 @@ export default function App() {
           previousBest,
           eventType,
           roundLabel,
+          qualIndicator,
+          diiiRankLabel,
+          diiiRankNum,
+          pairedPrelim,
+          roundDeltaStr,
+          roundImproved,
+          hasCompletedFinal,
+          isAdvancingPrelim,
           ...dbFields
         } = m;
-        baseMap.set(m.id, dbFields);
+        baseMap.set(dbFields.id, {
+          ...dbFields,
+          meetName: postMeetName || dbFields.meetName,
+          meetDate: postMeetDate || dbFields.meetDate,
+          isActive: true
+        });
       });
 
       const mergedAll = Array.from(baseMap.values());
       await persistMasterChunksToFirebase(mergedAll);
-
       setPostCommitMessage(
-        `✓ Committed ${stagedPostMarks.length} verified performances from "${postMeetName}" to Firestore!`
+        `✓ Committed ${stagedPostMarks.length} verified marks to Firestore (${mergedAll.length.toLocaleString()} total in DB).`
       );
+      setStagedPostMarks([]);
       await fetchFromFirebase();
     } catch (err) {
       setCloudStatus('error');
@@ -2632,7 +2649,7 @@ export default function App() {
                 { id: 'home', label: 'Home Hub', icon: Home },
                 { id: 'history', label: '1. Master Data', icon: Database },
                 { id: 'records', label: '2. Record Book', icon: Trophy },
-                { id: 'inmeet', label: '3. In-Meet & Standards', icon: Sparkles },
+                { id: 'inmeet', label: '3. Live Meet Tracking', icon: Sparkles },
                 { id: 'postmeet', label: '4. Post-Meet & SID', icon: Award }
               ].map((nav) => {
                 const Icon = nav.icon;
@@ -2883,19 +2900,19 @@ export default function App() {
                     <Sparkles className="h-6 w-6" />
                   </div>
                   <div className="text-xs font-bold uppercase tracking-wider text-indigo-700">
-                    Section 3 • Deck &amp; Broadcast
+                    Section 3 • Live Meet Tracking
                   </div>
                   <h3 className="text-lg font-extrabold text-slate-900">
-                    In-Meet Tools, AthleticLIVE &amp; Standards
+                    Live Meet Tracking, Athlete Lookup &amp; Standards
                   </h3>
                   <p className="text-xs leading-relaxed text-slate-600 sm:text-sm">
                     Poll AthleticLIVE URLs or Smart-Paste live marks, look up active athletes&apos;
-                    career PRs and Top-10 targets on deck, and inspect 2026–27 Centennial
-                    Qualifying Standards.
+                    career PRs and Top-10 targets, and inspect Centennial Conference Qualifying
+                    Standards.
                   </p>
                 </div>
                 <div className="mt-6 flex items-center justify-between border-t border-slate-100 pt-4 text-xs font-bold text-indigo-700">
-                  <span>Launch Live Meet Console</span>
+                  <span>Open Live Meet Tracking</span>
                   <ArrowRight className="h-4 w-4 transition group-hover:translate-x-1" />
                 </div>
               </div>
@@ -3593,7 +3610,7 @@ export default function App() {
                           onToggle={(k) => setEventsSort((prev) => toggleSortConfig(prev, k))}
                         />
                         <SortableHeader
-                          label="2026–27 CC Standard"
+                          label="CC Standard"
                           sortKey="ccStandard"
                           sortConfig={eventsSort}
                           onToggle={(k) => setEventsSort((prev) => toggleSortConfig(prev, k))}
@@ -4289,7 +4306,7 @@ export default function App() {
                   }`}
                 >
                   <Calendar className="h-3.5 w-3.5" />
-                  2026 Season Only
+                  Current Season Only
                 </button>
               </div>
             </div>
@@ -4424,7 +4441,7 @@ export default function App() {
 
                   <div className="rounded-2xl border border-slate-200 border-t-4 border-t-emerald-600 bg-white p-4 shadow-xs">
                     <div className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-emerald-700">
-                      <Medal className="h-3.5 w-3.5" /> 2026–27 Centennial Std
+                      <Medal className="h-3.5 w-3.5" /> Centennial Std
                     </div>
                     {activeEventMeta?.ccDisplay ? (
                       <>
@@ -4603,26 +4620,26 @@ export default function App() {
         )}
 
         {/* ==================================================================== */}
-        {/* SECTION 3: IN-MEET TOOLS & QUALIFYING STANDARDS (3 SUB-TABS)         */}
+        {/* SECTION 3: LIVE MEET TRACKING (3 SUB-TABS)                           */}
         {/* ==================================================================== */}
         {activeSection === 'inmeet' && (
           <div className="space-y-5">
-            {/* In-Meet Sub-Navigation Header */}
+            {/* Live Meet Tracking Sub-Navigation Header */}
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xs">
               <div>
                 <div className="text-[11px] font-extrabold uppercase tracking-wider text-indigo-700">
-                  Section 3 • Deck &amp; Broadcast Console
+                  Section 3 • Live Meet Tracking
                 </div>
                 <h2 className="text-base font-extrabold text-slate-900">
-                  Live Meet Overlay, Broadcaster Lookup &amp; 2026–27 Qualifying Standards
+                  Live Meet Overlay, Athlete Lookup &amp; Qualifying Standards
                 </h2>
               </div>
 
               <div className="flex flex-wrap items-center gap-1 rounded-xl bg-slate-100 p-1">
                 {[
                   { id: 'live', label: 'AthleticLIVE & Smart-Paste', icon: Radio },
-                  { id: 'lookup', label: 'Deck & Broadcaster Lookup', icon: Sparkles },
-                  { id: 'standards', label: '2026–27 Qualifying Standards', icon: BookOpen }
+                  { id: 'lookup', label: 'Athlete Lookup', icon: Sparkles },
+                  { id: 'standards', label: 'Qualifying Standards', icon: BookOpen }
                 ].map((t) => {
                   const Icon = t.icon;
                   const active = inMeetTab === t.id;
@@ -5102,16 +5119,17 @@ export default function App() {
             )}
 
             {/* SUB-TAB 2: DECK & BROADCASTER LOOKUP */}
+            {/* SUB-TAB 2: ATHLETE LOOKUP */}
             {inMeetTab === 'lookup' && (
               <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
                 <div className="flex items-center gap-2">
                   <Sparkles className="h-5 w-5 text-[#E87722]" />
                   <h3 className="text-base font-extrabold text-slate-900">
-                    Deck &amp; Broadcaster Athlete Lookup
+                    Athlete Lookup
                   </h3>
                 </div>
                 <p className="mt-1 text-xs text-slate-500">
-                  Search any Gettysburg athlete on deck to see Career PRs, 2026 Season Bests, School
+                  Search any Gettysburg athlete to see Career PRs, Current Season Bests, School
                   Records, and the #10 All-Time mark required to enter the Record Book.
                 </p>
 
@@ -5160,7 +5178,7 @@ export default function App() {
                           </div>
                           <div className="mt-2 space-y-1 border-t border-slate-200/80 pt-2 text-[11px] text-slate-600">
                             <div className="flex justify-between">
-                              <span>2026 Season Best:</span>
+                              <span>Current Season Best:</span>
                               <strong className="font-mono text-slate-900">
                                 {t.seasonBest || '—'}
                               </strong>
@@ -5184,21 +5202,20 @@ export default function App() {
                   </div>
                 ) : (
                   <div className="mt-6 rounded-xl border border-dashed border-slate-200 p-8 text-center text-xs text-slate-400">
-                    Enter at least 2 characters above to pull instant deck PRs, season bests, and
-                    Top-10 targets.
+                    Enter at least 2 characters above to pull instant PRs, season bests, and Top-10
+                    targets.
                   </div>
                 )}
               </div>
             )}
 
-            {/* SUB-TAB 3: 2026-27 QUALIFYING STANDARDS MATRIX */}
+            {/* SUB-TAB 3: QUALIFYING STANDARDS MATRIX */}
             {inMeetTab === 'standards' && (
               <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50/70 p-4">
                   <div>
                     <h3 className="text-sm font-extrabold text-[#002F6C]">
-                      2026–27 Centennial Conference Qualifying Standards &amp; Gettysburg 2026
-                      Status
+                      Centennial Conference Qualifying Standards &amp; Current Season Status
                     </h3>
                     <p className="text-[11px] text-slate-500">
                       Edit, add, or clear standards inline to save to <code>qual_standards</code> and
@@ -5275,7 +5292,7 @@ export default function App() {
                         />
                         <th className="px-4 py-2.5">NCAA / Selection Note</th>
                         <SortableHeader
-                          label="2026 Gettysburg Leader"
+                          label="Current Season Leader"
                           sortKey="leader"
                           sortConfig={standardsSort}
                           onToggle={(k) => setStandardsSort((prev) => toggleSortConfig(prev, k))}
@@ -5287,7 +5304,7 @@ export default function App() {
                           onToggle={(k) => setStandardsSort((prev) => toggleSortConfig(prev, k))}
                         />
                         <SortableHeader
-                          label="2026 Qualified Athletes"
+                          label="Current Season Qualified Athletes"
                           sortKey="qualified"
                           sortConfig={standardsSort}
                           onToggle={(k) => setStandardsSort((prev) => toggleSortConfig(prev, k))}
@@ -5366,7 +5383,7 @@ export default function App() {
                                   <span className="text-slate-600">({row.leader.name})</span>
                                 </span>
                               ) : (
-                                <span className="text-slate-400">No 2026 mark</span>
+                                <span className="text-slate-400">No current season mark</span>
                               )}
                             </td>
 
