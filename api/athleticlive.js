@@ -27,17 +27,10 @@ export default async function handler(req, res) {
 
   const headers = {
     Accept:
-      'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
+      'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
     'Accept-Language': 'en-US,en;q=0.9',
-    'Cache-Control': 'no-cache',
-    Pragma: 'no-cache',
-    Referer: `${portalOrigin}/`,
-    'Sec-Fetch-Dest': 'document',
-    'Sec-Fetch-Mode': 'navigate',
-    'Sec-Fetch-Site': 'same-origin',
-    'Upgrade-Insecure-Requests': '1',
     'User-Agent':
-      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36'
+      'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)'
   };
 
   async function safeFetchInfo(targetUrl, timeoutMs = 5500) {
@@ -331,7 +324,34 @@ export default async function handler(req, res) {
       }
     }
 
-    // 3. Fallback to /reports/winners and /reports/records if results are still empty
+    // 3. If still an empty SPA shell, inspect main JS bundle for exact API/Firebase endpoints
+    if (out.results.length === 0 && meetHtml) {
+      const scriptSrcs = [...meetHtml.matchAll(/<script[^>]+src=["']([^"']+\.js)["']/gi)].map(
+        (m) => (m[1].startsWith('http') ? m[1] : `${portalOrigin}/${m[1].replace(/^\//, '')}`)
+      );
+      const mainSrc = scriptSrcs.find((s) => /main/i.test(s)) || scriptSrcs[0];
+      if (mainSrc) {
+        const jsRes = await safeFetchInfo(mainSrc, 6500);
+        if (jsRes.ok && jsRes.text) {
+          const urlsFound = [
+            ...new Set(
+              (jsRes.text.match(/https?:\/\/[a-zA-Z0-9._-]+(?:athletic|firebase|runnerspace)[a-zA-Z0-9._\/-]*/g) || [])
+            )
+          ];
+          const apiPaths = [
+            ...new Set(
+              (jsRes.text.match(/["'`](\/api\/[a-zA-Z0-9_\/-]+)["'`]/g) || []).map((s) =>
+                s.slice(1, -1)
+              )
+            )
+          ];
+          diagnostics.bundleHosts = urlsFound.slice(0, 12);
+          diagnostics.bundleApiPaths = apiPaths.slice(0, 15);
+        }
+      }
+    }
+
+    // 4. Fallback to /reports/winners and /reports/records if results are still empty
     if (out.results.length === 0) {
       for (const reportPath of ['reports/winners', 'reports/records']) {
         const repRes = await safeFetchInfo(`${portalOrigin}/meets/${meetId}/${reportPath}`);
