@@ -521,34 +521,53 @@ function parseSmartMeetText(rawText, { seasonType = 'OUTDOOR', meetName = 'Live 
   const results = [];
 
   if (isPtTiming) {
-    // 1. Resolve the active event from the top header (before the sidebar schedule list)
-    const resultsIdx = lines.findIndex((l) => /^Place\tAthlete\t(?:Result|Mark)/i.test(l));
-    const headerSlice = resultsIdx > 0 ? lines.slice(0, Math.min(resultsIdx, 14)) : lines.slice(0, 14);
-    for (const hLine of headerSlice) {
-      const evMatch = SMART_EVENT_PATTERNS.find((p) => p.re.test(hLine));
-      if (evMatch) {
-        currentEvent = evMatch;
-        if (/\b(?:women|female)\b/i.test(hLine)) currentGender = 'W';
-        else if (/\b(?:men|male)\b/i.test(hLine)) currentGender = 'M';
-        currentRound = /1st\s*round|prelim|trial/i.test(hLine) ? 'Prelims' : 'Finals';
-        break;
+    // Detect whether this is a full-meet "Compiled Results" dump (multiple event tables)
+    // vs. a single-event page (which has the left sidebar schedule list above a single table).
+    const tableHeaderMatches = lines.filter((l) => /^Place\tAthlete\t(?:Result|Mark)/i.test(l));
+    const isCompiledResults = tableHeaderMatches.length > 1 || /Compiled Results/i.test(headerLinesPreview(lines));
+
+    if (!isCompiledResults) {
+      // Single-event PT Timing page: resolve active event from top header (ignoring sidebar schedule)
+      const resultsIdx = lines.findIndex((l) => /^Place\tAthlete\t(?:Result|Mark)/i.test(l));
+      const headerSlice = resultsIdx > 0 ? lines.slice(0, Math.min(resultsIdx, 14)) : lines.slice(0, 14);
+      for (const hLine of headerSlice) {
+        const evMatch = SMART_EVENT_PATTERNS.find((p) => p.re.test(hLine));
+        if (evMatch) {
+          currentEvent = evMatch;
+          if (/\b(?:women|female)\b/i.test(hLine)) currentGender = 'W';
+          else if (/\b(?:men|male)\b/i.test(hLine)) currentGender = 'M';
+          currentRound = /1st\s*round|prelim|trial/i.test(hLine) ? 'Prelims' : 'Finals';
+          break;
+        }
+      }
+      const roundHeaderLine = headerSlice.find((l) => /\|\s*(?:Final|1st Round|Prelim)/i.test(l));
+      if (roundHeaderLine) {
+        currentRound = /1st\s*round|prelim/i.test(roundHeaderLine) ? 'Prelims' : 'Finals';
       }
     }
 
-    // Check top lines for round tag if event header didn't include it (e.g., "Friday 1:30 PM | Final")
-    const roundHeaderLine = headerSlice.find((l) => /\|\s*(?:Final|1st Round|Prelim)/i.test(l));
-    if (roundHeaderLine) {
-      currentRound = /1st\s*round|prelim/i.test(roundHeaderLine) ? 'Prelims' : 'Finals';
-    }
+    const firstTableIdx = lines.findIndex((l) => /^Place\tAthlete\t(?:Result|Mark)/i.test(l));
+    const startIdx = isCompiledResults ? 0 : firstTableIdx >= 0 ? firstTableIdx + 1 : 0;
 
-    // 2. Scan rows after "Place\tAthlete\tResult..." and join multi-line athlete blocks
-    const bodyLines = resultsIdx >= 0 ? lines.slice(resultsIdx + 1) : lines;
-    for (let i = 0; i < bodyLines.length; i++) {
-      const line = bodyLines[i];
+    for (let i = startIdx; i < lines.length; i++) {
+      const line = lines[i];
+
+      // In Compiled Results mode, dynamically switch active event whenever a new event heading appears
+      if (isCompiledResults && !/\bgettysburg\b/i.test(line) && !line.includes('\t') && line.length < 65) {
+        const evMatch = SMART_EVENT_PATTERNS.find((p) => p.re.test(line));
+        if (evMatch) {
+          currentEvent = evMatch;
+          if (/\b(?:women|female)\b/i.test(line)) currentGender = 'W';
+          else if (/\b(?:men|male)\b/i.test(line)) currentGender = 'M';
+          currentRound = /1st\s*round|prelim|trial/i.test(line) ? 'Prelims' : 'Finals';
+          continue;
+        }
+      }
+
       // Look for "Gettysburg" line: e.g. "Gettysburg [SR]\t4.15" or "Gettysburg [SO]\tNH"
       if (!/\bgettysburg\b/i.test(line)) continue;
 
-      const prevLine = i > 0 ? bodyLines[i - 1] : '';
+      const prevLine = i > 0 ? lines[i - 1] : '';
       let place = '';
       let athleteName = '';
       let classYear = '';
@@ -570,7 +589,7 @@ function parseSmartMeetText(rawText, { seasonType = 'OUTDOOR', meetName = 'Live 
       if (yrMatch) classYear = yrMatch[1].toUpperCase();
 
       if (currentEvent) {
-        const nextLine = i + 1 < bodyLines.length ? bodyLines[i + 1] : '';
+        const nextLine = i + 1 < lines.length ? lines[i + 1] : '';
         const markCol =
           curCols.find(
             (c) => !/gettysburg/i.test(c) && parseMarkValue(c, currentEvent.type) !== null
@@ -632,6 +651,10 @@ function parseSmartMeetText(rawText, { seasonType = 'OUTDOOR', meetName = 'Live 
       }
     }
     return results;
+  }
+
+  function headerLinesPreview(arr) {
+    return arr.slice(0, 10).join(' ');
   }
 
   lines.forEach((line, idx) => {
