@@ -144,66 +144,40 @@ export default async function handler(req, res) {
       teamId: directTeamId,
       teamName: 'Gettysburg',
       results: [],
-      seen: new Set()
-    };
-
-    // 1. Fetch main meet page (and direct team page if /teams/1613518 was pasted)
-    const [meetRes, directTeamPageRes] = await Promise.all([
-      fetch(`${portalOrigin}/meets/${meetId}`, { headers }),
-      directTeamId
-        ? fetch(`${portalOrigin}/meets/${meetId}/teams/${directTeamId}`, { headers }).catch(() => null)
-        : Promise.resolve(null)
-    ]);
-
-    if (!meetRes.ok) {
-      return res.status(404).json({
-        error: `AthleticLIVE portal returned HTTP ${meetRes.status} for meet #${meetId}`
-      });
-    }
-
-    const meetHtml = await meetRes.text();
-    const titleMatch = meetHtml.match(/<title>([^|<]+)/i);
-    if (titleMatch && titleMatch[1].trim() !== 'AthleticLIVE') {
-      out.meetName = titleMatch[1].trim();
-    }
-    if (/\bindoor\b/i.test(out.meetName)) out.isIndoor = true;
-
-    const meetState = extractNgState(meetHtml);
-    if (meetState) harvestFromState(meetState, {}, out);
-
-    if (directTeamPageRes && directTeamPageRes.ok) {
-      const dtHtml = await directTeamPageRes.text();
-      const dtState = extractNgState(dtHtml);
-      if (dtState) harvestFromState(dtState, { isDirectTeamPayload: true }, out);
-    }
-
-    // 2. Discover backend API / Firebase RTDB host from the Angular main bundle
+    // 2. Discover backend API / Firebase RTDB / Firestore host from the Angular main bundle
     const backendTargets = [
       'https://api.athletic.live/api/v1',
+      'https://api.athletic.live/api/v2',
       'https://athleticlive-meets.firebaseio.com',
-      'https://athleticlive.firebaseio.com'
+      'https://athleticlive.firebaseio.com',
+      'https://athleticlive-prod.firebaseio.com'
     ];
+    let discoveredProjectId = null;
 
     const scriptSrcs = Array.from(
       meetHtml.matchAll(/<script[^>]+src=["']([^"']+\.js)["']/gi),
       (m) => (m[1].startsWith('http') ? m[1] : `${portalOrigin}/${m[1].replace(/^\//, '')}`)
     ).filter((src) => /main|app|chunk|runtime/i.test(src));
 
-    for (const src of scriptSrcs.slice(0, 4)) {
+    for (const src of scriptSrcs.slice(0, 5)) {
       try {
         const jsText = await (await fetch(src, { headers })).text();
-        const fbMatch = jsText.match(/https:\/\/[a-z0-9-]+\.firebaseio\.com/i);
-        if (fbMatch && !backendTargets.includes(fbMatch[0])) {
-          backendTargets.unshift(fbMatch[0]);
+        const fbMatches = jsText.match(/https:\/\/[a-z0-9-]+\.firebaseio\.com/gi) || [];
+        for (const fbUrl of fbMatches) {
+          if (!backendTargets.includes(fbUrl)) backendTargets.unshift(fbUrl);
         }
-        const apiMatch = jsText.match(/https:\/\/[a-z0-9.-]*athletic[a-z0-9.-]*\/api(?:\/v\d+)?/i);
-        if (apiMatch && !backendTargets.includes(apiMatch[0])) {
-          backendTargets.unshift(apiMatch[0]);
+        const apiMatches =
+          jsText.match(/https:\/\/[a-z0-9.-]*athletic[a-z0-9.-]*\/api(?:\/v\d+)?/gi) || [];
+        for (const apiUrl of apiMatches) {
+          if (!backendTargets.includes(apiUrl)) backendTargets.unshift(apiUrl);
         }
+        const projMatch = jsText.match(/projectId\s*:\s*["']([a-z0-9-]+)["']/i);
+        if (projMatch) discoveredProjectId = projMatch[1];
       } catch (_) {}
     }
 
     // 3. Query backend JSON endpoints for meet metadata, team ID (if unknown), and team results
+    const probedStatuses = [];
     for (const base of backendTargets) {
       if (out.results.length > 0) break;
       const isFirebase = base.includes('firebaseio.com');
@@ -213,6 +187,7 @@ export default async function handler(req, res) {
           ? `${base}/meets/${meetId}.json`
           : `${base}/meets/${meetId}/`;
         const mRes = await fetch(meetEndpoint, { headers });
+        probedStatuses.push(`${meetEndpoint} -> ${mRes.status}`);
         if (mRes.ok) {
           const mJson = await mRes.json();
           if (mJson && typeof mJson === 'object') {
@@ -240,16 +215,21 @@ export default async function handler(req, res) {
         const teamEndpoints = isFirebase
           ? [
               `${base}/meets/${meetId}/teams/${out.teamId}.json`,
-              `${base}/team_results/${meetId}/${out.teamId}.json`
+              `${base}/team_results/${meetId}/${out.teamId}.json`,
+              `${base}/meet_teams/${meetId}/${out.teamId}.json`,
+              `${base}/results/${meetId}.json?orderBy=%22team_id%22&equalTo=${out.teamId}`,
+              `${base}/results/${meetId}.json?orderBy=%22team_id%22&equalTo=%22${out.teamId}%22`
             ]
           : [
               `${base}/meets/${meetId}/teams/${out.teamId}/`,
-              `${base}/meets/${meetId}/teams/${out.teamId}/results/`
+              `${base}/meets/${meetId}/teams/${out.teamId}/results/`,
+              `${base}/meets/${meetId}/results/?team=${out.teamId}`
             ];
 
         for (const ep of teamEndpoints) {
           try {
             const trRes = await fetch(ep, { headers });
+            probedStatuses.push(`${ep} -> ${trRes.status}`);
             if (trRes.ok) {
               const trJson = await trRes.json();
               if (trJson && typeof trJson === 'object') {
@@ -262,6 +242,24 @@ export default async function handler(req, res) {
       }
     }
 
+    // 4. Probe Firestore REST API if projectId was discovered in bundle
+    if (out.results.length === 0 && discoveredProjectId && out.teamId) {
+      const fsEndpoints = [
+        `https://firestore.googleapis.com/v1/projects/${discoveredProjectId}/databases/(default)/documents/meets/${meetId}/teams/${out.teamId}`,
+        `https://firestore.googleapis.com/v1/projects/${discoveredProjectId}/databases/(default)/documents/meets/${meetId}`
+      ];
+      for (const fsEp of fsEndpoints) {
+        try {
+          const fsRes = await fetch(fsEp, { headers });
+          probedStatuses.push(`${fsEp} -> ${fsRes.status}`);
+          if (fsRes.ok) {
+            const fsJson = await fsRes.json();
+            harvestFromState(fsJson, { isDirectTeamPayload: true }, out);
+          }
+        } catch (_) {}
+      }
+    }
+
     return res.status(200).json({
       meetId,
       meetName: out.meetName || `AthleticLIVE Meet #${meetId}`,
@@ -270,6 +268,8 @@ export default async function handler(req, res) {
       teamFound: Boolean(out.teamId || out.results.length > 0),
       teamId: out.teamId,
       teamName: out.teamName,
+      discoveredProjectId,
+      probedStatuses: out.results.length === 0 ? probedStatuses.slice(0, 12) : undefined,
       rawTeamPayload: {
         results: out.results
       }
