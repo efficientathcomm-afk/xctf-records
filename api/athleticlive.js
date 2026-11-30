@@ -267,6 +267,7 @@ export default async function handler(req, res) {
   }
 
   try {
+    const diagnostics = {};
     const out = {
       meetName: '',
       meetDate: '2026',
