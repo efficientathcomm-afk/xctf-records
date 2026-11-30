@@ -200,6 +200,18 @@ export default async function handler(req, res) {
     }
 
     if (teamSource.n || teamSource.name) out.teamName = teamSource.n || teamSource.name;
+    const meetInfo = teamSource.mi && typeof teamSource.mi === 'object' ? teamSource.mi : null;
+    if (meetInfo) {
+      const mInfoName = meetInfo.n || meetInfo.name || meetInfo.mn || '';
+      if (mInfoName && !out.meetName) {
+        out.meetName = String(mInfoName);
+        if (/\bindoor\b/i.test(out.meetName) || meetInfo.ii === true) out.isIndoor = true;
+      }
+      const mInfoDate = meetInfo.sd || meetInfo.start_date || meetInfo.d || '';
+      if (mInfoDate && out.meetDate === '2026') {
+        out.meetDate = String(mInfoDate).slice(0, 10);
+      }
+    }
     if (teamSource.mn && !out.meetName) {
       out.meetName = String(teamSource.mn);
       if (/\bindoor\b/i.test(out.meetName)) out.isIndoor = true;
@@ -239,6 +251,15 @@ export default async function handler(req, res) {
         if (out.seen.has(dedupKey)) return;
         out.seen.add(dedupKey);
 
+        const isMultiSub = /\b(?:decathlon|heptathlon|pentathlon)\b/i.test(eventName);
+        const parentMulti = /\bdecathlon\b/i.test(eventName)
+          ? 'OUT_DEC'
+          : /\bheptathlon\b/i.test(eventName)
+          ? 'OUT_HEP'
+          : /\bpentathlon\b/i.test(eventName)
+          ? 'IN_PENT'
+          : '';
+
         out.results.push({
           event_name: eventName,
           gender,
@@ -247,7 +268,9 @@ export default async function handler(req, res) {
           year: String(athObj.y || row.y || '').trim(),
           mark: markStr,
           wind: row.w !== undefined && row.w !== null ? String(row.w).trim() : '',
-          place: row.p !== undefined && row.p !== null ? String(row.p).trim() : ''
+          place: row.p !== undefined && row.p !== null ? String(row.p).trim() : '',
+          is_multi_sub: isMultiSub,
+          parent_multi: parentMulti
         });
       });
     }
