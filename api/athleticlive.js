@@ -53,89 +53,6 @@ export default async function handler(req, res) {
     }
   }
 
-  // Deep-extract Gettysburg performances from data.athletic.live _source payload
-  function harvestResults(node, context, out) {
-    if (!node || typeof node !== 'object') return;
-    if (Array.isArray(node)) {
-      node.forEach((item) => harvestResults(item, context, out));
-      return;
-    }
-
-    if (typeof node.name === 'string' && (node.start_date || node.date) && !out.meetName) {
-      out.meetName = node.name;
-      out.meetDate = String(node.start_date || node.date).slice(0, 10);
-      if (/\bindoor\b/i.test(node.name) || node.is_indoor === true) out.isIndoor = true;
-    }
-
-    const nextCtx = {
-      eventName:
-        node.event_name ||
-        node.eventName ||
-        (node.event && (node.event.name || node.event.event_name)) ||
-        (node.distance && node.gender ? `${node.gender} ${node.distance}` : context.eventName),
-      gender:
-        node.gender ||
-        (node.event && node.event.gender) ||
-        context.gender,
-      round:
-        node.round ||
-        node.round_name ||
-        (node.event && (node.event.round || node.event.round_name)) ||
-        context.round
-    };
-
-    const markRaw =
-      node.mark ||
-      node.result ||
-      node.time ||
-      node.distance_display ||
-      node.formatted_mark ||
-      node.performance;
-
-    const athleteRaw =
-      node.athlete_name ||
-      node.full_name ||
-      node.name_display ||
-      (node.athlete && (node.athlete.full_name || node.athlete.name)) ||
-      (node.first_name && node.last_name ? `${node.first_name} ${node.last_name}` : '');
-
-    if (
-      markRaw !== undefined &&
-      markRaw !== null &&
-      typeof markRaw !== 'object' &&
-      nextCtx.eventName &&
-      (athleteRaw || /4x|relay|dmr|medley/i.test(String(nextCtx.eventName)))
-    ) {
-      const markStr = String(markRaw).trim();
-      if (markStr && !/^(?:DNS|DNF|DQ|NH|FOUL|ND|FS|--)$/i.test(markStr)) {
-        const finalAthlete =
-          athleteRaw && !/gettysburg/i.test(athleteRaw) ? String(athleteRaw).trim() : 'Gettysburg Relay';
-        const dedupKey = `${finalAthlete}|${nextCtx.eventName}|${markStr}|${nextCtx.round || ''}`;
-        if (!out.seen.has(dedupKey)) {
-          out.seen.add(dedupKey);
-          out.results.push({
-            event_name: String(nextCtx.eventName).trim(),
-            gender: String(nextCtx.gender || '').trim(),
-            round: String(nextCtx.round || 'Finals').trim(),
-            athlete_name: finalAthlete,
-            year: String(node.year || node.grade || node.class_year || '').trim(),
-            mark: markStr,
-            wind:
-              node.wind !== undefined && node.wind !== null ? String(node.wind).trim() : '',
-            place:
-              node.place !== undefined && node.place !== null ? String(node.place).trim() : ''
-          });
-        }
-      }
-    }
-
-    for (const val of Object.values(node)) {
-      if (val && typeof val === 'object') {
-        harvestResults(val, nextCtx, out);
-      }
-    }
-  }
-
   try {
     const out = {
       meetName: '',
@@ -258,8 +175,29 @@ export default async function handler(req, res) {
           ? 'OUT_HEP'
           : /\bpentathlon\b/i.test(eventName)
           ? 'IN_PENT'
+          : '';
+
+        out.results.push({
+          event_name: eventName,
+          gender,
+          round,
+          athlete_name: finalAthlete,
+          year: String(athObj.y || row.y || '').trim(),
+          mark: markStr,
+          wind: row.w !== undefined && row.w !== null ? String(row.w).trim() : '',
+          place:
+            row.p !== undefined && row.p !== null
+              ? String(row.p).trim()
+              : row.pi !== undefined && row.pi !== null
+              ? String(row.pi).trim()
+              : '',
+          is_multi_sub: isMultiSub,
+          parent_multi: parentMulti
+        });
+      });
+    }
+
     // 4. Parse detailed relay results with runner legs & places from `teamSource.rts` (and event_detail if needed)
-    const seenRelayEvents = new Set();
     if (Array.isArray(teamSource.rts)) {
       for (const rel of teamSource.rts) {
         if (!rel || typeof rel !== 'object') continue;
@@ -285,7 +223,6 @@ export default async function handler(req, res) {
           .trim();
         const round = String(evObj.runm || rel.runm || rel.rn || 'Finals').trim();
 
-        // Extract relay runners from array (`ats` / `athletes` / `runners` / `legs` / `r`) or string
         let relayRunners = '';
         const runnersArr = rel.ats || rel.athletes || rel.runners || rel.legs || rel.r || [];
         if (Array.isArray(runnersArr) && runnersArr.length > 0) {
@@ -308,7 +245,6 @@ export default async function handler(req, res) {
           relayRunners = rel.runners_str.trim();
         }
 
-        // If `rts` only carries event IDs without populated mark/runners, fetch event_detail/_doc/{evId}
         const evId = evObj.i || evObj.id || rel.ei || rel.event_id;
         if ((!markStr || !placeStr || !relayRunners) && evId) {
           const evDoc = await fetchJsonDoc(`https://data.athletic.live/event_detail/_doc/${evId}`);
@@ -354,7 +290,6 @@ export default async function handler(req, res) {
         const relayKey = `${gender}|${cleanEventName}|${markStr}|${round}`;
         if (out.seen.has(relayKey)) continue;
         out.seen.add(relayKey);
-        seenRelayEvents.add(`${gender}|${cleanEventName.toLowerCase().replace(/[^a-z0-9]/g, '')}`);
 
         out.results.push({
           event_name: `${gender} ${cleanEventName}`,
