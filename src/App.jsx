@@ -506,15 +506,129 @@ const SMART_EVENT_PATTERNS = [
 ];
 
 function parseSmartMeetText(rawText, { seasonType = 'OUTDOOR', meetName = 'Live / Staged Meet', meetDate = '2026', rosterMap }) {
-  const lines = String(rawText || '')
+  const rawStr = String(rawText || '');
+  const lines = rawStr
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter(Boolean);
+
+  // Detect PrimeTime Timing (live.pttiming.com / Karmarush) multi-line copy-paste
+  const isPtTiming = /PrimeTime Timing|Karmarush|Place\tAthlete\tResult/i.test(rawStr);
 
   let currentGender = 'M';
   let currentEvent = null;
   let currentRound = 'Finals';
   const results = [];
+
+  if (isPtTiming) {
+    // 1. Resolve the active event from the top header (before the sidebar schedule list)
+    const resultsIdx = lines.findIndex((l) => /^Place\tAthlete\tResult/i.test(l));
+    const headerSlice = resultsIdx > 0 ? lines.slice(0, Math.min(resultsIdx, 12)) : lines.slice(0, 12);
+    for (const hLine of headerSlice) {
+      const evMatch = SMART_EVENT_PATTERNS.find((p) => p.re.test(hLine));
+      if (evMatch) {
+        currentEvent = evMatch;
+        if (/\b(?:women|female)\b/i.test(hLine)) currentGender = 'W';
+        else if (/\b(?:men|male)\b/i.test(hLine)) currentGender = 'M';
+        currentRound = /1st\s*round|prelim|trial/i.test(hLine) ? 'Prelims' : 'Finals';
+        break;
+      }
+    }
+
+    // Check top lines for round tag if event header didn't include it (e.g., "Friday 1:30 PM | Final")
+    const roundHeaderLine = headerSlice.find((l) => /\|\s*(?:Final|1st Round|Prelim)/i.test(l));
+    if (roundHeaderLine) {
+      currentRound = /1st\s*round|prelim/i.test(roundHeaderLine) ? 'Prelims' : 'Finals';
+    }
+
+    // 2. Scan rows after "Place\tAthlete\tResult..." and join multi-line athlete blocks
+    const bodyLines = resultsIdx >= 0 ? lines.slice(resultsIdx + 1) : lines;
+    for (let i = 0; i < bodyLines.length; i++) {
+      const line = bodyLines[i];
+      // Look for "Gettysburg" line: e.g. "Gettysburg [SR]\t14.82" or "Gettysburg\t49.84"
+      if (!/\bgettysburg\b/i.test(line)) continue;
+
+      const prevLine = i > 0 ? bodyLines[i - 1] : '';
+      let place = '';
+      let athleteName = '';
+      let classYear = '';
+      let rawMark = '';
+      let wind = '';
+
+      // Previous line typically holds "4\tJack Regentin" or "Jack Regentin"
+      const prevCols = prevLine.split('\t').map((c) => c.trim());
+      if (prevCols.length >= 2 && /^\d{1,3}$/.test(prevCols[0])) {
+        place = prevCols[0];
+        athleteName = prevCols[1];
+      } else if (prevCols[0] && /[a-zA-Z]{2,}/.test(prevCols[0]) && !/^\d/.test(prevCols[0])) {
+        athleteName = prevCols[0];
+      }
+
+      // Current line holds "Gettysburg [SR]\t14.82\t..."
+      const curCols = line.split('\t').map((c) => c.trim());
+      const yrMatch = line.match(/\[(FR|SO|JR|SR)(?:-\d)?\]/i);
+      if (yrMatch) classYear = yrMatch[1].toUpperCase();
+
+      if (currentEvent) {
+        const markCol = curCols.find(
+          (c) => !/gettysburg/i.test(c) && parseMarkValue(c, currentEvent.type) !== null
+        );
+        if (markCol) rawMark = markCol;
+
+        // Check next 1-2 lines for wind reading on track events (e.g. "+1.4" or "(-0.4)")
+        const nextLine = i + 1 < bodyLines.length ? bodyLines[i + 1] : '';
+        const windMatch = `${line} ${nextLine}`.match(/\(?([+-]?\d\.\d)\)?/);
+        if (windMatch && windMatch[1] !== rawMark) wind = windMatch[1];
+
+        const parsedMark = parseMarkValue(rawMark, currentEvent.type);
+        if (parsedMark) {
+          const finalName = currentEvent.isRelay ? athleteName || 'Gettysburg Relay' : athleteName;
+          if (finalName) {
+            const matchedRoster = rosterMap?.get(normalizeNameKey(finalName));
+            const prefix = seasonType === 'XC' ? 'XC' : seasonType === 'INDOOR' ? 'IN' : 'OUT';
+            const eventId =
+              seasonType === 'XC' && /^XC_/.test(currentEvent.code)
+                ? currentEvent.code
+                : `${prefix}_${currentEvent.code}`;
+            const isWindAided = wind !== '' && parseFloat(wind) > 2.0;
+            const athleteId =
+              matchedRoster?.athleteId || `STAGE_${normalizeNameKey(finalName).replace(/\s+/g, '_')}`;
+
+            results.push({
+              id: `${athleteId}|${meetDate}|${eventId}|${parsedMark.markDisplay}|${i}`.replace(
+                /[\/\\#?[\]]/g,
+                '_'
+              ),
+              athleteId,
+              name: matchedRoster?.name || finalName,
+              classYear: classYear || matchedRoster?.classYear || '',
+              gender: currentGender,
+              seasonType,
+              seasonLabel: `${CURRENT_SEASON_YEAR} ${
+                seasonType === 'INDOOR' ? 'Indoor' : seasonType === 'XC' ? 'Cross Country' : 'Outdoor'
+              }`,
+              eventId,
+              eventName: currentEvent.name,
+              eventType: currentEvent.type,
+              markDisplay: parsedMark.markDisplay,
+              secondaryDisplay: parsedMark.secondaryDisplay,
+              sortValue: parsedMark.sortValue,
+              wind,
+              isWindAided,
+              roundLabel: currentRound,
+              isMultiSubEvent: false,
+              parentMultiEvent: '',
+              meetName,
+              meetDate,
+              place,
+              isActive: true
+            });
+          }
+        }
+      }
+    }
+    return results;
+  }
 
   lines.forEach((line, idx) => {
     const evMatch = SMART_EVENT_PATTERNS.find((p) => p.re.test(line));
