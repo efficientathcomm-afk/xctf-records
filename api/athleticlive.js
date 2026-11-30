@@ -258,34 +258,22 @@ export default async function handler(req, res) {
           ? 'OUT_HEP'
           : /\bpentathlon\b/i.test(eventName)
           ? 'IN_PENT'
-          : '';
-
-        out.results.push({
-          event_name: eventName,
-          gender,
-          round,
-          athlete_name: finalAthlete,
-          year: String(athObj.y || row.y || '').trim(),
-          mark: markStr,
-          wind: row.w !== undefined && row.w !== null ? String(row.w).trim() : '',
-          place: row.p !== undefined && row.p !== null ? String(row.p).trim() : '',
-          is_multi_sub: isMultiSub,
-          parent_multi: parentMulti
-        });
-      });
-    }
-
-    // 4. Parse detailed relay results with runner legs & places from `teamSource.rts` (fallback to `ers`)
+    // 4. Parse detailed relay results with runner legs & places from `teamSource.rts` (and event_detail if needed)
     const seenRelayEvents = new Set();
     if (Array.isArray(teamSource.rts)) {
-      teamSource.rts.forEach((rel) => {
-        if (!rel || typeof rel !== 'object') return;
-        const markStr = rel.m !== undefined && rel.m !== null ? String(rel.m).trim() : '';
-        if (!markStr || /^(?:DNS|DNF|DQ|NH|FOUL|ND|FS|--)$/i.test(markStr)) return;
-
+      for (const rel of teamSource.rts) {
+        if (!rel || typeof rel !== 'object') continue;
         const evObj = rel.ev || {};
+        let markStr = rel.m !== undefined && rel.m !== null ? String(rel.m).trim() : '';
+        let placeStr =
+          rel.p !== undefined && rel.p !== null
+            ? String(rel.p).trim()
+            : rel.pi !== undefined && rel.pi !== null
+            ? String(rel.pi).trim()
+            : '';
+
         const rawEvName = String(evObj.n || evObj.sn || rel.en || rel.v || '').trim();
-        if (!rawEvName) return;
+        if (!rawEvName) continue;
 
         const gender =
           /\b(?:women|female|w)\b|\((?:F|W|Women)\)/i.test(`${evObj.gl || ''} ${rawEvName}`)
@@ -297,7 +285,7 @@ export default async function handler(req, res) {
           .trim();
         const round = String(evObj.runm || rel.runm || rel.rn || 'Finals').trim();
 
-        // Extract relay runners from array (`ats` / `athletes` / `runners` / `legs`) or string
+        // Extract relay runners from array (`ats` / `athletes` / `runners` / `legs` / `r`) or string
         let relayRunners = '';
         const runnersArr = rel.ats || rel.athletes || rel.runners || rel.legs || rel.r || [];
         if (Array.isArray(runnersArr) && runnersArr.length > 0) {
@@ -320,8 +308,51 @@ export default async function handler(req, res) {
           relayRunners = rel.runners_str.trim();
         }
 
+        // If `rts` only carries event IDs without populated mark/runners, fetch event_detail/_doc/{evId}
+        const evId = evObj.i || evObj.id || rel.ei || rel.event_id;
+        if ((!markStr || !placeStr || !relayRunners) && evId) {
+          const evDoc = await fetchJsonDoc(`https://data.athletic.live/event_detail/_doc/${evId}`);
+          const evSrc = evDoc.data?._source || evDoc.data || null;
+          if (evSrc) {
+            const eventRows = evSrc.r || evSrc.rts || evSrc.results || [];
+            if (Array.isArray(eventRows)) {
+              const teamRegex = new RegExp(team.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+              const matchedRel = eventRows.find((er) => {
+                const tObj = er.t || er.team || {};
+                const tName = String(tObj.n || tObj.name || er.tn || er.team_name || '');
+                const tIdMatch = String(tObj.i || er.ti || '') === String(teamId);
+                return tIdMatch || teamRegex.test(tName);
+              });
+              if (matchedRel) {
+                if (!markStr && matchedRel.m) markStr = String(matchedRel.m).trim();
+                if (!placeStr && (matchedRel.p || matchedRel.pi)) {
+                  placeStr = String(matchedRel.p || matchedRel.pi).trim();
+                }
+                const evRunners =
+                  matchedRel.ats || matchedRel.athletes || matchedRel.runners || matchedRel.legs || [];
+                if (!relayRunners && Array.isArray(evRunners) && evRunners.length > 0) {
+                  relayRunners = evRunners
+                    .map((runner) => {
+                      const nested = runner.a || runner.athlete || runner;
+                      if (nested.sn) return String(nested.sn).trim();
+                      if (nested.fn && nested.l) {
+                        return `${String(nested.fn).trim()[0]}. ${String(nested.l).trim()}`;
+                      }
+                      return String(nested.n || nested.name || '').trim();
+                    })
+                    .filter(Boolean)
+                    .join(', ');
+                }
+              }
+            }
+          }
+        }
+
+        if (!markStr || /^(?:DNS|DNF|DQ|NH|FOUL|ND|FS|--)$/i.test(markStr)) continue;
+
+        const squadSuffix = rel.sq || rel.squad ? ` '${rel.sq || rel.squad}'` : '';
         const relayKey = `${gender}|${cleanEventName}|${markStr}|${round}`;
-        if (out.seen.has(relayKey)) return;
+        if (out.seen.has(relayKey)) continue;
         out.seen.add(relayKey);
         seenRelayEvents.add(`${gender}|${cleanEventName.toLowerCase().replace(/[^a-z0-9]/g, '')}`);
 
@@ -329,45 +360,14 @@ export default async function handler(req, res) {
           event_name: `${gender} ${cleanEventName}`,
           gender,
           round,
-          athlete_name: 'Gettysburg Relay',
+          athlete_name: `Gettysburg Relay${squadSuffix}`,
           relay_runners: relayRunners,
           year: '',
           mark: markStr,
           wind: '',
-          place: rel.p !== undefined && rel.p !== null ? String(rel.p).trim() : ''
+          place: placeStr
         });
-      });
-    }
-
-    if (Array.isArray(teamSource.ers)) {
-      teamSource.ers.forEach((rel) => {
-        if (!rel || typeof rel !== 'object') return;
-        const markStr = rel.m !== undefined && rel.m !== null ? String(rel.m).trim() : '';
-        const labelStr = rel.v !== undefined && rel.v !== null ? String(rel.v).trim() : '';
-        if (!markStr || !labelStr || /^(?:DNS|DNF|DQ|NH|FOUL|ND|FS|--)$/i.test(markStr)) return;
-
-        const gender = /\((?:F|W|Women)\)/i.test(labelStr) ? 'Women' : 'Men';
-        const cleanEventName = labelStr.replace(/\s*\((?:M|F|W|Men|Women)\)\s*/gi, '').trim();
-        const normCheck = `${gender}|${cleanEventName.toLowerCase().replace(/[^a-z0-9]/g, '')}`;
-        if (seenRelayEvents.has(normCheck)) return;
-
-        const round = String(rel.runm || rel.rn || 'Finals').trim();
-        const dedupKey = `Gettysburg Relay|${gender} ${cleanEventName}|${markStr}|${round}`;
-        if (out.seen.has(dedupKey)) return;
-        out.seen.add(dedupKey);
-
-        out.results.push({
-          event_name: `${gender} ${cleanEventName}`,
-          gender,
-          round,
-          athlete_name: 'Gettysburg Relay',
-          relay_runners: '',
-          year: '',
-          mark: markStr,
-          wind: '',
-          place: rel.p !== undefined && rel.p !== null ? String(rel.p).trim() : ''
-        });
-      });
+      }
     }
 
     return res.status(200).json({
