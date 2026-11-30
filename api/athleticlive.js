@@ -151,24 +151,27 @@ export default async function handler(req, res) {
     const meetSource = meetDoc.data?._source || meetDoc.data || null;
 
     if (meetSource) {
-      if (meetSource.name) {
-        out.meetName = meetSource.name;
-        if (/\bindoor\b/i.test(meetSource.name) || meetSource.is_indoor === true) {
+      const mName = meetSource.name || meetSource.n || meetSource.mn || '';
+      if (mName) {
+        out.meetName = String(mName);
+        if (/\bindoor\b/i.test(out.meetName) || meetSource.is_indoor === true || meetSource.ii === true) {
           out.isIndoor = true;
         }
       }
-      if (meetSource.start_date || meetSource.date) {
-        out.meetDate = String(meetSource.start_date || meetSource.date).slice(0, 10);
+      const mDate = meetSource.start_date || meetSource.date || meetSource.sd || meetSource.d || '';
+      if (mDate) {
+        out.meetDate = String(mDate).slice(0, 10);
       }
 
-      if (!teamId && Array.isArray(meetSource.teams)) {
+      const teamsArr = meetSource.teams || meetSource.tms || meetSource.t || [];
+      if (!teamId && Array.isArray(teamsArr)) {
         const teamRegex = new RegExp(team.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
-        const matchedTeam = meetSource.teams.find((t) =>
-          teamRegex.test(String(t.name || t.team_name || t.short_name || ''))
+        const matchedTeam = teamsArr.find((t) =>
+          teamRegex.test(String(t.name || t.n || t.team_name || t.short_name || ''))
         );
         if (matchedTeam) {
-          teamId = String(matchedTeam.id || matchedTeam.team_id || matchedTeam._id);
-          out.teamName = matchedTeam.name || team;
+          teamId = String(matchedTeam.id || matchedTeam.i || matchedTeam.team_id || matchedTeam._id);
+          out.teamName = matchedTeam.name || matchedTeam.n || team;
         }
       }
     }
@@ -182,7 +185,10 @@ export default async function handler(req, res) {
         teamFound: false,
         teamId: null,
         teamName: team,
-        rawTeamPayload: { results: [] }
+        rawTeamPayload: {
+          results: [],
+          meetKeys: meetSource ? Object.keys(meetSource) : []
+        }
       });
     }
 
@@ -196,16 +202,112 @@ export default async function handler(req, res) {
       });
     }
 
-    if (teamSource.name) out.teamName = teamSource.name;
-    if (teamSource.meet?.name && !out.meetName) {
-      out.meetName = teamSource.meet.name;
+    if (teamSource.n || teamSource.name) out.teamName = teamSource.n || teamSource.name;
+    if (teamSource.mn && !out.meetName) {
+      out.meetName = String(teamSource.mn);
       if (/\bindoor\b/i.test(out.meetName)) out.isIndoor = true;
     }
-    if ((teamSource.meet?.start_date || teamSource.meet?.date) && out.meetDate === '2026') {
-      out.meetDate = String(teamSource.meet.start_date || teamSource.meet.date).slice(0, 10);
+
+    // Build event lookup map from compressed `en` (events) dictionary/array
+    const eventLookup = new Map();
+    const rawEvents = teamSource.en || teamSource.events || [];
+    if (Array.isArray(rawEvents)) {
+      rawEvents.forEach((ev) => {
+        const id = String(ev.i || ev.id || '');
+        const label = ev.n || ev.name || ev.en || '';
+        const gender = ev.g || ev.gender || '';
+        const round = ev.rn || ev.r || ev.round || 'Finals';
+        if (id) eventLookup.set(id, { label, gender, round });
+      });
+    } else if (rawEvents && typeof rawEvents === 'object') {
+      Object.entries(rawEvents).forEach(([id, ev]) => {
+        if (typeof ev === 'string') {
+          eventLookup.set(id, { label: ev, gender: '', round: 'Finals' });
+        } else if (ev && typeof ev === 'object') {
+          eventLookup.set(id, {
+            label: ev.n || ev.name || ev.en || '',
+            gender: ev.g || ev.gender || '',
+            round: ev.rn || ev.r || ev.round || 'Finals'
+          });
+        }
+      });
     }
 
-    harvestResults(teamSource, {}, out);
+    // Parse compressed results from `r` and `ers` (event results)
+    const pushCompressedResult = (item, fallbackEv = {}) => {
+      if (!item || typeof item !== 'object') return;
+      const evId = String(item.ei || item.e || item.event_id || fallbackEv.id || '');
+      const evMeta = eventLookup.get(evId) || fallbackEv;
+
+      const eventName = String(
+        item.en || item.event_name || evMeta.label || fallbackEv.label || ''
+      ).trim();
+      const gender = String(item.g || item.gender || evMeta.gender || fallbackEv.gender || '').trim();
+      const round = String(
+        item.rn || item.round || evMeta.round || fallbackEv.round || 'Finals'
+      ).trim();
+
+      const markRaw =
+        item.m ?? item.mark ?? item.mk ?? item.r ?? item.result ?? item.t ?? item.time;
+      if (markRaw === undefined || markRaw === null || typeof markRaw === 'object') return;
+      const markStr = String(markRaw).trim();
+      if (!markStr || /^(?:DNS|DNF|DQ|NH|FOUL|ND|FS|--)$/i.test(markStr)) return;
+
+      const athleteRaw =
+        item.an ||
+        item.athlete_name ||
+        item.n ||
+        item.name ||
+        (item.fn && item.ln ? `${item.fn} ${item.ln}` : '') ||
+        (item.a && (item.a.n || item.a.name || (item.a.fn && item.a.ln ? `${item.a.fn} ${item.a.ln}` : '')));
+
+      const isRelay = /4x|relay|dmr|medley/i.test(eventName) || item.ir === true;
+      const finalAthlete =
+        athleteRaw && !/gettysburg/i.test(String(athleteRaw))
+          ? String(athleteRaw).trim()
+          : isRelay
+          ? 'Gettysburg Relay'
+          : '';
+
+      if (!finalAthlete || !eventName) return;
+
+      const dedupKey = `${finalAthlete}|${eventName}|${markStr}|${round}`;
+      if (out.seen.has(dedupKey)) return;
+      out.seen.add(dedupKey);
+
+      out.results.push({
+        event_name: eventName,
+        gender,
+        round,
+        athlete_name: finalAthlete,
+        year: String(item.y || item.yr || item.year || item.grade || '').trim(),
+        mark: markStr,
+        wind: item.w !== undefined && item.w !== null ? String(item.w).trim() : '',
+        place: item.p !== undefined && item.p !== null ? String(item.p).trim() : ''
+      });
+    };
+
+    if (Array.isArray(teamSource.r)) {
+      teamSource.r.forEach((row) => pushCompressedResult(row));
+    }
+    if (Array.isArray(teamSource.ers)) {
+      teamSource.ers.forEach((evBlock) => {
+        const blockMeta = {
+          id: evBlock.i || evBlock.id || evBlock.ei,
+          label: evBlock.n || evBlock.name || evBlock.en || '',
+          gender: evBlock.g || evBlock.gender || '',
+          round: evBlock.rn || evBlock.round || 'Finals'
+        };
+        const rows = evBlock.r || evBlock.rs || evBlock.results || [];
+        if (Array.isArray(rows)) {
+          rows.forEach((row) => pushCompressedResult(row, blockMeta));
+        }
+      });
+    }
+
+    if (out.results.length === 0) {
+      harvestResults(teamSource, {}, out);
+    }
 
     return res.status(200).json({
       meetId,
@@ -217,7 +319,18 @@ export default async function handler(req, res) {
       teamName: out.teamName,
       rawTeamPayload: {
         results: out.results,
-        sourceKeys: Object.keys(teamSource)
+        sampleShape:
+          out.results.length === 0
+            ? {
+                enSample: Array.isArray(teamSource.en)
+                  ? teamSource.en.slice(0, 2)
+                  : teamSource.en,
+                rSample: Array.isArray(teamSource.r) ? teamSource.r.slice(0, 2) : teamSource.r,
+                ersSample: Array.isArray(teamSource.ers)
+                  ? teamSource.ers.slice(0, 2)
+                  : teamSource.ers
+              }
+            : undefined
       }
     });
   } catch (err) {
