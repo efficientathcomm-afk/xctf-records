@@ -713,6 +713,58 @@ function evaluateMarksAgainstHistory(incomingMarks, historicalPerformances, even
   });
 }
 
+// Official World Athletics / NCAA Combined-Event Scoring Tables (Fallback when cp is omitted)
+const MULTI_SCORING_PARAMS = {
+  M: {
+    OUT_100M: { type: 'T', a: 25.4347, b: 18.0, c: 1.81 },
+    OUT_LJ: { type: 'F_CM', a: 0.14354, b: 220.0, c: 1.4 },
+    OUT_SP: { type: 'F_M', a: 51.39, b: 1.5, c: 1.05 },
+    OUT_HJ: { type: 'F_CM', a: 0.8465, b: 75.0, c: 1.42 },
+    OUT_400M: { type: 'T', a: 1.53775, b: 82.0, c: 1.81 },
+    OUT_110H: { type: 'T', a: 5.74352, b: 28.5, c: 1.92 },
+    OUT_DT: { type: 'F_M', a: 12.91, b: 4.0, c: 1.1 },
+    OUT_PV: { type: 'F_CM', a: 0.2797, b: 100.0, c: 1.35 },
+    OUT_JT: { type: 'F_M', a: 10.14, b: 7.0, c: 1.08 },
+    OUT_1500M: { type: 'T', a: 0.03768, b: 480.0, c: 1.85 },
+    IN_60M: { type: 'T', a: 58.015, b: 11.5, c: 1.81 },
+    IN_LJ: { type: 'F_CM', a: 0.14354, b: 220.0, c: 1.4 },
+    IN_SP: { type: 'F_M', a: 51.39, b: 1.5, c: 1.05 },
+    IN_HJ: { type: 'F_CM', a: 0.8465, b: 75.0, c: 1.42 },
+    IN_60H: { type: 'T', a: 20.5173, b: 15.5, c: 1.92 },
+    IN_PV: { type: 'F_CM', a: 0.2797, b: 100.0, c: 1.35 },
+    IN_1000M: { type: 'T', a: 0.08713, b: 305.5, c: 1.85 }
+  },
+  W: {
+    OUT_100H: { type: 'T', a: 9.23076, b: 26.7, c: 1.835 },
+    OUT_HJ: { type: 'F_CM', a: 1.84523, b: 75.0, c: 1.348 },
+    OUT_SP: { type: 'F_M', a: 56.0211, b: 1.5, c: 1.05 },
+    OUT_200M: { type: 'T', a: 4.99087, b: 42.5, c: 1.81 },
+    OUT_LJ: { type: 'F_CM', a: 0.188807, b: 210.0, c: 1.41 },
+    OUT_JT: { type: 'F_M', a: 15.9803, b: 3.8, c: 1.04 },
+    OUT_800M: { type: 'T', a: 0.11193, b: 254.0, c: 1.88 },
+    IN_60H: { type: 'T', a: 20.0479, b: 17.0, c: 1.835 },
+    IN_HJ: { type: 'F_CM', a: 1.84523, b: 75.0, c: 1.348 },
+    IN_SP: { type: 'F_M', a: 56.0211, b: 1.5, c: 1.05 },
+    IN_LJ: { type: 'F_CM', a: 0.188807, b: 210.0, c: 1.41 },
+    IN_800M: { type: 'T', a: 0.11193, b: 254.0, c: 1.88 }
+  }
+};
+
+function computeMultiSubEventPoints(mark) {
+  if (Number.isFinite(Number(mark.multiPoints)) && Number(mark.multiPoints) > 0) {
+    return Math.round(Number(mark.multiPoints));
+  }
+  const spec = MULTI_SCORING_PARAMS[mark.gender]?.[mark.eventId];
+  const val = Number(mark.sortValue);
+  if (!spec || !Number.isFinite(val) || val <= 0) return 0;
+  let diff = 0;
+  if (spec.type === 'T') diff = spec.b - val;
+  else if (spec.type === 'F_CM') diff = val * 100 - spec.b;
+  else diff = val - spec.b;
+  if (diff <= 0) return 0;
+  return Math.floor(spec.a * Math.pow(diff, spec.c));
+}
+
 function computeRecordBook({
   performances,
   eventMeta,
@@ -920,6 +972,7 @@ export default function App() {
   const [liveSeasonType, setLiveSeasonType] = useState('OUTDOOR');
   const [liveMeetTitle, setLiveMeetTitle] = useState('Live Meet Overlay');
   const [liveRawMarks, setLiveRawMarks] = useState([]);
+  const [groupLiveRounds, setGroupLiveRounds] = useState(true);
   const [deckSearchQuery, setDeckSearchQuery] = useState('');
   const [standardsGender, setStandardsGender] = useState('M');
   const [standardsSeason, setStandardsSeason] = useState('OUTDOOR');
@@ -1989,6 +2042,10 @@ export default function App() {
           isWindAided: windVal !== '' && parseFloat(windVal) > 2.0,
           isMultiSubEvent: isMultiSub,
           parentMultiEvent: parentMulti,
+          multiPoints:
+            entry.multi_points !== undefined && entry.multi_points !== null
+              ? Number(entry.multi_points)
+              : null,
           roundLabel: /prelim|trial/i.test(`${rawEvName} ${evObj.round || entry.round || ''}`)
             ? 'Prelims'
             : 'Finals',
@@ -2033,6 +2090,167 @@ export default function App() {
     () => evaluateMarksAgainstHistory(liveRawMarks, effectivePerformances, eventsCatalog),
     [liveRawMarks, effectivePerformances, eventsCatalog]
   );
+
+  // Live Cumulative Multi-Event Point Progressions (Decathlon / Heptathlon / Pentathlon)
+  const liveMultiProgressions = useMemo(() => {
+    const byMultiAthlete = new Map();
+    evaluatedLiveMarks.forEach((m) => {
+      if (!m.isMultiSubEvent) return;
+      const multiCode =
+        m.parentMultiEvent ||
+        (m.seasonType === 'INDOOR' ? 'IN_PENT' : m.gender === 'M' ? 'OUT_DEC' : 'OUT_HEP');
+      const multiLabel =
+        multiCode === 'OUT_DEC'
+          ? 'Decathlon'
+          : multiCode === 'OUT_HEP'
+          ? 'Heptathlon'
+          : 'Pentathlon';
+      const expectedTotalEvents = multiCode === 'OUT_DEC' ? 10 : multiCode === 'OUT_HEP' ? 7 : 5;
+      const key = `${m.athleteId || normalizeNameKey(m.name)}|${multiCode}`;
+
+      if (!byMultiAthlete.has(key)) {
+        byMultiAthlete.set(key, {
+          key,
+          athleteId: m.athleteId,
+          name: m.name,
+          gender: m.gender,
+          classYear: m.classYear,
+          multiCode,
+          multiLabel,
+          expectedTotalEvents,
+          subEvents: []
+        });
+      }
+
+      const pts = computeMultiSubEventPoints(m);
+      const group = byMultiAthlete.get(key);
+      // Avoid double-counting the same sub-event if duplicated
+      if (!group.subEvents.some((se) => se.eventId === m.eventId)) {
+        group.subEvents.push({
+          id: m.id,
+          eventId: m.eventId,
+          shortName: m.eventName.replace(/\s*\(Multi\)\s*/i, ''),
+          markDisplay: m.markDisplay,
+          wind: m.wind,
+          place: m.place,
+          points: pts
+        });
+      }
+    });
+
+    return Array.from(byMultiAthlete.values())
+      .map((g) => {
+        const totalPoints = g.subEvents.reduce((sum, se) => sum + se.points, 0);
+        const completedCount = g.subEvents.length;
+        const meta = eventsCatalog.find(
+          (ev) => ev.gender === g.gender && ev.eventId === g.multiCode
+        );
+        const book = meta
+          ? computeRecordBook({
+              performances: effectivePerformances,
+              eventMeta: meta,
+              scope: 'PERFORMERS',
+              limit: 10
+            })
+          : { rows: [], schoolRecord: null };
+        const tenthTarget = book.rows[9]?.sortValue || null;
+        return {
+          ...g,
+          totalPoints,
+          completedCount,
+          isComplete: completedCount >= g.expectedTotalEvents,
+          schoolRecordPts: book.schoolRecord?.sortValue || null,
+          tenthTargetPts: tenthTarget
+        };
+      })
+      .sort((a, b) => b.totalPoints - a.totalPoints);
+  }, [evaluatedLiveMarks, eventsCatalog, effectivePerformances]);
+
+  // Prelims-to-Finals Pairing & Clean Grouping for Live Overlay Table
+  const { groupedLiveDisplayRows, prelimsToFinalsPairs } = useMemo(() => {
+    const groups = new Map();
+    evaluatedLiveMarks.forEach((m) => {
+      // Do not merge multi-event sub-marks with open event prelims
+      const scopeTag = m.isMultiSubEvent ? `MULTI_${m.parentMultiEvent}` : 'OPEN';
+      const key = `${m.athleteId || normalizeNameKey(m.name)}|${m.gender}|${m.eventId}|${scopeTag}`;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(m);
+    });
+
+    const pairs = [];
+    const displayRows = [];
+
+    groups.forEach((items) => {
+      const prelim = items.find((i) => i.roundLabel === 'Prelims') || null;
+      const final = items.find((i) => i.roundLabel !== 'Prelims') || null;
+
+      if (prelim && final) {
+        const isDesc = final.eventType === 'FIELD' || final.eventType === 'MULTI';
+        const diff = Number((final.sortValue - prelim.sortValue).toFixed(2));
+        const improved = isDesc ? diff > 0 : diff < 0;
+        const deltaStr =
+          diff === 0
+            ? 'Even'
+            : isDesc
+            ? `${diff > 0 ? '+' : ''}${diff.toFixed(2)}m`
+            : `${diff > 0 ? '+' : ''}${diff.toFixed(2)}s`;
+
+        pairs.push({
+          key: `${prelim.id}_${final.id}`,
+          athleteName: final.name,
+          gender: final.gender,
+          eventName: final.eventName,
+          prelim,
+          final,
+          deltaStr,
+          improved,
+          status: 'COMPLETED_FINAL'
+        });
+
+        displayRows.push({
+          ...final,
+          pairedPrelim: prelim,
+          roundDeltaStr: deltaStr,
+          roundImproved: improved
+        });
+
+        if (!groupLiveRounds) {
+          displayRows.push({
+            ...prelim,
+            hasCompletedFinal: true
+          });
+        }
+      } else if (prelim && !final) {
+        const isQualified =
+          Boolean(prelim.qualIndicator) ||
+          (prelim.place && parseInt(prelim.place, 10) > 0 && parseInt(prelim.place, 10) <= 8);
+        if (isQualified) {
+          pairs.push({
+            key: prelim.id,
+            athleteName: prelim.name,
+            gender: prelim.gender,
+            eventName: prelim.eventName,
+            prelim,
+            final: null,
+            deltaStr: null,
+            improved: false,
+            status: 'ADVANCED_PENDING_FINAL'
+          });
+        }
+        displayRows.push({
+          ...prelim,
+          isAdvancingPrelim: isQualified
+        });
+      } else if (final) {
+        displayRows.push(final);
+      }
+    });
+
+    return {
+      groupedLiveDisplayRows: displayRows,
+      prelimsToFinalsPairs: pairs
+    };
+  }, [evaluatedLiveMarks, groupLiveRounds]);
 
   // Deck & Broadcaster Lookup Card
   const deckAthleteCard = useMemo(() => {
@@ -4519,148 +4737,364 @@ export default function App() {
                 </div>
 
                 {evaluatedLiveMarks.length > 0 && (
-                  <div className="overflow-hidden rounded-2xl border border-indigo-200 bg-white shadow-sm">
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-indigo-100 bg-indigo-50/70 px-4 py-3">
-                      <div>
-                        <h3 className="text-sm font-extrabold text-indigo-950">
-                          Live Overlay Results ({evaluatedLiveMarks.length} Gettysburg Marks)
-                        </h3>
-                        <p className="text-[11px] text-indigo-700">
-                          Compared live against historical database — unofficial until committed in
-                          Section 4
-                        </p>
-                      </div>
-                      <button
-                        onClick={handlePromoteLiveToPostMeet}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-extrabold text-white shadow-xs hover:bg-emerald-700"
-                      >
-                        Send to Post-Meet &amp; SID Recap <ArrowRight className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
+                  <div className="space-y-4">
+                    {/* Live Multi-Event Point Progressions (Decathlon / Heptathlon / Pentathlon) */}
+                    {liveMultiProgressions.length > 0 && (
+                      <div className="rounded-2xl border border-purple-200 bg-gradient-to-br from-purple-50/80 via-white to-indigo-50/50 p-4 shadow-xs">
+                        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-purple-600 text-xs font-black text-white">
+                              PTS
+                            </span>
+                            <div>
+                              <h3 className="text-sm font-extrabold text-purple-950">
+                                Live Multi-Event Point Progressions
+                              </h3>
+                              <p className="text-[11px] text-purple-700">
+                                Cumulative Decathlon / Heptathlon / Pentathlon scoring across
+                                completed sub-events
+                              </p>
+                            </div>
+                          </div>
+                        </div>
 
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-left text-xs">
-                        <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase text-slate-500">
-                          <tr>
-                            <th className="px-4 py-2.5">Event</th>
-                            <th className="px-4 py-2.5">Athlete</th>
-                            <th className="px-4 py-2.5">Live Mark</th>
-                            <th className="px-4 py-2.5">Place / Round</th>
-                            <th className="px-4 py-2.5">Live Record &amp; PR Alerts</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-100">
-                          {evaluatedLiveMarks.map((m) => (
-                            <tr key={m.id} className="hover:bg-indigo-50/30">
-                              <td className="px-4 py-2.5 font-bold text-slate-900">
-                                <div className="flex flex-wrap items-center gap-1.5">
-                                  <span>
-                                    {m.gender === 'M' ? 'Men' : 'Women'} {m.eventName}
-                                  </span>
-                                  {m.isMultiSubEvent && (
-                                    <span className="rounded bg-purple-100 px-1.5 py-0.5 text-[10px] font-black uppercase tracking-wide text-purple-800 ring-1 ring-purple-300">
-                                      {m.parentMultiEvent?.replace(/^(?:IN|OUT)_/, '') || 'MULTI'}
+                        <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+                          {liveMultiProgressions.map((mp) => (
+                            <div
+                              key={mp.key}
+                              className="rounded-xl border border-purple-200/90 bg-white p-3.5 shadow-2xs"
+                            >
+                              <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-2.5">
+                                <div>
+                                  <div className="flex items-center gap-2">
+                                    <span className="text-sm font-extrabold text-[#002F6C]">
+                                      {mp.name}
                                     </span>
-                                  )}
-                                </div>
-                              </td>
-                              <td className="px-4 py-2.5">
-                                <div className="font-bold text-[#002F6C]">{m.name}</div>
-                                {m.relayRunners && (
-                                  <div className="mt-0.5 text-[11px] font-medium text-slate-500">
-                                    {m.relayRunners}
+                                    <span className="rounded bg-purple-100 px-1.5 py-0.5 text-[10px] font-black uppercase text-purple-800">
+                                      {mp.gender === 'M' ? "Men's" : "Women's"} {mp.multiLabel}
+                                    </span>
                                   </div>
-                                )}
-                              </td>
-                              <td className="px-4 py-2.5 font-mono text-sm font-extrabold text-slate-900">
-                                {m.markDisplay}
-                                {m.qualIndicator && (
-                                  <span
-                                    className={`ml-1 rounded px-1 py-0.5 text-[10px] font-black ${
-                                      m.qualIndicator === 'Q'
-                                        ? 'bg-emerald-600 text-white'
-                                        : 'bg-sky-600 text-white'
-                                    }`}
-                                  >
-                                    {m.qualIndicator}
-                                  </span>
-                                )}{' '}
-                                {m.wind && (
-                                  <span className="text-xs font-normal text-slate-500">
-                                    ({m.wind}w)
-                                  </span>
-                                )}
-                              </td>
-                              <td className="px-4 py-2.5">
-                                <div className="flex flex-wrap items-center gap-1.5">
-                                  <span className="font-mono font-bold text-slate-700">
-                                    {m.place ? `#${m.place}` : '—'}
-                                  </span>
-                                  {m.roundLabel === 'Prelims' ? (
-                                    <span className="rounded bg-amber-100 px-2 py-0.5 text-[10px] font-black uppercase tracking-wide text-amber-900 ring-1 ring-amber-300">
-                                      PRELIMS
-                                    </span>
-                                  ) : (
-                                    <span className="rounded bg-slate-100 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-slate-700">
-                                      FINALS
-                                    </span>
-                                  )}
-                                </div>
-                              </td>
-                              <td className="px-4 py-2.5">
-                                <div className="flex flex-wrap gap-1">
-                                  {m.isSchoolRecord && (
-                                    <span className="rounded bg-amber-500 px-2 py-0.5 text-[10px] font-black text-white">
-                                      SCHOOL RECORD
-                                    </span>
-                                  )}
-                                  {m.isFreshmanRecord && (
-                                    <span className="rounded bg-sky-600 px-2 py-0.5 text-[10px] font-black text-white">
-                                      FRESHMAN REC
-                                    </span>
-                                  )}
-                                  {m.allTimeRank && (
-                                    <span className="rounded bg-[#002F6C] px-2 py-0.5 text-[10px] font-extrabold text-white">
-                                      #{m.allTimeRank} ALL-TIME
-                                    </span>
-                                  )}
-                                  {m.isCareerPR && (
-                                    <span className="rounded bg-emerald-100 px-2 py-0.5 text-[10px] font-extrabold text-emerald-800">
-                                      CAREER PR
-                                    </span>
-                                  )}
-                                  {m.isSeasonBest && (
-                                    <span className="rounded bg-blue-100 px-2 py-0.5 text-[10px] font-extrabold text-blue-800">
-                                      SEASON BEST
-                                    </span>
-                                  )}
-                                  {m.meetsCC && (
-                                    <span className="rounded bg-purple-100 px-2 py-0.5 text-[10px] font-extrabold text-purple-800">
-                                      CC QUALIFIER
-                                    </span>
-                                  )}
-                                  {m.diiiRankNum !== null && m.diiiRankNum <= 30 && (
-                                    <span className="rounded bg-rose-600 px-2 py-0.5 text-[10px] font-black text-white shadow-2xs">
-                                      NCAA DIII #{m.diiiRankNum} (TOP 30)
-                                    </span>
-                                  )}
-                                  {m.diiiRankLabel &&
-                                    (m.diiiRankNum === null || m.diiiRankNum > 30) && (
-                                      <span className="rounded bg-indigo-100 px-2 py-0.5 text-[10px] font-extrabold text-indigo-800 ring-1 ring-indigo-200">
-                                        {m.diiiRankLabel}
+                                  <div className="mt-0.5 text-[11px] font-semibold text-slate-500">
+                                    Events Completed:{' '}
+                                    <strong className="text-slate-800">
+                                      {mp.completedCount} / {mp.expectedTotalEvents}
+                                    </strong>
+                                    {mp.isComplete ? (
+                                      <span className="ml-1.5 rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-extrabold text-emerald-800">
+                                        FINAL SCORE
+                                      </span>
+                                    ) : (
+                                      <span className="ml-1.5 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-extrabold text-amber-800">
+                                        IN PROGRESS
                                       </span>
                                     )}
-                                  {m.isWindAided && (
-                                    <span className="rounded bg-amber-100 px-2 py-0.5 text-[10px] font-extrabold text-amber-800">
-                                      WIND-AIDED
-                                    </span>
+                                  </div>
+                                </div>
+
+                                <div className="text-right">
+                                  <div className="font-mono text-xl font-black text-purple-900">
+                                    {mp.totalPoints.toLocaleString()}{' '}
+                                    <span className="text-xs font-bold text-purple-600">pts</span>
+                                  </div>
+                                  {mp.tenthTargetPts && (
+                                    <div className="text-[10px] font-semibold text-slate-500">
+                                      #10 All-Time: {mp.tenthTargetPts.toLocaleString()} pts
+                                    </div>
                                   )}
                                 </div>
-                              </td>
-                            </tr>
+                              </div>
+
+                              <div className="mt-2.5 flex flex-wrap gap-1.5">
+                                {mp.subEvents.map((se) => (
+                                  <div
+                                    key={se.id}
+                                    className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px]"
+                                  >
+                                    <span className="font-bold text-slate-700">{se.shortName}:</span>{' '}
+                                    <span className="font-mono font-extrabold text-slate-900">
+                                      {se.markDisplay}
+                                    </span>{' '}
+                                    <span className="font-mono font-bold text-purple-700">
+                                      ({se.points}p)
+                                    </span>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
                           ))}
-                        </tbody>
-                      </table>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Prelims-to-Finals Advancement & Round Comparison Strip */}
+                    {prelimsToFinalsPairs.length > 0 && (
+                      <div className="rounded-2xl border border-amber-200 bg-amber-50/60 p-4 shadow-xs">
+                        <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <h3 className="text-xs font-extrabold uppercase tracking-wider text-amber-950">
+                              Prelims-to-Finals Advancement Tracker ({prelimsToFinalsPairs.length})
+                            </h3>
+                            <p className="text-[11px] text-amber-800">
+                              Tracks Gettysburg qualifiers advancing from prelims into finals and
+                              round-over-round mark progression
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                          {prelimsToFinalsPairs.map((pair) => (
+                            <div
+                              key={pair.key}
+                              className="rounded-xl border border-amber-200/80 bg-white p-3 text-xs shadow-2xs"
+                            >
+                              <div className="flex items-center justify-between gap-1">
+                                <span className="font-extrabold text-[#002F6C]">
+                                  {pair.athleteName}
+                                </span>
+                                <span className="text-[11px] font-bold text-slate-500">
+                                  {pair.gender === 'M' ? 'Men' : 'Women'} {pair.eventName}
+                                </span>
+                              </div>
+
+                              <div className="mt-2 flex items-center justify-between rounded-lg bg-slate-50 px-2.5 py-1.5 font-mono text-xs">
+                                <div>
+                                  <div className="font-sans text-[10px] font-bold uppercase text-amber-700">
+                                    Prelim {pair.prelim.place ? `(#${pair.prelim.place})` : ''}
+                                  </div>
+                                  <div className="font-extrabold text-slate-800">
+                                    {pair.prelim.markDisplay}
+                                  </div>
+                                </div>
+
+                                <ArrowRight className="h-3.5 w-3.5 text-slate-400" />
+
+                                {pair.final ? (
+                                  <div className="text-right">
+                                    <div className="font-sans text-[10px] font-bold uppercase text-emerald-700">
+                                      Final {pair.final.place ? `(#${pair.final.place})` : ''}
+                                    </div>
+                                    <div className="font-black text-slate-900">
+                                      {pair.final.markDisplay}{' '}
+                                      <span
+                                        className={`ml-1 rounded px-1 py-0.5 text-[10px] font-bold ${
+                                          pair.roundImproved
+                                            ? 'bg-emerald-100 text-emerald-800'
+                                            : 'bg-slate-200 text-slate-700'
+                                        }`}
+                                      >
+                                        {pair.deltaStr}
+                                      </span>
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <div className="text-right font-sans">
+                                    <span className="rounded bg-amber-100 px-2 py-0.5 text-[10px] font-black uppercase text-amber-900">
+                                      Qualified • Finals Pending
+                                    </span>
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="overflow-hidden rounded-2xl border border-indigo-200 bg-white shadow-sm">
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-indigo-100 bg-indigo-50/70 px-4 py-3">
+                        <div>
+                          <h3 className="text-sm font-extrabold text-indigo-950">
+                            Live Overlay Results ({evaluatedLiveMarks.length} Gettysburg Marks)
+                          </h3>
+                          <p className="text-[11px] text-indigo-700">
+                            Compared live against historical database — unofficial until committed in
+                            Section 4
+                          </p>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          {prelimsToFinalsPairs.some((p) => p.final) && (
+                            <button
+                              onClick={() => setGroupLiveRounds((v) => !v)}
+                              className={`rounded-lg border px-2.5 py-1.5 text-xs font-bold transition ${
+                                groupLiveRounds
+                                  ? 'border-indigo-300 bg-white text-indigo-900 shadow-2xs'
+                                  : 'border-slate-300 bg-slate-100 text-slate-600'
+                              }`}
+                            >
+                              {groupLiveRounds
+                                ? 'Grouped Prelims + Finals'
+                                : 'Showing All Rounds Separate'}
+                            </button>
+                          )}
+
+                          <button
+                            onClick={handlePromoteLiveToPostMeet}
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-extrabold text-white shadow-xs hover:bg-emerald-700"
+                          >
+                            Send to Post-Meet &amp; SID Recap <ArrowRight className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left text-xs">
+                          <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase text-slate-500">
+                            <tr>
+                              <th className="px-4 py-2.5">Event</th>
+                              <th className="px-4 py-2.5">Athlete</th>
+                              <th className="px-4 py-2.5">Live Mark</th>
+                              <th className="px-4 py-2.5">Place / Round</th>
+                              <th className="px-4 py-2.5">Live Record &amp; PR Alerts</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100">
+                            {groupedLiveDisplayRows.map((m) => (
+                              <tr key={m.id} className="hover:bg-indigo-50/30">
+                                <td className="px-4 py-2.5 font-bold text-slate-900">
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <span>
+                                      {m.gender === 'M' ? 'Men' : 'Women'} {m.eventName}
+                                    </span>
+                                    {m.isMultiSubEvent && (
+                                      <span className="rounded bg-purple-100 px-1.5 py-0.5 text-[10px] font-black uppercase tracking-wide text-purple-800 ring-1 ring-purple-300">
+                                        {m.parentMultiEvent?.replace(/^(?:IN|OUT)_/, '') || 'MULTI'}
+                                      </span>
+                                    )}
+                                  </div>
+                                </td>
+                                <td className="px-4 py-2.5">
+                                  <div className="font-bold text-[#002F6C]">{m.name}</div>
+                                  {m.relayRunners && (
+                                    <div className="mt-0.5 text-[11px] font-medium text-slate-500">
+                                      {m.relayRunners}
+                                    </div>
+                                  )}
+                                </td>
+                                <td className="px-4 py-2.5">
+                                  <div className="font-mono text-sm font-extrabold text-slate-900">
+                                    {m.markDisplay}
+                                    {m.qualIndicator && (
+                                      <span
+                                        className={`ml-1 rounded px-1 py-0.5 text-[10px] font-black ${
+                                          m.qualIndicator === 'Q'
+                                            ? 'bg-emerald-600 text-white'
+                                            : 'bg-sky-600 text-white'
+                                        }`}
+                                      >
+                                        {m.qualIndicator}
+                                      </span>
+                                    )}{' '}
+                                    {m.wind && (
+                                      <span className="text-xs font-normal text-slate-500">
+                                        ({m.wind}w)
+                                      </span>
+                                    )}
+                                  </div>
+
+                                  {m.pairedPrelim && (
+                                    <div className="mt-1 inline-flex flex-wrap items-center gap-1 rounded bg-amber-50 px-1.5 py-0.5 font-mono text-[11px] text-amber-900 ring-1 ring-amber-200/80">
+                                      <span className="font-sans text-[10px] font-extrabold uppercase">
+                                        Prelim:
+                                      </span>
+                                      <span className="font-bold">
+                                        {m.pairedPrelim.markDisplay}
+                                      </span>
+                                      {m.pairedPrelim.wind && (
+                                        <span className="text-[10px] text-amber-700">
+                                          ({m.pairedPrelim.wind}w)
+                                        </span>
+                                      )}
+                                      {m.pairedPrelim.place && (
+                                        <span className="text-[10px] text-amber-700">
+                                          • #{m.pairedPrelim.place}
+                                        </span>
+                                      )}
+                                      {m.roundDeltaStr && (
+                                        <span
+                                          className={`ml-0.5 rounded px-1 font-sans text-[10px] font-black ${
+                                            m.roundImproved
+                                              ? 'bg-emerald-100 text-emerald-800'
+                                              : 'bg-slate-200 text-slate-700'
+                                          }`}
+                                        >
+                                          {m.roundDeltaStr}
+                                        </span>
+                                      )}
+                                    </div>
+                                  )}
+                                </td>
+                                <td className="px-4 py-2.5">
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <span className="font-mono font-bold text-slate-700">
+                                      {m.place ? `#${m.place}` : '—'}
+                                    </span>
+                                    {m.roundLabel === 'Prelims' ? (
+                                      <span className="rounded bg-amber-100 px-2 py-0.5 text-[10px] font-black uppercase tracking-wide text-amber-900 ring-1 ring-amber-300">
+                                        PRELIMS
+                                      </span>
+                                    ) : (
+                                      <span className="rounded bg-slate-100 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-slate-700">
+                                        FINALS
+                                      </span>
+                                    )}
+                                  </div>
+                                </td>
+                                <td className="px-4 py-2.5">
+                                  <div className="flex flex-wrap gap-1">
+                                    {m.isSchoolRecord && (
+                                      <span className="rounded bg-amber-500 px-2 py-0.5 text-[10px] font-black text-white">
+                                        SCHOOL RECORD
+                                      </span>
+                                    )}
+                                    {m.isFreshmanRecord && (
+                                      <span className="rounded bg-sky-600 px-2 py-0.5 text-[10px] font-black text-white">
+                                        FRESHMAN REC
+                                      </span>
+                                    )}
+                                    {m.allTimeRank && (
+                                      <span className="rounded bg-[#002F6C] px-2 py-0.5 text-[10px] font-extrabold text-white">
+                                        #{m.allTimeRank} ALL-TIME
+                                      </span>
+                                    )}
+                                    {m.isCareerPR && (
+                                      <span className="rounded bg-emerald-100 px-2 py-0.5 text-[10px] font-extrabold text-emerald-800">
+                                        CAREER PR
+                                      </span>
+                                    )}
+                                    {m.isSeasonBest && (
+                                      <span className="rounded bg-blue-100 px-2 py-0.5 text-[10px] font-extrabold text-blue-800">
+                                        SEASON BEST
+                                      </span>
+                                    )}
+                                    {m.meetsCC && (
+                                      <span className="rounded bg-purple-100 px-2 py-0.5 text-[10px] font-extrabold text-purple-800">
+                                        CC QUALIFIER
+                                      </span>
+                                    )}
+                                    {m.diiiRankNum !== null && m.diiiRankNum <= 30 && (
+                                      <span className="rounded bg-rose-600 px-2 py-0.5 text-[10px] font-black text-white shadow-2xs">
+                                        NCAA DIII #{m.diiiRankNum} (TOP 30)
+                                      </span>
+                                    )}
+                                    {m.diiiRankLabel &&
+                                      (m.diiiRankNum === null || m.diiiRankNum > 30) && (
+                                        <span className="rounded bg-indigo-100 px-2 py-0.5 text-[10px] font-extrabold text-indigo-800 ring-1 ring-indigo-200">
+                                          {m.diiiRankLabel}
+                                        </span>
+                                      )}
+                                    {m.isWindAided && (
+                                      <span className="rounded bg-amber-100 px-2 py-0.5 text-[10px] font-extrabold text-amber-800">
+                                        WIND-AIDED
+                                      </span>
+                                    )}
+                                  </div>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
                     </div>
                   </div>
                 )}
