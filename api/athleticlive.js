@@ -229,7 +229,7 @@ export default async function handler(req, res) {
       const markStr = row.m !== undefined && row.m !== null ? String(row.m).trim() : '';
       if (!markStr || /^(?:DNS|DNF|DQ|NH|FOUL|ND|FS|--)$/i.test(markStr)) return;
 
-      const evObj = row.ev || {};
+      const evObj = row.rv || row.ev || {};
       const rawEvName = String(evObj.n || evObj.sn || row.en || row.v || '').trim();
       if (!rawEvName) return;
 
@@ -253,12 +253,22 @@ export default async function handler(req, res) {
 
       const relayRunners =
         formatRunnerNames(
-          row.ats || row.athletes || row.runners || row.legs || row.lgs || row.a || row.r || []
+          row.rm ||
+            row.ats ||
+            row.athletes ||
+            row.runners ||
+            row.legs ||
+            row.lgs ||
+            row.a ||
+            row.r ||
+            []
         ) ||
+        (typeof row.rnm === 'string' ? row.rnm.trim() : '') ||
         (typeof row.rnms === 'string' ? row.rnms.trim() : '') ||
         (typeof row.runners_str === 'string' ? row.runners_str.trim() : '');
 
-      const squadSuffix = row.sq || row.squad ? ` '${row.sq || row.squad}'` : '';
+      const squadCode = row.rd || row.sq || row.squad || '';
+      const squadSuffix = squadCode ? ` '${squadCode}'` : '';
       const relayKey = `${gender}|${cleanEventName}|${markStr}|${round}`;
       if (out.seen.has(relayKey)) return;
       out.seen.add(relayKey);
