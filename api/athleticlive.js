@@ -276,15 +276,17 @@ export default async function handler(req, res) {
       results: [],
       seen: new Set()
     };
-
-    const diagnostics = {};
-
-    // 1. Fetch meet overview HTML to discover teamId (if not in URL) and meet metadata
-    const meetRes = await safeFetchInfo(`${portalOrigin}/meets/${meetId}`);
-    const meetHtml = meetRes.ok ? meetRes.text : '';
+    // 1. Fetch meet overview HTML from canonical live.athletic.net (SSR) + custom portalOrigin
+    const canonicalOrigin = 'https://live.athletic.net';
+    const meetRes = await safeFetchInfo(`${canonicalOrigin}/meets/${meetId}`);
+    const portalRes =
+      portalOrigin !== canonicalOrigin
+        ? await safeFetchInfo(`${portalOrigin}/meets/${meetId}`)
+        : meetRes;
+    const meetHtml = meetRes.ok && meetRes.text.includes('ng-state') ? meetRes.text : portalRes.text || meetRes.text;
     diagnostics.meetStatus = meetRes.status;
-    diagnostics.meetLen = meetRes.text.length;
-    diagnostics.meetTitle = (meetRes.text.match(/<title[^>]*>([^<]*)<\/title>/i) || [])[1] || '';
+    diagnostics.meetLen = meetHtml.length;
+    diagnostics.meetTitle = (meetHtml.match(/<title[^>]*>([^<]*)<\/title>/i) || [])[1] || '';
 
     if (meetHtml) {
       parseRenderedAthleticLiveHtml(meetHtml, out);
@@ -300,12 +302,12 @@ export default async function handler(req, res) {
       }
     }
 
-    // 2. Fetch the dedicated team results SSR page (/meets/67372/teams/1613518)
+    // 2. Fetch the dedicated team results SSR page (/meets/67372/teams/1613518) from live.athletic.net
     if (out.teamId) {
-      const teamRes = await safeFetchInfo(`${portalOrigin}/meets/${meetId}/teams/${out.teamId}`);
+      const teamRes = await safeFetchInfo(`${canonicalOrigin}/meets/${meetId}/teams/${out.teamId}`);
       const teamHtml = teamRes.ok ? teamRes.text : '';
       diagnostics.teamStatus = teamRes.status;
-      diagnostics.teamLen = teamRes.text.length;
+      diagnostics.teamLen = teamHtml.length;
       diagnostics.teamHasNgState = /id=["']ng-state["']/i.test(teamHtml);
       diagnostics.sampleText = teamHtml
         .replace(/<script[\s\S]*?<\/script>/gi, ' ')
@@ -324,7 +326,7 @@ export default async function handler(req, res) {
       }
     }
 
-    // 3. If still an empty SPA shell, inspect main JS bundle for exact API/Firebase endpoints
+    // 3. If still an empty SPA shell, inspect main JS bundle for exact /api/v1/ routes & livestatic paths
     if (out.results.length === 0 && meetHtml) {
       const scriptSrcs = [...meetHtml.matchAll(/<script[^>]+src=["']([^"']+\.js)["']/gi)].map(
         (m) => (m[1].startsWith('http') ? m[1] : `${portalOrigin}/${m[1].replace(/^\//, '')}`)
@@ -333,28 +335,26 @@ export default async function handler(req, res) {
       if (mainSrc) {
         const jsRes = await safeFetchInfo(mainSrc, 6500);
         if (jsRes.ok && jsRes.text) {
-          const urlsFound = [
+          const v1Routes = [
             ...new Set(
-              (jsRes.text.match(/https?:\/\/[a-zA-Z0-9._-]+(?:athletic|firebase|runnerspace)[a-zA-Z0-9._\/-]*/g) || [])
+              (jsRes.text.match(/api\/v1\/[a-zA-Z0-9_\/-]+/g) || [])
             )
           ];
-          const apiPaths = [
+          const liveStaticPaths = [
             ...new Set(
-              (jsRes.text.match(/["'`](\/api\/[a-zA-Z0-9_\/-]+)["'`]/g) || []).map((s) =>
-                s.slice(1, -1)
-              )
+              (jsRes.text.match(/livestatic\.athletic\.net\/[a-zA-Z0-9_\/.${}-]+/g) || [])
             )
           ];
-          diagnostics.bundleHosts = urlsFound.slice(0, 12);
-          diagnostics.bundleApiPaths = apiPaths.slice(0, 15);
+          diagnostics.v1Routes = v1Routes.slice(0, 25);
+          diagnostics.liveStaticPaths = liveStaticPaths.slice(0, 20);
         }
       }
     }
 
-    // 4. Fallback to /reports/winners and /reports/records if results are still empty
+    // 4. Fallback to /reports/winners and /reports/records on canonicalOrigin if results are still empty
     if (out.results.length === 0) {
       for (const reportPath of ['reports/winners', 'reports/records']) {
-        const repRes = await safeFetchInfo(`${portalOrigin}/meets/${meetId}/${reportPath}`);
+        const repRes = await safeFetchInfo(`${canonicalOrigin}/meets/${meetId}/${reportPath}`);
         if (repRes.ok && repRes.text) parseRenderedAthleticLiveHtml(repRes.text, out);
       }
     }
