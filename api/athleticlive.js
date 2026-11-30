@@ -193,6 +193,10 @@ export default async function handler(req, res) {
         const diiiRankLabel = diiiRankObj ? String(diiiRankObj.ab || diiiRankObj.n || '').trim() : '';
         const diiiRankMatch = diiiRankLabel.match(/#(\d+)/);
         const diiiRankNum = diiiRankMatch ? parseInt(diiiRankMatch[1], 10) : null;
+        const multiPtsNum =
+          row.cp !== undefined && row.cp !== null && Number.isFinite(Number(row.cp)) && Number(row.cp) > 0
+            ? Math.round(Number(row.cp))
+            : null;
 
         out.results.push({
           event_name: eventName,
@@ -205,6 +209,7 @@ export default async function handler(req, res) {
           place: placeStr,
           is_multi_sub: isMultiSub,
           parent_multi: parentMulti,
+          multi_points: multiPtsNum,
           diii_rank_label: diiiRankLabel,
           diii_rank_num: diiiRankNum
         });
