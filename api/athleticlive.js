@@ -275,7 +275,70 @@ export default async function handler(req, res) {
       });
     }
 
-    // 4. Parse completed team relay results from `teamSource.ers` (e.g. { v: "4x100 Relay (M)", m: "43.84" })
+    // 4. Parse detailed relay results with runner legs & places from `teamSource.rts` (fallback to `ers`)
+    const seenRelayEvents = new Set();
+    if (Array.isArray(teamSource.rts)) {
+      teamSource.rts.forEach((rel) => {
+        if (!rel || typeof rel !== 'object') return;
+        const markStr = rel.m !== undefined && rel.m !== null ? String(rel.m).trim() : '';
+        if (!markStr || /^(?:DNS|DNF|DQ|NH|FOUL|ND|FS|--)$/i.test(markStr)) return;
+
+        const evObj = rel.ev || {};
+        const rawEvName = String(evObj.n || evObj.sn || rel.en || rel.v || '').trim();
+        if (!rawEvName) return;
+
+        const gender =
+          /\b(?:women|female|w)\b|\((?:F|W|Women)\)/i.test(`${evObj.gl || ''} ${rawEvName}`)
+            ? 'Women'
+            : 'Men';
+        const cleanEventName = rawEvName
+          .replace(/^(?:Men|Women)\s+/i, '')
+          .replace(/\s*\((?:M|F|W|Men|Women)\)\s*/gi, '')
+          .trim();
+        const round = String(evObj.runm || rel.runm || rel.rn || 'Finals').trim();
+
+        // Extract relay runners from array (`ats` / `athletes` / `runners` / `legs`) or string
+        let relayRunners = '';
+        const runnersArr = rel.ats || rel.athletes || rel.runners || rel.legs || rel.r || [];
+        if (Array.isArray(runnersArr) && runnersArr.length > 0) {
+          relayRunners = runnersArr
+            .map((runner) => {
+              if (typeof runner === 'string') return runner.trim();
+              if (!runner || typeof runner !== 'object') return '';
+              const nested = runner.a || runner.athlete || runner;
+              if (nested.sn) return String(nested.sn).trim();
+              if (nested.fn && nested.l) {
+                return `${String(nested.fn).trim()[0]}. ${String(nested.l).trim()}`;
+              }
+              return String(nested.n || nested.name || '').trim();
+            })
+            .filter(Boolean)
+            .join(', ');
+        } else if (typeof rel.rnms === 'string' && rel.rnms.trim()) {
+          relayRunners = rel.rnms.trim();
+        } else if (typeof rel.runners_str === 'string' && rel.runners_str.trim()) {
+          relayRunners = rel.runners_str.trim();
+        }
+
+        const relayKey = `${gender}|${cleanEventName}|${markStr}|${round}`;
+        if (out.seen.has(relayKey)) return;
+        out.seen.add(relayKey);
+        seenRelayEvents.add(`${gender}|${cleanEventName.toLowerCase().replace(/[^a-z0-9]/g, '')}`);
+
+        out.results.push({
+          event_name: `${gender} ${cleanEventName}`,
+          gender,
+          round,
+          athlete_name: 'Gettysburg Relay',
+          relay_runners: relayRunners,
+          year: '',
+          mark: markStr,
+          wind: '',
+          place: rel.p !== undefined && rel.p !== null ? String(rel.p).trim() : ''
+        });
+      });
+    }
+
     if (Array.isArray(teamSource.ers)) {
       teamSource.ers.forEach((rel) => {
         if (!rel || typeof rel !== 'object') return;
@@ -285,8 +348,10 @@ export default async function handler(req, res) {
 
         const gender = /\((?:F|W|Women)\)/i.test(labelStr) ? 'Women' : 'Men';
         const cleanEventName = labelStr.replace(/\s*\((?:M|F|W|Men|Women)\)\s*/gi, '').trim();
-        const round = String(rel.runm || rel.rn || 'Finals').trim();
+        const normCheck = `${gender}|${cleanEventName.toLowerCase().replace(/[^a-z0-9]/g, '')}`;
+        if (seenRelayEvents.has(normCheck)) return;
 
+        const round = String(rel.runm || rel.rn || 'Finals').trim();
         const dedupKey = `Gettysburg Relay|${gender} ${cleanEventName}|${markStr}|${round}`;
         if (out.seen.has(dedupKey)) return;
         out.seen.add(dedupKey);
@@ -296,6 +361,7 @@ export default async function handler(req, res) {
           gender,
           round,
           athlete_name: 'Gettysburg Relay',
+          relay_runners: '',
           year: '',
           mark: markStr,
           wind: '',
