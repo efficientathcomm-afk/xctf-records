@@ -40,7 +40,9 @@ import {
   Save,
   Plus,
   ScanSearch,
-  BookOpen
+  BookOpen,
+  Cloud,
+  CloudOff
 } from 'lucide-react';
 
 // ============================================================================
@@ -58,8 +60,10 @@ const firebaseConfig = {
 
 const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApps()[0];
 const db = getFirestore(app);
+const CHUNKS_COLLECTION = 'performances_chunks';
 const PERF_COLLECTION = 'performances';
 const ROSTER_COLLECTION = 'roster';
+const CHUNK_SIZE = 1500;
 
 // ============================================================================
 // 1. CANONICAL EVENTS & 2026-27 CENTENNIAL CONFERENCE STANDARDS
@@ -797,6 +801,10 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [isFallbackMode, setIsFallbackMode] = useState(false);
 
+  // Cloud Sync Status Indicator State ('syncing' | 'synced' | 'error' | 'seed')
+  const [cloudStatus, setCloudStatus] = useState('syncing');
+  const [cloudSourceDetail, setCloudSourceDetail] = useState('Connecting to xctf-records...');
+
   // Top-level Navigation ('home' | 'history' | 'records' | 'inmeet' | 'postmeet')
   const [activeSection, setActiveSection] = useState('home');
 
@@ -890,38 +898,142 @@ export default function App() {
   const [copiedHtml, setCopiedHtml] = useState(false);
 
   // ==========================================================================
-  // LOAD DATA FROM FIREBASE FIRESTORE (performances + roster)
+  // CHUNKED FIRESTORE WRITER (Saves ~20,000 marks in ~14 fast documents)
+  // ==========================================================================
+  async function persistMasterChunksToFirebase(recordsList) {
+    const cleanList = recordsList.map((rec) => {
+      const {
+        resolvedAthleteId,
+        matchedName,
+        isReconciled,
+        isSchoolRecord,
+        isFreshmanRecord,
+        allTimeRank,
+        isCareerPR,
+        isSeasonBest,
+        meetsCC,
+        previousBest,
+        eventType,
+        roundLabel,
+        ...clean
+      } = rec;
+      return clean;
+    });
+
+    const totalChunks = Math.max(1, Math.ceil(cleanList.length / CHUNK_SIZE));
+    const existingChunkSnap = await getDocs(collection(db, CHUNKS_COLLECTION));
+    const batch = writeBatch(db);
+
+    for (let i = 0; i < totalChunks; i++) {
+      const slice = cleanList.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE);
+      batch.set(doc(db, CHUNKS_COLLECTION, `chunk_${i}`), {
+        chunkIndex: i,
+        totalChunks,
+        count: slice.length,
+        updatedAt: new Date().toISOString(),
+        records: slice
+      });
+    }
+
+    // Delete any stale trailing chunk docs if totalChunks shrank
+    existingChunkSnap.forEach((d) => {
+      const m = d.id.match(/^chunk_(\d+)$/);
+      if (m && Number(m[1]) >= totalChunks) {
+        batch.delete(doc(db, CHUNKS_COLLECTION, d.id));
+      }
+    });
+
+    await batch.commit();
+  }
+
+  // ==========================================================================
+  // MULTI-PATH FIRESTORE AUTO-DISCOVERY & LOADER
+  // Scans: performances_chunks -> performances -> historicalRecords -> artifacts/...
   // ==========================================================================
   async function fetchFromFirebase() {
     setLoading(true);
+    setCloudStatus('syncing');
+    setCloudSourceDetail('Scanning xctf-records...');
+
     try {
-      const [perfSnap, rosterSnap] = await Promise.all([
-        getDocs(collection(db, PERF_COLLECTION)),
-        getDocs(collection(db, ROSTER_COLLECTION))
+      const [chunkSnap, perfSnap, histSnap, artifactSnap, rosterSnap] = await Promise.all([
+        getDocs(collection(db, CHUNKS_COLLECTION)).catch(() => null),
+        getDocs(collection(db, PERF_COLLECTION)).catch(() => null),
+        getDocs(collection(db, 'historicalRecords')).catch(() => null),
+        getDocs(collection(db, 'artifacts', 'xctf-records', 'public', 'data', 'performances')).catch(
+          () => null
+        ),
+        getDocs(collection(db, ROSTER_COLLECTION)).catch(() => null)
       ]);
 
       const overrides = {};
-      rosterSnap.forEach((d) => {
-        overrides[d.id] = d.data();
-      });
+      if (rosterSnap) {
+        rosterSnap.forEach((d) => {
+          overrides[d.id] = d.data();
+        });
+      }
       setRosterOverrides(overrides);
 
-      const loaded = [];
-      perfSnap.forEach((d) => {
-        const data = d.data();
-        const ov = overrides[data.athleteId];
-        loaded.push({
-          id: d.id,
-          ...data,
-          name: ov?.name || data.name,
-          gender: ov?.gender || data.gender,
-          isActive: ov?.isActive !== undefined ? Boolean(ov.isActive) : Boolean(data.isActive)
+      const mergedById = new Map();
+      const sourcesFound = [];
+
+      const ingestRecord = (raw, fallbackId) => {
+        if (!raw || !raw.markDisplay) return;
+        const id = String(raw.id || fallbackId || '').replace(/[\/\\#?[\]]/g, '_');
+        const ov = overrides[raw.athleteId];
+        mergedById.set(id, {
+          ...raw,
+          id,
+          sortValue: Number(raw.sortValue || 0),
+          name: ov?.name || raw.name,
+          gender: ov?.gender || raw.gender || 'M',
+          isActive: ov?.isActive !== undefined ? Boolean(ov.isActive) : Boolean(raw.isActive)
         });
-      });
+      };
+
+      // 1. Chunked Collection (performances_chunks)
+      if (chunkSnap && !chunkSnap.empty) {
+        let chunkCount = 0;
+        const sortedChunks = [];
+        chunkSnap.forEach((d) => sortedChunks.push({ id: d.id, data: d.data() }));
+        sortedChunks.sort((a, b) => (a.data.chunkIndex || 0) - (b.data.chunkIndex || 0));
+        sortedChunks.forEach((c) => {
+          const arr = Array.isArray(c.data.records) ? c.data.records : [];
+          arr.forEach((rec, idx) => {
+            ingestRecord(rec, `${c.id}_${idx}`);
+            chunkCount++;
+          });
+        });
+        if (chunkCount > 0) sourcesFound.push('performances_chunks');
+      }
+
+      // 2. Flat Collection (performances)
+      if (perfSnap && !perfSnap.empty) {
+        perfSnap.forEach((d) => ingestRecord(d.data(), d.id));
+        sourcesFound.push('performances');
+      }
+
+      // 3. Swimming-style Collection (historicalRecords)
+      if (histSnap && !histSnap.empty) {
+        histSnap.forEach((d) => ingestRecord(d.data(), d.id));
+        sourcesFound.push('historicalRecords');
+      }
+
+      // 4. Artifact-nested Collection (artifacts/xctf-records/public/data/performances)
+      if (artifactSnap && !artifactSnap.empty) {
+        artifactSnap.forEach((d) => ingestRecord(d.data(), d.id));
+        sourcesFound.push('artifacts/xctf-records');
+      }
+
+      const loaded = Array.from(mergedById.values());
 
       if (loaded.length > 0) {
         setPerformances(loaded);
         setIsFallbackMode(false);
+        setCloudStatus('synced');
+        setCloudSourceDetail(
+          `Cloud Synced • ${loaded.length.toLocaleString()} marks (${sourcesFound.join(' + ')})`
+        );
       } else {
         setPerformances(
           FALLBACK_SAMPLE.map((row) => {
@@ -937,10 +1049,14 @@ export default function App() {
           })
         );
         setIsFallbackMode(true);
+        setCloudStatus('seed');
+        setCloudSourceDetail('Connected (0 DB Docs) • Preview Seed Active');
       }
-    } catch (_) {
+    } catch (err) {
       setPerformances(FALLBACK_SAMPLE);
       setIsFallbackMode(true);
+      setCloudStatus('error');
+      setCloudSourceDetail(`Cloud Error: ${err.message}`);
     } finally {
       setLoading(false);
     }
@@ -1043,93 +1159,46 @@ export default function App() {
       ...prev,
       [athlete.athleteId]: nextOverride
     }));
-    setPerformances((prev) =>
-      prev.map((p) =>
-        p.athleteId === athlete.athleteId
-          ? { ...p, name: trimmedName, gender: editRosterDraft.gender, isActive: nextOverride.isActive }
-          : p
-      )
+    const nextPerformances = performances.map((p) =>
+      p.athleteId === athlete.athleteId
+        ? { ...p, name: trimmedName, gender: editRosterDraft.gender, isActive: nextOverride.isActive }
+        : p
     );
+    setPerformances(nextPerformances);
     setEditingRosterId(null);
+    setCloudStatus('syncing');
     try {
       await setDoc(doc(db, ROSTER_COLLECTION, athlete.athleteId), nextOverride, { merge: true });
       if (!isFallbackMode) {
-        const matchingRows = performances.filter((p) => p.athleteId === athlete.athleteId);
-        if (matchingRows.length > 0) {
-          const batch = writeBatch(db);
-          matchingRows.slice(0, 450).forEach((r) => {
-            batch.set(
-              doc(db, PERF_COLLECTION, r.id),
-              { name: trimmedName, gender: editRosterDraft.gender, isActive: nextOverride.isActive },
-              { merge: true }
-            );
-          });
-          await batch.commit();
-        }
+        await persistMasterChunksToFirebase(nextPerformances);
       }
-    } catch (_) {}
+      setCloudStatus('synced');
+    } catch (err) {
+      setCloudStatus('error');
+      setCloudSourceDetail(`Sync Error: ${err.message}`);
+    }
   }
 
   async function handleDeleteRosterAthlete(athlete) {
-    setPerformances((prev) => prev.filter((p) => p.athleteId !== athlete.athleteId));
+    const remaining = performances.filter((p) => p.athleteId !== athlete.athleteId);
+    setPerformances(remaining);
     setRosterOverrides((prev) => {
       const copy = { ...prev };
       delete copy[athlete.athleteId];
       return copy;
     });
+    setCloudStatus('syncing');
     try {
       await deleteDoc(doc(db, ROSTER_COLLECTION, athlete.athleteId));
       if (!isFallbackMode) {
-        const matchingRows = performances.filter((p) => p.athleteId === athlete.athleteId);
-        if (matchingRows.length > 0) {
-          const batch = writeBatch(db);
-          matchingRows.slice(0, 450).forEach((r) => batch.delete(doc(db, PERF_COLLECTION, r.id)));
-          await batch.commit();
-        }
+        await persistMasterChunksToFirebase(remaining);
       }
-    } catch (_) {}
+      setCloudStatus('synced');
+    } catch (err) {
+      setCloudStatus('error');
+      setCloudSourceDetail(`Delete Error: ${err.message}`);
+    }
   }
-
-  const filteredMasterRoster = useMemo(() => {
-    const q = rosterSearch.trim().toLowerCase();
-    return masterRosterList.filter((a) => {
-      if (rosterGenderFilter !== 'ALL' && a.gender !== rosterGenderFilter) return false;
-      if (rosterActiveOnly && !a.isActive) return false;
-      if (q && !a.name.toLowerCase().includes(q)) return false;
-      return true;
-    });
-  }, [masterRosterList, rosterSearch, rosterGenderFilter, rosterActiveOnly]);
-
-  // Competitions Registry (clean: Meet Name, Meet Date, Season — no counter columns)
-  const masterCompetitionsList = useMemo(() => {
-    const byMeet = new Map();
-    effectivePerformances.forEach((p) => {
-      const mName = String(p.meetName || 'Unknown Meet').trim();
-      const mDate = String(p.meetDate || '').trim();
-      const sType = String(p.seasonType || 'OUTDOOR').trim();
-      const key = `${mName}|${mDate}|${sType}`;
-      if (!byMeet.has(key)) {
-        byMeet.set(key, {
-          key,
-          meetName: mName,
-          meetDate: mDate,
-          seasonType: sType
-        });
-      }
-    });
-    return Array.from(byMeet.values()).sort((a, b) => a.meetName.localeCompare(b.meetName));
-  }, [effectivePerformances]);
-
-  const filteredCompetitions = useMemo(() => {
-    const q = compSearch.trim().toLowerCase();
-    return masterCompetitionsList.filter((m) => {
-      if (compSeasonFilter !== 'ALL' && m.seasonType !== compSeasonFilter) return false;
-      if (q && !m.meetName.toLowerCase().includes(q) && !m.meetDate.toLowerCase().includes(q))
-        return false;
-      return true;
-    });
-  }, [masterCompetitionsList, compSearch, compSeasonFilter]);
-
   async function handleSaveCompetitionEdit(comp) {
     const nextName = editCompDraft.meetName.trim();
     if (!nextName) return;
@@ -1139,35 +1208,27 @@ export default function App() {
         String(p.meetDate || '').trim() === comp.meetDate &&
         String(p.seasonType || '').trim() === comp.seasonType
     );
-    setPerformances((prev) =>
-      prev.map((p) =>
-        matching.some((m) => m.id === p.id)
-          ? {
-              ...p,
-              meetName: nextName,
-              meetDate: editCompDraft.meetDate.trim(),
-              seasonType: editCompDraft.seasonType
-            }
-          : p
-      )
+    const nextPerformances = performances.map((p) =>
+      matching.some((m) => m.id === p.id)
+        ? {
+            ...p,
+            meetName: nextName,
+            meetDate: editCompDraft.meetDate.trim(),
+            seasonType: editCompDraft.seasonType
+          }
+        : p
     );
+    setPerformances(nextPerformances);
     setEditingCompKey(null);
     if (!isFallbackMode && matching.length > 0) {
+      setCloudStatus('syncing');
       try {
-        const batch = writeBatch(db);
-        matching.slice(0, 450).forEach((m) => {
-          batch.set(
-            doc(db, PERF_COLLECTION, m.id),
-            {
-              meetName: nextName,
-              meetDate: editCompDraft.meetDate.trim(),
-              seasonType: editCompDraft.seasonType
-            },
-            { merge: true }
-          );
-        });
-        await batch.commit();
-      } catch (_) {}
+        await persistMasterChunksToFirebase(nextPerformances);
+        setCloudStatus('synced');
+      } catch (err) {
+        setCloudStatus('error');
+        setCloudSourceDetail(`Sync Error: ${err.message}`);
+      }
     }
   }
 
@@ -1178,13 +1239,17 @@ export default function App() {
         String(p.meetDate || '').trim() === comp.meetDate &&
         String(p.seasonType || '').trim() === comp.seasonType
     );
-    setPerformances((prev) => prev.filter((p) => !matching.some((m) => m.id === p.id)));
+    const remaining = performances.filter((p) => !matching.some((m) => m.id === p.id));
+    setPerformances(remaining);
     if (!isFallbackMode && matching.length > 0) {
+      setCloudStatus('syncing');
       try {
-        const batch = writeBatch(db);
-        matching.slice(0, 450).forEach((m) => batch.delete(doc(db, PERF_COLLECTION, m.id)));
-        await batch.commit();
-      } catch (_) {}
+        await persistMasterChunksToFirebase(remaining);
+        setCloudStatus('synced');
+      } catch (err) {
+        setCloudStatus('error');
+        setCloudSourceDetail(`Delete Error: ${err.message}`);
+      }
     }
   }
 
@@ -1259,38 +1324,36 @@ export default function App() {
       return;
     }
     setSyncingSheets(true);
-    const BATCH_SIZE = 450;
-    const totalBatches = Math.ceil(parsedImportRows.length / BATCH_SIZE);
+    setCloudStatus('syncing');
     try {
-      for (let b = 0; b < totalBatches; b++) {
-        const chunk = parsedImportRows.slice(b * BATCH_SIZE, (b + 1) * BATCH_SIZE);
-        setSheetsSyncProgress(
-          `Uploading batch ${b + 1} of ${totalBatches} (${Math.min(
-            (b + 1) * BATCH_SIZE,
-            parsedImportRows.length
-          ).toLocaleString()} / ${parsedImportRows.length.toLocaleString()} rows)...`
-        );
-        const batch = writeBatch(db);
-        chunk.forEach((rec) => {
-          const { id, resolvedAthleteId, matchedName, isReconciled, ...fields } = rec;
-          batch.set(
-            doc(db, PERF_COLLECTION, id),
-            {
-              ...fields,
-              athleteId: resolvedAthleteId || fields.athleteId,
-              name: matchedName || fields.name
-            },
-            { merge: true }
-          );
-        });
-        await batch.commit();
+      setSheetsSyncProgress(
+        `Merging ${parsedImportRows.length.toLocaleString()} rows & writing chunked packs to Firebase...`
+      );
+      const baseMap = new Map();
+      if (!isFallbackMode) {
+        performances.forEach((p) => baseMap.set(p.id, p));
       }
-      setSheetsSyncProgress(`✓ Synced ${parsedImportRows.length.toLocaleString()} marks to Firestore!`);
+      parsedImportRows.forEach((rec) => {
+        const { resolvedAthleteId, matchedName, isReconciled, ...fields } = rec;
+        baseMap.set(rec.id, {
+          ...fields,
+          athleteId: resolvedAthleteId || fields.athleteId,
+          name: matchedName || fields.name
+        });
+      });
+
+      const mergedAll = Array.from(baseMap.values());
+      await persistMasterChunksToFirebase(mergedAll);
+
+      setSheetsSyncProgress(
+        `✓ Synced ${parsedImportRows.length.toLocaleString()} marks (${mergedAll.length.toLocaleString()} total in xctf-records)!`
+      );
       setSheetsPasteText('');
       setPreTfrrsText('');
       setAliasOverrides({});
       await fetchFromFirebase();
     } catch (err) {
+      setCloudStatus('error');
       setSheetsSyncProgress(`Upload Error: ${err.message}`);
     } finally {
       setSyncingSheets(false);
@@ -1355,14 +1418,36 @@ export default function App() {
     }
     updated.isWindAided = updated.wind !== '' && parseFloat(updated.wind) > 2.0;
 
-    setPerformances((prev) => prev.map((p) => (p.id === row.id ? updated : p)));
+    const nextPerformances = performances.map((p) => (p.id === row.id ? updated : p));
+    setPerformances(nextPerformances);
     setEditingDbRowId(null);
 
     if (!isFallbackMode) {
+      setCloudStatus('syncing');
       try {
-        const { id, ...fields } = updated;
-        await setDoc(doc(db, PERF_COLLECTION, id), fields, { merge: true });
-      } catch (_) {}
+        await persistMasterChunksToFirebase(nextPerformances);
+        setCloudStatus('synced');
+      } catch (err) {
+        setCloudStatus('error');
+        setCloudSourceDetail(`Save Error: ${err.message}`);
+      }
+    }
+  }
+
+  async function handleDeleteCommittedRow(rowId) {
+    if (!rowId) return;
+    const remaining = performances.filter((p) => p.id !== rowId);
+    setPerformances(remaining);
+    if (!isFallbackMode) {
+      setCloudStatus('syncing');
+      try {
+        await persistMasterChunksToFirebase(remaining);
+        await deleteDoc(doc(db, PERF_COLLECTION, rowId)).catch(() => {});
+        setCloudStatus('synced');
+      } catch (err) {
+        setCloudStatus('error');
+        setCloudSourceDetail(`Delete Error: ${err.message}`);
+      }
     }
   }
 
@@ -1708,11 +1793,14 @@ export default function App() {
   async function handleCommitPostMeetToFirebase() {
     if (stagedPostMarks.length === 0) return;
     setCommittingPost(true);
+    setCloudStatus('syncing');
     try {
-      const batch = writeBatch(db);
+      const baseMap = new Map();
+      if (!isFallbackMode) {
+        performances.forEach((p) => baseMap.set(p.id, p));
+      }
       stagedPostMarks.forEach((m) => {
         const {
-          id,
           isSchoolRecord,
           isFreshmanRecord,
           allTimeRank,
@@ -1724,14 +1812,18 @@ export default function App() {
           roundLabel,
           ...dbFields
         } = m;
-        batch.set(doc(db, PERF_COLLECTION, id), dbFields, { merge: true });
+        baseMap.set(m.id, dbFields);
       });
-      await batch.commit();
+
+      const mergedAll = Array.from(baseMap.values());
+      await persistMasterChunksToFirebase(mergedAll);
+
       setPostCommitMessage(
         `✓ Committed ${stagedPostMarks.length} verified performances from "${postMeetName}" to Firestore!`
       );
       await fetchFromFirebase();
     } catch (err) {
+      setCloudStatus('error');
       setPostCommitMessage(`Commit Error: ${err.message}`);
     } finally {
       setCommittingPost(false);
@@ -1906,7 +1998,45 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-2">
-            <div className="relative hidden w-56 sm:block">
+            {/* Prominent Cloud Sync Status Pill */}
+            <div
+              title={cloudSourceDetail}
+              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold transition ${
+                cloudStatus === 'synced'
+                  ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                  : cloudStatus === 'syncing'
+                  ? 'border-blue-200 bg-blue-50 text-[#002F6C]'
+                  : cloudStatus === 'error'
+                  ? 'border-rose-200 bg-rose-50 text-rose-800'
+                  : 'border-amber-200 bg-amber-50 text-amber-800'
+              }`}
+            >
+              {cloudStatus === 'synced' && <Cloud className="h-3.5 w-3.5 text-emerald-600" />}
+              {cloudStatus === 'syncing' && (
+                <RefreshCw className="h-3.5 w-3.5 animate-spin text-[#002F6C]" />
+              )}
+              {cloudStatus === 'error' && <CloudOff className="h-3.5 w-3.5 text-rose-600" />}
+              {cloudStatus === 'seed' && <Cloud className="h-3.5 w-3.5 text-amber-600" />}
+              <span>
+                {cloudStatus === 'synced'
+                  ? `Cloud Synced (${effectivePerformances.length.toLocaleString()})`
+                  : cloudStatus === 'syncing'
+                  ? 'Syncing...'
+                  : cloudStatus === 'error'
+                  ? 'Cloud Error'
+                  : 'Preview Seed (0 DB)'}
+              </span>
+              <button
+                onClick={fetchFromFirebase}
+                disabled={loading}
+                title="Refresh from Firestore"
+                className="ml-0.5 rounded-full p-0.5 hover:bg-black/5 disabled:opacity-40"
+              >
+                <RefreshCw className={`h-3 w-3 ${loading ? 'animate-spin' : ''}`} />
+              </button>
+            </div>
+
+            <div className="relative hidden w-48 xl:block">
               <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
               <input
                 type="text"
@@ -1949,6 +2079,38 @@ export default function App() {
           </div>
         </div>
       </header>
+
+      {/* Clear Banner Indicating Live Firestore vs. Preview Seed Mode */}
+      {!loading && (
+        <div
+          className={`border-b px-4 py-1.5 text-center text-[11px] font-semibold ${
+            isFallbackMode
+              ? 'border-amber-200 bg-amber-50 text-amber-900'
+              : 'border-emerald-200/70 bg-emerald-50/70 text-emerald-900'
+          }`}
+        >
+          {isFallbackMode ? (
+            <span>
+              <strong>Preview Seed Mode:</strong> Displaying 16 built-in Gettysburg sample marks because{' '}
+              <code>xctf-records</code> Firestore currently has 0 saved documents. Click{' '}
+              <button
+                onClick={() => {
+                  setActiveSection('history');
+                  setHistoryTab('import');
+                }}
+                className="font-extrabold underline hover:text-[#E87722]"
+              >
+                Import &amp; Reconcile
+              </button>{' '}
+              to sync your Master_Performances rows.
+            </span>
+          ) : (
+            <span>
+              <strong>Live Firestore Connected (xctf-records):</strong> {cloudSourceDetail}
+            </span>
+          )}
+        </div>
+      )}
 
       <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
         {/* ==================================================================== */}
