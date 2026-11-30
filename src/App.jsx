@@ -49,6 +49,19 @@ import {
   ArrowDown
 } from 'lucide-react';
 
+// Safe Lucide icon renderer (prevents React 18 UMD/ESM object-as-child errors)
+function renderLucideIcon(IconComp, className = 'h-4 w-4') {
+  if (!IconComp) return null;
+  if (React.isValidElement(IconComp)) {
+    return React.cloneElement(IconComp, { className });
+  }
+  if (typeof IconComp === 'function' || (typeof IconComp === 'object' && IconComp.$$typeof)) {
+    const Comp = IconComp;
+    return <Comp className={className} />;
+  }
+  return null;
+}
+
 // ============================================================================
 // 0. FIREBASE INITIALIZATION (xctf-records)
 // ============================================================================
@@ -71,7 +84,7 @@ const ROSTER_COLLECTION = 'master_roster';
 const COMP_COLLECTION = 'master_competitions';
 const EVENTS_COLLECTION = 'master_events';
 const STANDARDS_COLLECTION = 'qual_standards';
-const CHUNK_SIZE = 1500;
+const CHUNK_SIZE = 500;
 const CURRENT_SEASON_YEAR = String(new Date().getFullYear());
 
 // ============================================================================
@@ -905,56 +918,46 @@ export default function App() {
   // Top-level Navigation ('home' | 'history' | 'records' | 'inmeet' | 'postmeet')
   const [activeSection, setActiveSection] = useState('home');
 
-  // ==========================================================================
-  // SECTION 1 • MASTER DATA WAREHOUSE STATE (5 SUB-TABS)
-  // ==========================================================================
-  const [historyTab, setHistoryTab] = useState('import'); // 'import' | 'roster' | 'competitions' | 'events' | 'committed'
-  const [importMode, setImportMode] = useState('sheets'); // 'sheets' | 'pretfrrs'
+  // Section 1: Master Data State
+  const [historyTab, setHistoryTab] = useState('import');
+  const [importMode, setImportMode] = useState('sheets');
   const [sheetsPasteText, setSheetsPasteText] = useState('');
-  const [syncingSheets, setSyncingSheets] = useState(false);
-  const [sheetsSyncProgress, setSheetsSyncProgress] = useState('');
-  const [aliasOverrides, setAliasOverrides] = useState({});
-
-  // Pre-TFRRS Archival Helper State
-  const [preTfrrsText, setPreTfrrsText] = useState('');
   const [preTfrrsGender, setPreTfrrsGender] = useState('M');
   const [preTfrrsSeason, setPreTfrrsSeason] = useState('OUTDOOR');
   const [preTfrrsEventId, setPreTfrrsEventId] = useState('OUT_100M');
+  const [preTfrrsText, setPreTfrrsText] = useState('');
+  const [aliasOverrides, setAliasOverrides] = useState({});
+  const [syncingSheets, setSyncingSheets] = useState(false);
+  const [sheetsSyncProgress, setSheetsSyncProgress] = useState('');
 
-  // Roster Sub-Tab State
   const [rosterSearch, setRosterSearch] = useState('');
   const [rosterGenderFilter, setRosterGenderFilter] = useState('ALL');
   const [rosterActiveOnly, setRosterActiveOnly] = useState(false);
   const [rosterSort, setRosterSort] = useState({ key: 'name', dir: 'asc' });
   const [editingRosterId, setEditingRosterId] = useState(null);
-  const [editRosterDraft, setEditRosterDraft] = useState({ name: '', gender: 'M', isActive: true });
+  const [editRosterDraft, setEditRosterDraft] = useState({ name: '', gender: 'M', isActive: false });
 
-  // Competitions Sub-Tab State
   const [compSearch, setCompSearch] = useState('');
   const [compSeasonFilter, setCompSeasonFilter] = useState('ALL');
-  const [compSort, setCompSort] = useState({ key: 'meetName', dir: 'asc' });
+  const [compSort, setCompSort] = useState({ key: 'meetDate', dir: 'desc' });
   const [editingCompKey, setEditingCompKey] = useState(null);
   const [editCompDraft, setEditCompDraft] = useState({ meetName: '', meetDate: '', seasonType: 'OUTDOOR' });
 
-  // Events Sub-Tab State
-  const [eventsTabSeason, setEventsTabSeason] = useState('INDOOR');
   const [eventsTabGender, setEventsTabGender] = useState('M');
+  const [eventsTabSeason, setEventsTabSeason] = useState('OUTDOOR');
   const [eventsSort, setEventsSort] = useState({ key: 'default', dir: 'asc' });
   const [editingEventKey, setEditingEventKey] = useState(null);
   const [editEventDraft, setEditEventDraft] = useState({ name: '', category: '', ccDisplay: '', ccStandard: '' });
 
-  // Committed DB & Find Duplicates Scanner State
   const [dbSearch, setDbSearch] = useState('');
   const [dbSeasonFilter, setDbSeasonFilter] = useState('ALL');
   const [dbSort, setDbSort] = useState({ key: 'meetDate', dir: 'desc' });
   const [dbPage, setDbPage] = useState(1);
+  const [showDuplicatesPanel, setShowDuplicatesPanel] = useState(false);
   const [editingDbRowId, setEditingDbRowId] = useState(null);
   const [editDbDraft, setEditDbDraft] = useState({});
-  const [showDuplicatesPanel, setShowDuplicatesPanel] = useState(false);
 
-  // ==========================================================================
-  // SECTION 2 • RECORD BOOK STATE
-  // ==========================================================================
+  // Section 2: Record Book State
   const [gender, setGender] = useState('M');
   const [season, setSeason] = useState('OUTDOOR');
   const [category, setCategory] = useState('ALL');
@@ -963,36 +966,30 @@ export default function App() {
   const [windLegalOnly, setWindLegalOnly] = useState(false);
   const [currentSeasonOnly, setCurrentSeasonOnly] = useState(false);
   const [topLimit, setTopLimit] = useState(10);
+  const [copiedHtml, setCopiedHtml] = useState(false);
 
-  // ==========================================================================
-  // SECTION 3 • IN-MEET TOOLS & QUALIFYING STANDARDS STATE (3 SUB-TABS)
-  // ==========================================================================
-  const [inMeetTab, setInMeetTab] = useState('live'); // 'live' | 'lookup' | 'standards'
-  const [athleticLiveUrl, setAthleticLiveUrl] = useState('https://lexicontiming.com/meets/67372');
+  // Section 3: Live Meet Tracking State
+  const [inMeetTab, setInMeetTab] = useState('live');
+  const [athleticLiveUrl, setAthleticLiveUrl] = useState('');
   const [fetchingLive, setFetchingLive] = useState(false);
   const [liveError, setLiveError] = useState('');
-  const [liveSmartPaste, setLiveSmartPaste] = useState('');
+  const [liveMeetTitle, setLiveMeetTitle] = useState('AthleticLIVE Meet');
   const [liveSeasonType, setLiveSeasonType] = useState('OUTDOOR');
-  const [liveMeetTitle, setLiveMeetTitle] = useState('Live Meet Overlay');
+  const [liveSmartPaste, setLiveSmartPaste] = useState('');
   const [liveRawMarks, setLiveRawMarks] = useState([]);
   const [groupLiveRounds, setGroupLiveRounds] = useState(true);
   const [deckSearchQuery, setDeckSearchQuery] = useState('');
+
   const [standardsGender, setStandardsGender] = useState('M');
   const [standardsSeason, setStandardsSeason] = useState('OUTDOOR');
+  const [showAllStandardEvents, setShowAllStandardEvents] = useState(false);
   const [standardsSort, setStandardsSort] = useState({ key: 'default', dir: 'asc' });
-  const [showAllStandardEvents, setShowAllStandardEvents] = useState(true);
   const [editingStandardKey, setEditingStandardKey] = useState(null);
-  const [editStandardDraft, setEditStandardDraft] = useState({
-    ccDisplay: '',
-    ccStandard: '',
-    ncaaNote: ''
-  });
+  const [editStandardDraft, setEditStandardDraft] = useState({ ccDisplay: '', ccStandard: '', ncaaNote: '' });
 
-  // ==========================================================================
-  // SECTION 4 • POST-MEET IMPORT, COMMIT & SID RECAP STATE
-  // ==========================================================================
-  const [postMeetName, setPostMeetName] = useState('Centennial Conference Outdoor Championships');
-  const [postMeetDate, setPostMeetDate] = useState('May 2, 2026');
+  // Section 4: Post-Meet & SID State
+  const [postMeetName, setPostMeetName] = useState('');
+  const [postMeetDate, setPostMeetDate] = useState(CURRENT_SEASON_YEAR);
   const [postMeetSeason, setPostMeetSeason] = useState('OUTDOOR');
   const [postMeetPaste, setPostMeetPaste] = useState('');
   const [stagedPostMarks, setStagedPostMarks] = useState([]);
@@ -1000,15 +997,13 @@ export default function App() {
   const [editStagedDraft, setEditStagedDraft] = useState({});
   const [committingPost, setCommittingPost] = useState(false);
   const [postCommitMessage, setPostCommitMessage] = useState('');
-  const [copiedRecap, setCopiedRecap] = useState(false);
 
-  // Global Athlete Search & Dossier Modal
+  // Global Athlete Search & Modal State
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedAthlete, setSelectedAthlete] = useState(null);
-  const [copiedHtml, setCopiedHtml] = useState(false);
 
   // ==========================================================================
-  // CHUNKED FIRESTORE WRITER (Saves ~20,000 marks in ~14 fast documents)
+  // CHUNKED FIRESTORE WRITER (Saves ~20,000 marks across safe sub-1MB batches)
   // ==========================================================================
   async function persistMasterChunksToFirebase(recordsList) {
     const cleanList = recordsList.map((rec) => {
@@ -1025,6 +1020,15 @@ export default function App() {
         previousBest,
         eventType,
         roundLabel,
+        qualIndicator,
+        diiiRankLabel,
+        diiiRankNum,
+        pairedPrelim,
+        roundDeltaStr,
+        roundImproved,
+        hasCompletedFinal,
+        isAdvancingPrelim,
+        relayRunners,
         ...clean
       } = rec;
       return clean;
@@ -1032,28 +1036,39 @@ export default function App() {
 
     const totalChunks = Math.max(1, Math.ceil(cleanList.length / CHUNK_SIZE));
     const existingChunkSnap = await getDocs(collection(db, CHUNKS_COLLECTION));
-    const batch = writeBatch(db);
 
-    for (let i = 0; i < totalChunks; i++) {
-      const slice = cleanList.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE);
-      batch.set(doc(db, CHUNKS_COLLECTION, `chunk_${i}`), {
-        chunkIndex: i,
-        totalChunks,
-        count: slice.length,
-        updatedAt: new Date().toISOString(),
-        records: slice
-      });
+    // Write chunks in small groups of 2 (~1,000 records per request) so each
+    // Firestore document stays <300 KB and each HTTP batch stays <1 MB.
+    const DOCS_PER_BATCH = 2;
+    for (let start = 0; start < totalChunks; start += DOCS_PER_BATCH) {
+      const batch = writeBatch(db);
+      const end = Math.min(totalChunks, start + DOCS_PER_BATCH);
+      for (let i = start; i < end; i++) {
+        const slice = cleanList.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE);
+        batch.set(doc(db, CHUNKS_COLLECTION, `chunk_${i}`), {
+          chunkIndex: i,
+          totalChunks,
+          count: slice.length,
+          updatedAt: new Date().toISOString(),
+          records: slice
+        });
+      }
+      await batch.commit();
     }
 
     // Delete any stale trailing chunk docs if totalChunks shrank
+    const staleDocs = [];
     existingChunkSnap.forEach((d) => {
       const m = d.id.match(/^chunk_(\d+)$/);
       if (m && Number(m[1]) >= totalChunks) {
-        batch.delete(doc(db, CHUNKS_COLLECTION, d.id));
+        staleDocs.push(d.id);
       }
     });
-
-    await batch.commit();
+    if (staleDocs.length > 0) {
+      const cleanupBatch = writeBatch(db);
+      staleDocs.forEach((docId) => cleanupBatch.delete(doc(db, CHUNKS_COLLECTION, docId)));
+      await cleanupBatch.commit();
+    }
   }
 
   // ==========================================================================
@@ -2652,7 +2667,6 @@ export default function App() {
                 { id: 'inmeet', label: '3. Live Meet Tracking', icon: Sparkles },
                 { id: 'postmeet', label: '4. Post-Meet & SID', icon: Award }
               ].map((nav) => {
-                const Icon = nav.icon;
                 const active = activeSection === nav.id;
                 return (
                   <button
@@ -2664,7 +2678,10 @@ export default function App() {
                         : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
-                    <Icon className={`h-3.5 w-3.5 ${active ? 'text-[#E87722]' : 'text-slate-400'}`} />
+                    {renderLucideIcon(
+                      nav.icon,
+                      `h-3.5 w-3.5 ${active ? 'text-[#E87722]' : 'text-slate-400'}`
+                    )}
                     {nav.label}
                   </button>
                 );
@@ -2969,7 +2986,6 @@ export default function App() {
                   { id: 'events', label: 'Events', icon: Layers },
                   { id: 'committed', label: 'Committed DB', icon: Database }
                 ].map((t) => {
-                  const Icon = t.icon;
                   const active = historyTab === t.id;
                   return (
                     <button
@@ -2981,7 +2997,7 @@ export default function App() {
                           : 'text-slate-600 hover:text-slate-900'
                       }`}
                     >
-                      <Icon className="h-3.5 w-3.5" />
+                      {renderLucideIcon(t.icon, 'h-3.5 w-3.5')}
                       {t.label}
                     </button>
                   );
@@ -4641,7 +4657,6 @@ export default function App() {
                   { id: 'lookup', label: 'Athlete Lookup', icon: Sparkles },
                   { id: 'standards', label: 'Qualifying Standards', icon: BookOpen }
                 ].map((t) => {
-                  const Icon = t.icon;
                   const active = inMeetTab === t.id;
                   return (
                     <button
@@ -4653,7 +4668,7 @@ export default function App() {
                           : 'text-slate-600 hover:text-slate-900'
                       }`}
                     >
-                      <Icon className="h-3.5 w-3.5" />
+                      {renderLucideIcon(t.icon, 'h-3.5 w-3.5')}
                       {t.label}
                     </button>
                   );
