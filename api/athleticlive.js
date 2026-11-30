@@ -26,20 +26,33 @@ export default async function handler(req, res) {
   const directTeamId = teamUrlMatch ? teamUrlMatch[1] : null;
 
   const headers = {
-    Accept: 'text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8',
+    Accept:
+      'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
+    'Accept-Language': 'en-US,en;q=0.9',
+    'Cache-Control': 'no-cache',
+    Pragma: 'no-cache',
+    Referer: `${portalOrigin}/`,
+    'Sec-Fetch-Dest': 'document',
+    'Sec-Fetch-Mode': 'navigate',
+    'Sec-Fetch-Site': 'same-origin',
+    'Upgrade-Insecure-Requests': '1',
     'User-Agent':
-      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36'
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36'
   };
 
-  async function safeFetchText(targetUrl, timeoutMs = 4500) {
+  async function safeFetchInfo(targetUrl, timeoutMs = 5500) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
-      const response = await fetch(targetUrl, { headers, signal: controller.signal });
-      if (!response.ok) return null;
-      return await response.text();
-    } catch (_) {
-      return null;
+      const response = await fetch(targetUrl, {
+        headers,
+        redirect: 'follow',
+        signal: controller.signal
+      });
+      const text = await response.text();
+      return { ok: response.ok, status: response.status, text };
+    } catch (err) {
+      return { ok: false, status: 0, text: '', err: err.message };
     } finally {
       clearTimeout(timer);
     }
@@ -271,11 +284,19 @@ export default async function handler(req, res) {
       seen: new Set()
     };
 
+    const diagnostics = {};
+
     // 1. Fetch meet overview HTML to discover teamId (if not in URL) and meet metadata
-    const meetHtml = await safeFetchText(`${portalOrigin}/meets/${meetId}`);
+    const meetRes = await safeFetchInfo(`${portalOrigin}/meets/${meetId}`);
+    const meetHtml = meetRes.ok ? meetRes.text : '';
+    diagnostics.meetStatus = meetRes.status;
+    diagnostics.meetLen = meetRes.text.length;
+    diagnostics.meetTitle = (meetRes.text.match(/<title[^>]*>([^<]*)<\/title>/i) || [])[1] || '';
+
     if (meetHtml) {
       parseRenderedAthleticLiveHtml(meetHtml, out);
       const ngState = extractNgState(meetHtml);
+      diagnostics.meetHasNgState = Boolean(ngState);
       if (ngState) harvestFromState(ngState, {}, out);
 
       if (!out.teamId) {
@@ -288,7 +309,19 @@ export default async function handler(req, res) {
 
     // 2. Fetch the dedicated team results SSR page (/meets/67372/teams/1613518)
     if (out.teamId) {
-      const teamHtml = await safeFetchText(`${portalOrigin}/meets/${meetId}/teams/${out.teamId}`);
+      const teamRes = await safeFetchInfo(`${portalOrigin}/meets/${meetId}/teams/${out.teamId}`);
+      const teamHtml = teamRes.ok ? teamRes.text : '';
+      diagnostics.teamStatus = teamRes.status;
+      diagnostics.teamLen = teamRes.text.length;
+      diagnostics.teamHasNgState = /id=["']ng-state["']/i.test(teamHtml);
+      diagnostics.sampleText = teamHtml
+        .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+        .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 280);
+
       if (teamHtml) {
         parseRenderedAthleticLiveHtml(teamHtml, out);
         const ngState = extractNgState(teamHtml);
@@ -301,8 +334,8 @@ export default async function handler(req, res) {
     // 3. Fallback to /reports/winners and /reports/records if results are still empty
     if (out.results.length === 0) {
       for (const reportPath of ['reports/winners', 'reports/records']) {
-        const repHtml = await safeFetchText(`${portalOrigin}/meets/${meetId}/${reportPath}`);
-        if (repHtml) parseRenderedAthleticLiveHtml(repHtml, out);
+        const repRes = await safeFetchInfo(`${portalOrigin}/meets/${meetId}/${reportPath}`);
+        if (repRes.ok && repRes.text) parseRenderedAthleticLiveHtml(repRes.text, out);
       }
     }
 
@@ -314,6 +347,7 @@ export default async function handler(req, res) {
       teamFound: Boolean(out.teamId || out.results.length > 0),
       teamId: out.teamId,
       teamName: out.teamName,
+      diagnostics,
       rawTeamPayload: {
         results: out.results
       }
