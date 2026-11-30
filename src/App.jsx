@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { initializeApp, getApps } from 'firebase/app';
+import { getAuth, signInAnonymously, onAuthStateChanged } from 'firebase/auth';
 import {
   getFirestore,
   collection,
@@ -42,7 +43,10 @@ import {
   ScanSearch,
   BookOpen,
   Cloud,
-  CloudOff
+  CloudOff,
+  ArrowUpDown,
+  ArrowUp,
+  ArrowDown
 } from 'lucide-react';
 
 // ============================================================================
@@ -59,10 +63,14 @@ const firebaseConfig = {
 };
 
 const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApps()[0];
+const auth = getAuth(app);
 const db = getFirestore(app);
 const CHUNKS_COLLECTION = 'performances_chunks';
 const PERF_COLLECTION = 'performances';
-const ROSTER_COLLECTION = 'roster';
+const ROSTER_COLLECTION = 'master_roster';
+const COMP_COLLECTION = 'master_competitions';
+const EVENTS_COLLECTION = 'master_events';
+const STANDARDS_COLLECTION = 'qual_standards';
 const CHUNK_SIZE = 1500;
 
 // ============================================================================
@@ -791,10 +799,44 @@ function computeRecordBook({
   return { rows, schoolRecord, freshmanRecord, ccQualifiersCount };
 }
 
+function toggleSortConfig(prev, key) {
+  if (prev.key === key) {
+    return { key, dir: prev.dir === 'asc' ? 'desc' : 'asc' };
+  }
+  return { key, dir: 'asc' };
+}
+
+function SortableHeader({ label, sortKey, sortConfig, onToggle, className = '' }) {
+  const active = sortConfig.key === sortKey;
+  return (
+    <th className={`px-4 py-2.5 select-none ${className}`}>
+      <button
+        type="button"
+        onClick={() => onToggle(sortKey)}
+        className={`inline-flex items-center gap-1 uppercase transition hover:text-[#002F6C] ${
+          active ? 'font-extrabold text-[#002F6C]' : ''
+        }`}
+      >
+        <span>{label}</span>
+        {active ? (
+          sortConfig.dir === 'asc' ? (
+            <ArrowUp className="h-3 w-3 text-[#E87722]" />
+          ) : (
+            <ArrowDown className="h-3 w-3 text-[#E87722]" />
+          )
+        ) : (
+          <ArrowUpDown className="h-3 w-3 opacity-40" />
+        )}
+      </button>
+    </th>
+  );
+}
+
 // ============================================================================
 // 3. MAIN COMMAND CENTER COMPONENT (4-PILLAR SWIMMING ARCHITECTURE)
 // ============================================================================
 export default function App() {
+  const [authUser, setAuthUser] = useState(null);
   const [performances, setPerformances] = useState([]);
   const [rosterOverrides, setRosterOverrides] = useState({}); // { athleteId: { name, gender, isActive } }
   const [eventsCatalog, setEventsCatalog] = useState(INITIAL_EVENTS_CATALOG);
@@ -828,24 +870,28 @@ export default function App() {
   const [rosterSearch, setRosterSearch] = useState('');
   const [rosterGenderFilter, setRosterGenderFilter] = useState('ALL');
   const [rosterActiveOnly, setRosterActiveOnly] = useState(false);
+  const [rosterSort, setRosterSort] = useState({ key: 'name', dir: 'asc' });
   const [editingRosterId, setEditingRosterId] = useState(null);
   const [editRosterDraft, setEditRosterDraft] = useState({ name: '', gender: 'M', isActive: true });
 
   // Competitions Sub-Tab State
   const [compSearch, setCompSearch] = useState('');
   const [compSeasonFilter, setCompSeasonFilter] = useState('ALL');
+  const [compSort, setCompSort] = useState({ key: 'meetName', dir: 'asc' });
   const [editingCompKey, setEditingCompKey] = useState(null);
   const [editCompDraft, setEditCompDraft] = useState({ meetName: '', meetDate: '', seasonType: 'OUTDOOR' });
 
   // Events Sub-Tab State
   const [eventsTabSeason, setEventsTabSeason] = useState('INDOOR');
   const [eventsTabGender, setEventsTabGender] = useState('M');
+  const [eventsSort, setEventsSort] = useState({ key: 'default', dir: 'asc' });
   const [editingEventKey, setEditingEventKey] = useState(null);
   const [editEventDraft, setEditEventDraft] = useState({ name: '', category: '', ccDisplay: '', ccStandard: '' });
 
   // Committed DB & Find Duplicates Scanner State
   const [dbSearch, setDbSearch] = useState('');
   const [dbSeasonFilter, setDbSeasonFilter] = useState('ALL');
+  const [dbSort, setDbSort] = useState({ key: 'meetDate', dir: 'desc' });
   const [dbPage, setDbPage] = useState(1);
   const [editingDbRowId, setEditingDbRowId] = useState(null);
   const [editDbDraft, setEditDbDraft] = useState({});
@@ -877,6 +923,14 @@ export default function App() {
   const [deckSearchQuery, setDeckSearchQuery] = useState('');
   const [standardsGender, setStandardsGender] = useState('M');
   const [standardsSeason, setStandardsSeason] = useState('OUTDOOR');
+  const [standardsSort, setStandardsSort] = useState({ key: 'default', dir: 'asc' });
+  const [showAllStandardEvents, setShowAllStandardEvents] = useState(true);
+  const [editingStandardKey, setEditingStandardKey] = useState(null);
+  const [editStandardDraft, setEditStandardDraft] = useState({
+    ccDisplay: '',
+    ccStandard: '',
+    ncaaNote: ''
+  });
 
   // ==========================================================================
   // SECTION 4 • POST-MEET IMPORT, COMMIT & SID RECAP STATE
@@ -948,7 +1002,8 @@ export default function App() {
 
   // ==========================================================================
   // MULTI-PATH FIRESTORE AUTO-DISCOVERY & LOADER
-  // Scans: performances_chunks -> performances -> historicalRecords -> artifacts/...
+  // Scans: performances_chunks, performances, master_roster, master_competitions,
+  //        master_events, qual_standards (+ legacy paths)
   // ==========================================================================
   async function fetchFromFirebase() {
     setLoading(true);
@@ -956,23 +1011,72 @@ export default function App() {
     setCloudSourceDetail('Scanning xctf-records...');
 
     try {
-      const [chunkSnap, perfSnap, histSnap, artifactSnap, rosterSnap] = await Promise.all([
+      const [
+        chunkSnap,
+        perfSnap,
+        histSnap,
+        artifactSnap,
+        rosterSnap,
+        legacyRosterSnap,
+        compSnap,
+        eventsSnap,
+        standardsSnap
+      ] = await Promise.all([
         getDocs(collection(db, CHUNKS_COLLECTION)).catch(() => null),
         getDocs(collection(db, PERF_COLLECTION)).catch(() => null),
         getDocs(collection(db, 'historicalRecords')).catch(() => null),
         getDocs(collection(db, 'artifacts', 'xctf-records', 'public', 'data', 'performances')).catch(
           () => null
         ),
-        getDocs(collection(db, ROSTER_COLLECTION)).catch(() => null)
+        getDocs(collection(db, ROSTER_COLLECTION)).catch(() => null),
+        getDocs(collection(db, 'roster')).catch(() => null),
+        getDocs(collection(db, COMP_COLLECTION)).catch(() => null),
+        getDocs(collection(db, EVENTS_COLLECTION)).catch(() => null),
+        getDocs(collection(db, STANDARDS_COLLECTION)).catch(() => null)
       ]);
 
       const overrides = {};
-      if (rosterSnap) {
-        rosterSnap.forEach((d) => {
+      if (legacyRosterSnap) {
+        legacyRosterSnap.forEach((d) => {
           overrides[d.id] = d.data();
         });
       }
+      if (rosterSnap) {
+        rosterSnap.forEach((d) => {
+          overrides[d.id] = { ...(overrides[d.id] || {}), ...d.data() };
+        });
+      }
       setRosterOverrides(overrides);
+
+      // Merge any saved master_events & qual_standards overrides into eventsCatalog
+      const savedEventsMap = new Map();
+      if (eventsSnap && !eventsSnap.empty) {
+        eventsSnap.forEach((d) => {
+          const data = d.data();
+          if (data?.gender && data?.eventId) {
+            savedEventsMap.set(`${data.gender}-${data.eventId}`, data);
+          }
+        });
+      }
+      const savedStandardsMap = new Map();
+      if (standardsSnap && !standardsSnap.empty) {
+        standardsSnap.forEach((d) => {
+          const data = d.data();
+          if (data?.gender && data?.eventId) {
+            savedStandardsMap.set(`${data.gender}-${data.eventId}`, data);
+          }
+        });
+      }
+      if (savedEventsMap.size > 0 || savedStandardsMap.size > 0) {
+        setEventsCatalog((prev) =>
+          prev.map((ev) => {
+            const key = `${ev.gender}-${ev.eventId}`;
+            const evOv = savedEventsMap.get(key) || {};
+            const stdOv = savedStandardsMap.get(key) || {};
+            return { ...ev, ...evOv, ...stdOv };
+          })
+        );
+      }
 
       const mergedById = new Map();
       const sourcesFound = [];
@@ -1031,8 +1135,14 @@ export default function App() {
         setPerformances(loaded);
         setIsFallbackMode(false);
         setCloudStatus('synced');
+        const extraCollections = [
+          Object.keys(overrides).length > 0 ? 'master_roster' : null,
+          compSnap && !compSnap.empty ? 'master_competitions' : null,
+          savedEventsMap.size > 0 ? 'master_events' : null,
+          savedStandardsMap.size > 0 ? 'qual_standards' : null
+        ].filter(Boolean);
         setCloudSourceDetail(
-          `Cloud Synced • ${loaded.length.toLocaleString()} marks (${sourcesFound.join(' + ')})`
+          `Cloud Synced • ${loaded.length.toLocaleString()} marks (${[...sourcesFound, ...extraCollections].join(' + ')})`
         );
       } else {
         setPerformances(
@@ -1063,7 +1173,26 @@ export default function App() {
   }
 
   useEffect(() => {
-    fetchFromFirebase();
+    let mounted = true;
+    const unsubscribe = onAuthStateChanged(auth, (user) => {
+      if (!mounted) return;
+      setAuthUser(user);
+      if (user) {
+        fetchFromFirebase();
+      }
+    });
+
+    signInAnonymously(auth).catch((err) => {
+      if (!mounted) return;
+      setCloudStatus('error');
+      setCloudSourceDetail(`Auth Error (Enable Anonymous Auth in Firebase Console): ${err.message}`);
+      fetchFromFirebase();
+    });
+
+    return () => {
+      mounted = false;
+      unsubscribe();
+    };
   }, []);
 
   // Effective performances incorporating live rosterOverrides
@@ -1084,35 +1213,30 @@ export default function App() {
   const masterRosterList = useMemo(() => {
     const byId = new Map();
     effectivePerformances.forEach((p) => {
-      if (!p.name) return;
-      const key = p.athleteId || normalizeNameKey(p.name);
-      const ov = rosterOverrides[key];
-      const existing = byId.get(key);
-      if (!existing) {
+      const key = p.athleteId || p.name;
+      if (!key) return;
+      if (!byId.has(key)) {
         byId.set(key, {
           athleteId: key,
-          name: ov?.name || p.name,
-          gender: ov?.gender || p.gender || 'M',
-          isActive: ov?.isActive !== undefined ? Boolean(ov.isActive) : Boolean(p.isActive)
+          name: p.name,
+          gender: p.gender || 'M',
+          isActive: Boolean(p.isActive)
         });
-      } else if (ov?.isActive === undefined && p.isActive) {
-        existing.isActive = true;
+      } else if (p.isActive) {
+        byId.get(key).isActive = true;
       }
     });
-
-    // Also include any standalone entries in rosterOverrides
-    Object.entries(rosterOverrides).forEach(([id, ov]) => {
-      if (!byId.has(id) && ov?.name) {
-        byId.set(id, {
-          athleteId: id,
+    Object.entries(rosterOverrides).forEach(([athleteId, ov]) => {
+      if (!byId.has(athleteId) && ov?.name) {
+        byId.set(athleteId, {
+          athleteId,
           name: ov.name,
           gender: ov.gender || 'M',
           isActive: Boolean(ov.isActive)
         });
       }
     });
-
-    return Array.from(byId.values()).sort((a, b) => a.name.localeCompare(b.name));
+    return Array.from(byId.values());
   }, [effectivePerformances, rosterOverrides]);
 
   const rosterByName = useMemo(() => {
@@ -1128,18 +1252,29 @@ export default function App() {
     [masterRosterList]
   );
 
-  // Filtered Master Roster for Section 1 -> Master Roster sub-tab
+  // Filtered & Sorted Master Roster for Section 1 -> Master Roster sub-tab
   const filteredMasterRoster = useMemo(() => {
     const q = rosterSearch.trim().toLowerCase();
-    return masterRosterList.filter((a) => {
+    const list = masterRosterList.filter((a) => {
       if (rosterGenderFilter !== 'ALL' && a.gender !== rosterGenderFilter) return false;
       if (rosterActiveOnly && !a.isActive) return false;
       if (q && !String(a.name || '').toLowerCase().includes(q)) return false;
       return true;
     });
-  }, [masterRosterList, rosterSearch, rosterGenderFilter, rosterActiveOnly]);
 
-  // Deduplicated & Filtered Competitions List for Section 1 -> Competitions sub-tab
+    const mult = rosterSort.dir === 'asc' ? 1 : -1;
+    return [...list].sort((a, b) => {
+      if (rosterSort.key === 'gender') {
+        return mult * String(a.gender).localeCompare(String(b.gender));
+      }
+      if (rosterSort.key === 'isActive') {
+        return mult * (Number(Boolean(b.isActive)) - Number(Boolean(a.isActive)));
+      }
+      return mult * String(a.name || '').localeCompare(String(b.name || ''));
+    });
+  }, [masterRosterList, rosterSearch, rosterGenderFilter, rosterActiveOnly, rosterSort]);
+
+  // Deduplicated, Filtered & Sorted Competitions List for Section 1 -> Competitions sub-tab
   const filteredCompetitions = useMemo(() => {
     const q = compSearch.trim().toLowerCase();
     const byKey = new Map();
@@ -1153,20 +1288,54 @@ export default function App() {
         byKey.set(key, { key, meetName, meetDate, seasonType });
       }
     });
-    return Array.from(byKey.values())
-      .filter((m) => {
-        if (compSeasonFilter !== 'ALL' && m.seasonType !== compSeasonFilter) return false;
-        if (
-          q &&
-          !m.meetName.toLowerCase().includes(q) &&
-          !m.meetDate.toLowerCase().includes(q)
-        ) {
-          return false;
+    const list = Array.from(byKey.values()).filter((m) => {
+      if (compSeasonFilter !== 'ALL' && m.seasonType !== compSeasonFilter) return false;
+      if (
+        q &&
+        !m.meetName.toLowerCase().includes(q) &&
+        !m.meetDate.toLowerCase().includes(q)
+      ) {
+        return false;
+      }
+      return true;
+    });
+
+    const mult = compSort.dir === 'asc' ? 1 : -1;
+    return list.sort((a, b) => {
+      if (compSort.key === 'meetDate') {
+        const da = Date.parse(a.meetDate);
+        const dbDate = Date.parse(b.meetDate);
+        if (Number.isFinite(da) && Number.isFinite(dbDate)) {
+          return mult * (da - dbDate);
         }
-        return true;
-      })
-      .sort((a, b) => a.meetName.localeCompare(b.meetName));
-  }, [effectivePerformances, compSearch, compSeasonFilter]);
+        return mult * a.meetDate.localeCompare(b.meetDate);
+      }
+      if (compSort.key === 'seasonType') {
+        return mult * a.seasonType.localeCompare(b.seasonType);
+      }
+      return mult * a.meetName.localeCompare(b.meetName);
+    });
+  }, [effectivePerformances, compSearch, compSeasonFilter, compSort]);
+
+  // Filtered & Sorted Events List for Section 1 -> Events sub-tab
+  const sortedMasterEvents = useMemo(() => {
+    const list = eventsCatalog.filter(
+      (ev) => ev.gender === eventsTabGender && ev.season === eventsTabSeason
+    );
+    if (eventsSort.key === 'default') return list;
+    const mult = eventsSort.dir === 'asc' ? 1 : -1;
+    return [...list].sort((a, b) => {
+      if (eventsSort.key === 'category') {
+        return mult * String(a.category || '').localeCompare(String(b.category || ''));
+      }
+      if (eventsSort.key === 'ccStandard') {
+        const va = Number(a.ccStandard || 0);
+        const vb = Number(b.ccStandard || 0);
+        return mult * (va - vb);
+      }
+      return mult * String(a.name || '').localeCompare(String(b.name || ''));
+    });
+  }, [eventsCatalog, eventsTabGender, eventsTabSeason, eventsSort]);
 
   // ==========================================================================
   // SECTION 1 ACTIONS: ROSTER TOGGLE, INLINE CRUD, DUPLICATE SCANNER
@@ -1242,6 +1411,10 @@ export default function App() {
   async function handleSaveCompetitionEdit(comp) {
     const nextName = editCompDraft.meetName.trim();
     if (!nextName) return;
+    const compDocId = `${nextName}|${editCompDraft.meetDate.trim()}|${editCompDraft.seasonType}`.replace(
+      /[\/\\#?[\]]/g,
+      '_'
+    );
     const matching = performances.filter(
       (p) =>
         String(p.meetName || '').trim() === comp.meetName &&
@@ -1260,19 +1433,29 @@ export default function App() {
     );
     setPerformances(nextPerformances);
     setEditingCompKey(null);
-    if (!isFallbackMode && matching.length > 0) {
-      setCloudStatus('syncing');
-      try {
+    setCloudStatus('syncing');
+    try {
+      await setDoc(
+        doc(db, COMP_COLLECTION, compDocId),
+        {
+          meetName: nextName,
+          meetDate: editCompDraft.meetDate.trim(),
+          seasonType: editCompDraft.seasonType
+        },
+        { merge: true }
+      );
+      if (!isFallbackMode && matching.length > 0) {
         await persistMasterChunksToFirebase(nextPerformances);
-        setCloudStatus('synced');
-      } catch (err) {
-        setCloudStatus('error');
-        setCloudSourceDetail(`Sync Error: ${err.message}`);
       }
+      setCloudStatus('synced');
+    } catch (err) {
+      setCloudStatus('error');
+      setCloudSourceDetail(`Sync Error: ${err.message}`);
     }
   }
 
   async function handleDeleteCompetition(comp) {
+    const compDocId = comp.key.replace(/[\/\\#?[\]]/g, '_');
     const matching = performances.filter(
       (p) =>
         String(p.meetName || '').trim() === comp.meetName &&
@@ -1281,43 +1464,167 @@ export default function App() {
     );
     const remaining = performances.filter((p) => !matching.some((m) => m.id === p.id));
     setPerformances(remaining);
-    if (!isFallbackMode && matching.length > 0) {
-      setCloudStatus('syncing');
-      try {
+    setCloudStatus('syncing');
+    try {
+      await deleteDoc(doc(db, COMP_COLLECTION, compDocId)).catch(() => {});
+      if (!isFallbackMode && matching.length > 0) {
         await persistMasterChunksToFirebase(remaining);
-        setCloudStatus('synced');
-      } catch (err) {
-        setCloudStatus('error');
-        setCloudSourceDetail(`Delete Error: ${err.message}`);
       }
+      setCloudStatus('synced');
+    } catch (err) {
+      setCloudStatus('error');
+      setCloudSourceDetail(`Delete Error: ${err.message}`);
     }
   }
 
-  // Events Inline Edit / Delete
-  function handleSaveEventEdit(ev) {
+  // Events & Qualifying Standards Inline Edit / Delete -> Persists to master_events & qual_standards
+  async function handleSaveEventEdit(ev) {
     const nextName = editEventDraft.name.trim();
     if (!nextName) return;
     const parsedStd = parseFloat(editEventDraft.ccStandard);
+    const updatedEvent = {
+      ...ev,
+      name: nextName,
+      category: editEventDraft.category || ev.category,
+      ccDisplay: editEventDraft.ccDisplay.trim() || null,
+      ccStandard: Number.isFinite(parsedStd) && parsedStd > 0 ? parsedStd : null
+    };
     setEventsCatalog((prev) =>
       prev.map((item) =>
-        item.gender === ev.gender && item.eventId === ev.eventId
-          ? {
-              ...item,
-              name: nextName,
-              category: editEventDraft.category || item.category,
-              ccDisplay: editEventDraft.ccDisplay.trim() || undefined,
-              ccStandard: Number.isFinite(parsedStd) && parsedStd > 0 ? parsedStd : undefined
-            }
-          : item
+        item.gender === ev.gender && item.eventId === ev.eventId ? updatedEvent : item
       )
     );
     setEditingEventKey(null);
+    const docId = `${ev.gender}_${ev.eventId}`;
+    setCloudStatus('syncing');
+    try {
+      await setDoc(
+        doc(db, EVENTS_COLLECTION, docId),
+        {
+          eventId: ev.eventId,
+          gender: ev.gender,
+          season: ev.season,
+          name: updatedEvent.name,
+          category: updatedEvent.category,
+          type: ev.type
+        },
+        { merge: true }
+      );
+      await setDoc(
+        doc(db, STANDARDS_COLLECTION, docId),
+        {
+          eventId: ev.eventId,
+          gender: ev.gender,
+          season: ev.season,
+          ccDisplay: updatedEvent.ccDisplay,
+          ccStandard: updatedEvent.ccStandard
+        },
+        { merge: true }
+      );
+      setCloudStatus('synced');
+    } catch (err) {
+      setCloudStatus('error');
+      setCloudSourceDetail(`Sync Error: ${err.message}`);
+    }
   }
 
-  function handleDeleteEvent(ev) {
+  async function handleDeleteEvent(ev) {
     setEventsCatalog((prev) =>
       prev.filter((item) => !(item.gender === ev.gender && item.eventId === ev.eventId))
     );
+    const docId = `${ev.gender}_${ev.eventId}`;
+    try {
+      await deleteDoc(doc(db, EVENTS_COLLECTION, docId)).catch(() => {});
+      await deleteDoc(doc(db, STANDARDS_COLLECTION, docId)).catch(() => {});
+    } catch (_) {}
+  }
+
+  // Inline Save / Clear for 2026-27 Qualifying Standards -> Persists directly to qual_standards
+  async function handleSaveStandardEdit(ev) {
+    const rawDisplay = editStandardDraft.ccDisplay.trim();
+    const rawNumeric = parseFloat(editStandardDraft.ccStandard);
+    let resolvedNumeric = Number.isFinite(rawNumeric) && rawNumeric > 0 ? rawNumeric : null;
+
+    // Auto-derive numeric threshold from display string if numeric field is left blank
+    if (resolvedNumeric === null && rawDisplay) {
+      const parsed = parseMarkValue(rawDisplay, ev.type || 'TRACK');
+      if (parsed && Number.isFinite(parsed.sortValue) && parsed.sortValue > 0) {
+        resolvedNumeric = parsed.sortValue;
+      }
+    }
+
+    const updatedEvent = {
+      ...ev,
+      ccDisplay: rawDisplay || null,
+      ccStandard: resolvedNumeric,
+      ncaaNote: editStandardDraft.ncaaNote.trim() || null
+    };
+
+    setEventsCatalog((prev) =>
+      prev.map((item) =>
+        item.gender === ev.gender && item.eventId === ev.eventId ? updatedEvent : item
+      )
+    );
+    setEditingStandardKey(null);
+
+    const docId = `${ev.gender}_${ev.eventId}`;
+    setCloudStatus('syncing');
+    try {
+      await setDoc(
+        doc(db, STANDARDS_COLLECTION, docId),
+        {
+          eventId: ev.eventId,
+          gender: ev.gender,
+          season: ev.season,
+          ccDisplay: updatedEvent.ccDisplay,
+          ccStandard: updatedEvent.ccStandard,
+          ncaaNote: updatedEvent.ncaaNote
+        },
+        { merge: true }
+      );
+      setCloudStatus('synced');
+    } catch (err) {
+      setCloudStatus('error');
+      setCloudSourceDetail(`Standard Save Error: ${err.message}`);
+    }
+  }
+
+  async function handleClearStandard(ev) {
+    const updatedEvent = {
+      ...ev,
+      ccDisplay: null,
+      ccStandard: null,
+      ncaaNote: null
+    };
+    setEventsCatalog((prev) =>
+      prev.map((item) =>
+        item.gender === ev.gender && item.eventId === ev.eventId ? updatedEvent : item
+      )
+    );
+    if (editingStandardKey === `${ev.gender}-${ev.eventId}`) {
+      setEditingStandardKey(null);
+    }
+
+    const docId = `${ev.gender}_${ev.eventId}`;
+    setCloudStatus('syncing');
+    try {
+      await setDoc(
+        doc(db, STANDARDS_COLLECTION, docId),
+        {
+          eventId: ev.eventId,
+          gender: ev.gender,
+          season: ev.season,
+          ccDisplay: null,
+          ccStandard: null,
+          ncaaNote: null
+        },
+        { merge: true }
+      );
+      setCloudStatus('synced');
+    } catch (err) {
+      setCloudStatus('error');
+      setCloudSourceDetail(`Standard Clear Error: ${err.message}`);
+    }
   }
 
   // Import & Reconcile Staged Rows (Sheets TSV or Pre-TFRRS Archival)
@@ -1364,46 +1671,44 @@ export default function App() {
       return;
     }
     setSyncingSheets(true);
-    setCloudStatus('syncing');
+    setSheetsSyncProgress(
+      `Preparing ${parsedImportRows.length.toLocaleString()} reconciled rows for Firestore...`
+    );
     try {
-      setSheetsSyncProgress(
-        `Merging ${parsedImportRows.length.toLocaleString()} rows & writing chunked packs to Firebase...`
-      );
       const baseMap = new Map();
       if (!isFallbackMode) {
         performances.forEach((p) => baseMap.set(p.id, p));
       }
-      parsedImportRows.forEach((rec) => {
-        const { resolvedAthleteId, matchedName, isReconciled, ...fields } = rec;
-        baseMap.set(rec.id, {
-          ...fields,
-          athleteId: resolvedAthleteId || fields.athleteId,
-          name: matchedName || fields.name
-        });
+      parsedImportRows.forEach((row) => {
+        const nextRow = {
+          ...row,
+          athleteId: row.resolvedAthleteId || row.athleteId,
+          name: row.matchedName || row.name
+        };
+        baseMap.set(nextRow.id, nextRow);
       });
 
       const mergedAll = Array.from(baseMap.values());
       await persistMasterChunksToFirebase(mergedAll);
 
       setSheetsSyncProgress(
-        `✓ Synced ${parsedImportRows.length.toLocaleString()} marks (${mergedAll.length.toLocaleString()} total in xctf-records)!`
+        `✓ Synced ${parsedImportRows.length.toLocaleString()} rows (${mergedAll.length.toLocaleString()} total in DB)!`
       );
       setSheetsPasteText('');
       setPreTfrrsText('');
       setAliasOverrides({});
       await fetchFromFirebase();
     } catch (err) {
-      setCloudStatus('error');
-      setSheetsSyncProgress(`Upload Error: ${err.message}`);
+      setSheetsSyncProgress(`Sync Error: ${err.message}`);
     } finally {
       setSyncingSheets(false);
     }
   }
 
-  // Committed DB Filtering, Inline Edit, Delete & Find Duplicates Scanner
+  // Committed DB Filtering, Sorting, Inline Edit, Delete & Find Duplicates Scanner
   const filteredCommittedDb = useMemo(() => {
     const q = dbSearch.trim().toLowerCase();
-    return effectivePerformances.filter((p) => {
+    const list = effectivePerformances.filter((p) => {
       if (dbSeasonFilter !== 'ALL' && p.seasonType !== dbSeasonFilter) return false;
       if (
         q &&
@@ -1417,7 +1722,43 @@ export default function App() {
       }
       return true;
     });
-  }, [effectivePerformances, dbSearch, dbSeasonFilter]);
+
+    const mult = dbSort.dir === 'asc' ? 1 : -1;
+    return [...list].sort((a, b) => {
+      if (dbSort.key === 'meetDate') {
+        const da = Date.parse(a.meetDate);
+        const dbDate = Date.parse(b.meetDate);
+        if (Number.isFinite(da) && Number.isFinite(dbDate)) {
+          return mult * (da - dbDate);
+        }
+        return mult * String(a.meetDate || '').localeCompare(String(b.meetDate || ''));
+      }
+      if (dbSort.key === 'name') {
+        return mult * String(a.name || '').localeCompare(String(b.name || ''));
+      }
+      if (dbSort.key === 'gender') {
+        return mult * String(a.gender || '').localeCompare(String(b.gender || ''));
+      }
+      if (dbSort.key === 'seasonType') {
+        return mult * String(a.seasonType || '').localeCompare(String(b.seasonType || ''));
+      }
+      if (dbSort.key === 'eventName') {
+        return mult * String(a.eventName || '').localeCompare(String(b.eventName || ''));
+      }
+      if (dbSort.key === 'sortValue') {
+        return mult * (Number(a.sortValue || 0) - Number(b.sortValue || 0));
+      }
+      if (dbSort.key === 'meetName') {
+        return mult * String(a.meetName || '').localeCompare(String(b.meetName || ''));
+      }
+      if (dbSort.key === 'place') {
+        const pa = parseInt(String(a.place || '').replace(/[^\d]/g, ''), 10) || 9999;
+        const pb = parseInt(String(b.place || '').replace(/[^\d]/g, ''), 10) || 9999;
+        return mult * (pa - pb);
+      }
+      return 0;
+    });
+  }, [effectivePerformances, dbSearch, dbSeasonFilter, dbSort]);
 
   // Find Duplicates Scanner: clusters by (Athlete + Event + Date)
   const duplicateClusters = useMemo(() => {
@@ -1726,14 +2067,15 @@ export default function App() {
 
   // 2026-27 Centennial Qualifying Standards Matrix (Sub-Tab 3 in In-Meet)
   const standardsMatrixRows = useMemo(() => {
-    return eventsCatalog
+    const base = eventsCatalog
       .filter(
         (ev) =>
           ev.gender === standardsGender &&
           ev.season === standardsSeason &&
-          Number.isFinite(Number(ev.ccStandard))
+          (showAllStandardEvents || Number.isFinite(Number(ev.ccStandard)))
       )
       .map((ev) => {
+        const hasStandard = Number.isFinite(Number(ev.ccStandard)) && Number(ev.ccStandard) > 0;
         const isDesc = ev.type === 'FIELD' || ev.type === 'MULTI';
         const season2026Marks = effectivePerformances
           .filter(
@@ -1750,19 +2092,23 @@ export default function App() {
         const leader = season2026Marks[0] || null;
         const qualifiedAthletes = [];
         const seen = new Set();
-        season2026Marks.forEach((m) => {
-          const meets = isDesc ? m.sortValue >= ev.ccStandard : m.sortValue <= ev.ccStandard;
-          if (meets && !seen.has(m.athleteId || m.name)) {
-            seen.add(m.athleteId || m.name);
-            qualifiedAthletes.push(m);
-          }
-        });
+        if (hasStandard) {
+          season2026Marks.forEach((m) => {
+            const meets = isDesc ? m.sortValue >= ev.ccStandard : m.sortValue <= ev.ccStandard;
+            if (meets && !seen.has(m.athleteId || m.name)) {
+              seen.add(m.athleteId || m.name);
+              qualifiedAthletes.push(m);
+            }
+          });
+        }
 
         let gapLabel = '—';
+        let gapNumeric = null;
         let leaderMeets = false;
-        if (leader) {
+        if (leader && hasStandard) {
           const diff = Number((leader.sortValue - ev.ccStandard).toFixed(2));
           leaderMeets = isDesc ? leader.sortValue >= ev.ccStandard : leader.sortValue <= ev.ccStandard;
+          gapNumeric = isDesc ? -diff : diff;
           gapLabel = isDesc
             ? `${diff >= 0 ? '+' : ''}${diff.toFixed(2)}m`
             : `${diff <= 0 ? '' : '+'}${diff.toFixed(2)}s`;
@@ -1770,13 +2116,47 @@ export default function App() {
 
         return {
           ...ev,
+          hasStandard,
           leader,
           leaderMeets,
           gapLabel,
+          gapNumeric,
           qualifiedAthletes
         };
       });
-  }, [eventsCatalog, standardsGender, standardsSeason, effectivePerformances]);
+
+    if (standardsSort.key === 'default') return base;
+    const mult = standardsSort.dir === 'asc' ? 1 : -1;
+    return [...base].sort((a, b) => {
+      if (standardsSort.key === 'name') {
+        return mult * a.name.localeCompare(b.name);
+      }
+      if (standardsSort.key === 'ccStandard') {
+        return mult * (Number(a.ccStandard || 0) - Number(b.ccStandard || 0));
+      }
+      if (standardsSort.key === 'leader') {
+        const la = a.leader ? a.leader.name : 'zzz';
+        const lb = b.leader ? b.leader.name : 'zzz';
+        return mult * la.localeCompare(lb);
+      }
+      if (standardsSort.key === 'gap') {
+        const ga = a.gapNumeric !== null ? a.gapNumeric : 999999;
+        const gb = b.gapNumeric !== null ? b.gapNumeric : 999999;
+        return mult * (ga - gb);
+      }
+      if (standardsSort.key === 'qualified') {
+        return mult * (b.qualifiedAthletes.length - a.qualifiedAthletes.length);
+      }
+      return 0;
+    });
+  }, [
+    eventsCatalog,
+    standardsGender,
+    standardsSeason,
+    effectivePerformances,
+    standardsSort,
+    showAllStandardEvents
+  ]);
 
   // ==========================================================================
   // SECTION 4 COMPUTATIONS (POST-MEET IMPORT, COMMIT & SID RECAP)
@@ -2611,9 +2991,24 @@ export default function App() {
                   <table className="w-full text-left text-xs">
                     <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase text-slate-500">
                       <tr>
-                        <th className="px-4 py-2.5">Name</th>
-                        <th className="px-4 py-2.5">Gender</th>
-                        <th className="px-4 py-2.5">Active</th>
+                        <SortableHeader
+                          label="Name"
+                          sortKey="name"
+                          sortConfig={rosterSort}
+                          onToggle={(k) => setRosterSort((prev) => toggleSortConfig(prev, k))}
+                        />
+                        <SortableHeader
+                          label="Gender"
+                          sortKey="gender"
+                          sortConfig={rosterSort}
+                          onToggle={(k) => setRosterSort((prev) => toggleSortConfig(prev, k))}
+                        />
+                        <SortableHeader
+                          label="Active"
+                          sortKey="isActive"
+                          sortConfig={rosterSort}
+                          onToggle={(k) => setRosterSort((prev) => toggleSortConfig(prev, k))}
+                        />
                         <th className="px-4 py-2.5 text-right">Actions</th>
                       </tr>
                     </thead>
@@ -2767,9 +3162,24 @@ export default function App() {
                   <table className="w-full text-left text-xs">
                     <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase text-slate-500">
                       <tr>
-                        <th className="px-4 py-2.5">Meet Name</th>
-                        <th className="px-4 py-2.5">Meet Date</th>
-                        <th className="px-4 py-2.5">Season</th>
+                        <SortableHeader
+                          label="Meet Name"
+                          sortKey="meetName"
+                          sortConfig={compSort}
+                          onToggle={(k) => setCompSort((prev) => toggleSortConfig(prev, k))}
+                        />
+                        <SortableHeader
+                          label="Meet Date"
+                          sortKey="meetDate"
+                          sortConfig={compSort}
+                          onToggle={(k) => setCompSort((prev) => toggleSortConfig(prev, k))}
+                        />
+                        <SortableHeader
+                          label="Season"
+                          sortKey="seasonType"
+                          sortConfig={compSort}
+                          onToggle={(k) => setCompSort((prev) => toggleSortConfig(prev, k))}
+                        />
                         <th className="px-4 py-2.5 text-right">Actions</th>
                       </tr>
                     </thead>
@@ -2922,18 +3332,29 @@ export default function App() {
                   <table className="w-full text-left text-xs">
                     <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase text-slate-500">
                       <tr>
-                        <th className="px-4 py-2.5">Event Name</th>
-                        <th className="px-4 py-2.5">Group</th>
-                        <th className="px-4 py-2.5">2026–27 CC Standard</th>
+                        <SortableHeader
+                          label="Event Name"
+                          sortKey="name"
+                          sortConfig={eventsSort}
+                          onToggle={(k) => setEventsSort((prev) => toggleSortConfig(prev, k))}
+                        />
+                        <SortableHeader
+                          label="Group"
+                          sortKey="category"
+                          sortConfig={eventsSort}
+                          onToggle={(k) => setEventsSort((prev) => toggleSortConfig(prev, k))}
+                        />
+                        <SortableHeader
+                          label="2026–27 CC Standard"
+                          sortKey="ccStandard"
+                          sortConfig={eventsSort}
+                          onToggle={(k) => setEventsSort((prev) => toggleSortConfig(prev, k))}
+                        />
                         <th className="px-4 py-2.5 text-right">Actions</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {eventsCatalog
-                        .filter(
-                          (ev) => ev.gender === eventsTabGender && ev.season === eventsTabSeason
-                        )
-                        .map((ev) => {
+                      {sortedMasterEvents.map((ev) => {
                           const evKey = `${ev.gender}-${ev.eventId}`;
                           const isEditing = editingEventKey === evKey;
                           return (
@@ -3201,15 +3622,87 @@ export default function App() {
                     <table className="w-full text-left text-xs">
                       <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase text-slate-500">
                         <tr>
-                          <th className="px-3 py-2.5">Date</th>
-                          <th className="px-3 py-2.5">Athlete</th>
-                          <th className="px-3 py-2.5">Gender</th>
-                          <th className="px-3 py-2.5">Season</th>
-                          <th className="px-3 py-2.5">Event</th>
-                          <th className="px-3 py-2.5">Mark</th>
+                          <SortableHeader
+                            label="Date"
+                            sortKey="meetDate"
+                            sortConfig={dbSort}
+                            onToggle={(k) => {
+                              setDbSort((prev) => toggleSortConfig(prev, k));
+                              setDbPage(1);
+                            }}
+                            className="px-3"
+                          />
+                          <SortableHeader
+                            label="Athlete"
+                            sortKey="name"
+                            sortConfig={dbSort}
+                            onToggle={(k) => {
+                              setDbSort((prev) => toggleSortConfig(prev, k));
+                              setDbPage(1);
+                            }}
+                            className="px-3"
+                          />
+                          <SortableHeader
+                            label="Gender"
+                            sortKey="gender"
+                            sortConfig={dbSort}
+                            onToggle={(k) => {
+                              setDbSort((prev) => toggleSortConfig(prev, k));
+                              setDbPage(1);
+                            }}
+                            className="px-3"
+                          />
+                          <SortableHeader
+                            label="Season"
+                            sortKey="seasonType"
+                            sortConfig={dbSort}
+                            onToggle={(k) => {
+                              setDbSort((prev) => toggleSortConfig(prev, k));
+                              setDbPage(1);
+                            }}
+                            className="px-3"
+                          />
+                          <SortableHeader
+                            label="Event"
+                            sortKey="eventName"
+                            sortConfig={dbSort}
+                            onToggle={(k) => {
+                              setDbSort((prev) => toggleSortConfig(prev, k));
+                              setDbPage(1);
+                            }}
+                            className="px-3"
+                          />
+                          <SortableHeader
+                            label="Mark"
+                            sortKey="sortValue"
+                            sortConfig={dbSort}
+                            onToggle={(k) => {
+                              setDbSort((prev) => toggleSortConfig(prev, k));
+                              setDbPage(1);
+                            }}
+                            className="px-3"
+                          />
                           <th className="px-3 py-2.5">Wind</th>
-                          <th className="px-3 py-2.5">Meet</th>
-                          <th className="px-3 py-2.5">Place</th>
+                          <SortableHeader
+                            label="Meet"
+                            sortKey="meetName"
+                            sortConfig={dbSort}
+                            onToggle={(k) => {
+                              setDbSort((prev) => toggleSortConfig(prev, k));
+                              setDbPage(1);
+                            }}
+                            className="px-3"
+                          />
+                          <SortableHeader
+                            label="Place"
+                            sortKey="place"
+                            sortConfig={dbSort}
+                            onToggle={(k) => {
+                              setDbSort((prev) => toggleSortConfig(prev, k));
+                              setDbPage(1);
+                            }}
+                            className="px-3"
+                          />
                           <th className="px-3 py-2.5 text-right">Actions</th>
                         </tr>
                       </thead>
@@ -4193,12 +4686,23 @@ export default function App() {
                       Status
                     </h3>
                     <p className="text-[11px] text-slate-500">
-                      Compares wind-legal 2026 Gettysburg leaders against automatic Centennial
-                      Conference championship standards
+                      Edit, add, or clear standards inline to save to <code>qual_standards</code> and
+                      recalculate Record Book deltas immediately
                     </p>
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      onClick={() => setShowAllStandardEvents((v) => !v)}
+                      className={`rounded-lg border px-2.5 py-1 text-xs font-bold transition ${
+                        showAllStandardEvents
+                          ? 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                          : 'border-emerald-300 bg-emerald-50 text-emerald-800'
+                      }`}
+                    >
+                      {showAllStandardEvents ? 'Showing All Events' : 'With Standard Only'}
+                    </button>
+
                     <div className="inline-flex rounded-lg bg-slate-200/70 p-0.5 text-xs">
                       {[
                         { id: 'M', label: "Men's" },
@@ -4206,7 +4710,10 @@ export default function App() {
                       ].map((g) => (
                         <button
                           key={g.id}
-                          onClick={() => setStandardsGender(g.id)}
+                          onClick={() => {
+                            setStandardsGender(g.id);
+                            setEditingStandardKey(null);
+                          }}
                           className={`rounded-md px-3 py-1 font-bold ${
                             standardsGender === g.id ? 'bg-[#002F6C] text-white' : 'text-slate-600'
                           }`}
@@ -4220,7 +4727,10 @@ export default function App() {
                       {['INDOOR', 'OUTDOOR'].map((s) => (
                         <button
                           key={s}
-                          onClick={() => setStandardsSeason(s)}
+                          onClick={() => {
+                            setStandardsSeason(s);
+                            setEditingStandardKey(null);
+                          }}
                           className={`rounded-md px-3 py-1 font-bold ${
                             standardsSeason === s ? 'bg-[#E87722] text-white' : 'text-slate-600'
                           }`}
@@ -4236,356 +4746,204 @@ export default function App() {
                   <table className="w-full text-left text-xs">
                     <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase text-slate-500">
                       <tr>
-                        <th className="px-4 py-2.5">Event</th>
-                        <th className="px-4 py-2.5">CC Qualifying Std</th>
-                        <th className="px-4 py-2.5">2026 Gettysburg Leader</th>
-                        <th className="px-4 py-2.5">Gap to Std</th>
-                        <th className="px-4 py-2.5">2026 Qualified Athletes</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {standardsMatrixRows.map((row) => (
-                        <tr key={`${row.gender}-${row.eventId}`} className="hover:bg-slate-50">
-                          <td className="px-4 py-2.5 font-bold text-slate-900">{row.name}</td>
-                          <td className="px-4 py-2.5 font-mono font-extrabold text-[#002F6C]">
-                            {row.ccDisplay}
-                          </td>
-                          <td className="px-4 py-2.5">
-                            {row.leader ? (
-                              <span>
-                                <strong className="font-mono text-slate-900">
-                                  {row.leader.markDisplay}
-                                </strong>{' '}
-                                <span className="text-slate-600">({row.leader.name})</span>
-                              </span>
-                            ) : (
-                              <span className="text-slate-400">No 2026 mark</span>
-                            )}
-                          </td>
-                          <td className="px-4 py-2.5 font-mono text-[11px]">
-                            {row.leader ? (
-                              <span
-                                className={`rounded px-2 py-0.5 font-bold ${
-                                  row.leaderMeets
-                                    ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200'
-                                    : 'bg-slate-100 text-slate-600'
-                                }`}
-                              >
-                                {row.leaderMeets ? `✓ ${row.gapLabel}` : row.gapLabel}
-                              </span>
-                            ) : (
-                              '—'
-                            )}
-                          </td>
-                          <td className="px-4 py-2.5">
-                            {row.qualifiedAthletes.length > 0 ? (
-                              <div className="flex flex-wrap gap-1">
-                                {row.qualifiedAthletes.map((qa) => (
-                                  <span
-                                    key={qa.id}
-                                    className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-800"
-                                  >
-                                    {qa.name} ({qa.markDisplay})
-                                  </span>
-                                ))}
-                              </div>
-                            ) : (
-                              <span className="text-slate-400">None yet</span>
-                            )}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* ==================================================================== */}
-        {/* SECTION 4: POST-MEET IMPORT, SID RECAP & COMMIT TO DB                */}
-        {/* ==================================================================== */}
-        {activeSection === 'postmeet' && (
-          <div className="space-y-6">
-            <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-              <div className="space-y-4 lg:col-span-7">
-                <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-                  <div className="flex items-center gap-2">
-                    <FolderUp className="h-5 w-5 text-emerald-600" />
-                    <h2 className="text-base font-extrabold text-slate-900">
-                      Stage Final Meet Results &amp; Commit to Firestore
-                    </h2>
-                  </div>
-
-                  <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
-                    <div className="sm:col-span-2">
-                      <label className="mb-1 block text-[11px] font-bold uppercase text-slate-500">
-                        Official Meet Name
-                      </label>
-                      <input
-                        type="text"
-                        value={postMeetName}
-                        onChange={(e) => setPostMeetName(e.target.value)}
-                        className="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-900 focus:border-emerald-600 focus:bg-white focus:outline-none"
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-[11px] font-bold uppercase text-slate-500">
-                        Meet Date &amp; Season
-                      </label>
-                      <div className="flex gap-1.5">
-                        <input
-                          type="text"
-                          value={postMeetDate}
-                          onChange={(e) => setPostMeetDate(e.target.value)}
-                          className="w-full rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-900 focus:border-emerald-600 focus:bg-white focus:outline-none"
+                        <SortableHeader
+                          label="Event"
+                          sortKey="name"
+                          sortConfig={standardsSort}
+                          onToggle={(k) => setStandardsSort((prev) => toggleSortConfig(prev, k))}
                         />
-                        <select
-                          value={postMeetSeason}
-                          onChange={(e) => setPostMeetSeason(e.target.value)}
-                          className="rounded-lg border border-slate-300 bg-slate-50 px-2 py-1.5 text-xs font-bold text-slate-800"
-                        >
-                          <option value="INDOOR">IN</option>
-                          <option value="OUTDOOR">OUT</option>
-                          <option value="XC">XC</option>
-                        </select>
-                      </div>
-                    </div>
-                  </div>
-
-                  <textarea
-                    rows={5}
-                    value={postMeetPaste}
-                    onChange={(e) => setPostMeetPaste(e.target.value)}
-                    placeholder="Paste final TFRRS or official meet results here (or send marks over from Section 3 In-Meet Tools)..."
-                    className="mt-3 w-full rounded-xl border border-slate-200 bg-slate-50 p-3 font-mono text-xs text-slate-900 placeholder-slate-400 focus:border-emerald-600 focus:bg-white focus:outline-none"
-                  />
-
-                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-                    <button
-                      onClick={handleStagePostMeetPaste}
-                      disabled={!postMeetPaste.trim()}
-                      className="rounded-lg bg-slate-900 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-slate-800 disabled:opacity-40"
-                    >
-                      Stage &amp; Audit Results
-                    </button>
-
-                    {stagedPostMarks.length > 0 && (
-                      <button
-                        onClick={handleCommitPostMeetToFirebase}
-                        disabled={committingPost}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-1.5 text-xs font-extrabold text-white shadow-xs hover:bg-emerald-700 disabled:opacity-50"
-                      >
-                        <CheckCircle2 className="h-3.5 w-3.5" />
-                        {committingPost
-                          ? 'Committing...'
-                          : `Commit ${stagedPostMarks.length} Verified Marks to DB`}
-                      </button>
-                    )}
-                  </div>
-
-                  {postCommitMessage && (
-                    <div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-bold text-emerald-800">
-                      {postCommitMessage}
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              <div className="lg:col-span-5">
-                <div className="flex h-full flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-                  <div>
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <FileText className="h-5 w-5 text-[#E87722]" />
-                        <h2 className="text-base font-extrabold text-slate-900">
-                          SID Game-Day Recap Notes
-                        </h2>
-                      </div>
-                      {sidRecapText && (
-                        <button
-                          onClick={() => {
-                            if (navigator.clipboard && navigator.clipboard.writeText) {
-                              navigator.clipboard.writeText(sidRecapText).catch(() => {});
-                            }
-                            setCopiedRecap(true);
-                            setTimeout(() => setCopiedRecap(false), 2000);
-                          }}
-                          className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-100"
-                        >
-                          {copiedRecap ? (
-                            <Check className="h-3.5 w-3.5 text-emerald-600" />
-                          ) : (
-                            <Copy className="h-3.5 w-3.5 text-[#002F6C]" />
-                          )}
-                          {copiedRecap ? 'Copied!' : 'Copy Recap'}
-                        </button>
-                      )}
-                    </div>
-                    <p className="mt-1 text-xs text-slate-500">
-                      Automatically groups staged marks into School Records, Freshman Records,
-                      All-Time Top-10s, Event Winners, Career PRs, and Centennial qualifiers.
-                    </p>
-
-                    <pre className="mt-3 max-h-80 overflow-y-auto whitespace-pre-wrap rounded-xl border border-slate-200 bg-slate-50 p-3.5 font-mono text-[11px] leading-relaxed text-slate-800">
-                      {sidRecapText ||
-                        'Stage official meet results on the left (or from In-Meet Tools) to auto-generate Gettysburg SID recap bullets.'}
-                    </pre>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {stagedPostMarks.length > 0 && (
-              <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
-                <div className="border-b border-slate-200 bg-slate-50 px-4 py-3 text-sm font-extrabold text-[#002F6C]">
-                  Staged Official Marks Ready for Commit ({stagedPostMarks.length})
-                </div>
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs">
-                    <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase text-slate-500">
-                      <tr>
-                        <th className="px-4 py-2.5">Event</th>
-                        <th className="px-4 py-2.5">Athlete</th>
-                        <th className="px-4 py-2.5">Mark</th>
-                        <th className="px-4 py-2.5">Place</th>
-                        <th className="px-4 py-2.5">Detected Achievements</th>
+                        <SortableHeader
+                          label="CC Qualifying Std"
+                          sortKey="ccStandard"
+                          sortConfig={standardsSort}
+                          onToggle={(k) => setStandardsSort((prev) => toggleSortConfig(prev, k))}
+                        />
+                        <th className="px-4 py-2.5">NCAA / Selection Note</th>
+                        <SortableHeader
+                          label="2026 Gettysburg Leader"
+                          sortKey="leader"
+                          sortConfig={standardsSort}
+                          onToggle={(k) => setStandardsSort((prev) => toggleSortConfig(prev, k))}
+                        />
+                        <SortableHeader
+                          label="Gap to Std"
+                          sortKey="gap"
+                          sortConfig={standardsSort}
+                          onToggle={(k) => setStandardsSort((prev) => toggleSortConfig(prev, k))}
+                        />
+                        <SortableHeader
+                          label="2026 Qualified Athletes"
+                          sortKey="qualified"
+                          sortConfig={standardsSort}
+                          onToggle={(k) => setStandardsSort((prev) => toggleSortConfig(prev, k))}
+                        />
                         <th className="px-4 py-2.5 text-right">Actions</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {stagedPostMarks.map((m) => {
-                        const isEditing = editingStagedId === m.id;
+                      {standardsMatrixRows.map((row) => {
+                        const rowKey = `${row.gender}-${row.eventId}`;
+                        const isEditing = editingStandardKey === rowKey;
                         return (
-                          <tr key={m.id} className="hover:bg-slate-50">
-                            <td className="px-4 py-2.5 font-bold text-slate-900">
-                              {m.gender === 'M' ? 'Men' : 'Women'} {m.eventName}
-                            </td>
-                            <td className="px-4 py-2.5 font-bold text-[#002F6C]">
+                          <tr key={rowKey} className="hover:bg-slate-50">
+                            <td className="px-4 py-2.5 font-bold text-slate-900">{row.name}</td>
+
+                            <td className="px-4 py-2.5 font-mono font-extrabold text-[#002F6C]">
                               {isEditing ? (
-                                <input
-                                  type="text"
-                                  value={editStagedDraft.name}
-                                  onChange={(e) =>
-                                    setEditStagedDraft((d) => ({ ...d, name: e.target.value }))
-                                  }
-                                  className="rounded border border-slate-300 bg-white px-2 py-0.5 text-xs font-bold"
-                                />
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <input
+                                    type="text"
+                                    placeholder='Display (e.g. 11.45 or 1.78m)'
+                                    value={editStandardDraft.ccDisplay}
+                                    onChange={(e) =>
+                                      setEditStandardDraft((d) => ({
+                                        ...d,
+                                        ccDisplay: e.target.value
+                                      }))
+                                    }
+                                    className="w-32 rounded border border-slate-300 bg-white px-2 py-1 text-xs font-bold text-slate-900 focus:border-[#002F6C] focus:outline-none"
+                                  />
+                                  <input
+                                    type="text"
+                                    placeholder="Sec / m (auto)"
+                                    value={editStandardDraft.ccStandard}
+                                    onChange={(e) =>
+                                      setEditStandardDraft((d) => ({
+                                        ...d,
+                                        ccStandard: e.target.value
+                                      }))
+                                    }
+                                    className="w-24 rounded border border-slate-300 bg-white px-2 py-1 text-xs font-normal text-slate-700 focus:border-[#002F6C] focus:outline-none"
+                                  />
+                                </div>
+                              ) : row.hasStandard ? (
+                                row.ccDisplay
                               ) : (
-                                m.name
+                                <span className="font-sans font-normal text-slate-400">No Std</span>
                               )}
                             </td>
-                            <td className="px-4 py-2.5 font-mono font-extrabold text-slate-900">
-                              {isEditing ? (
-                                <input
-                                  type="text"
-                                  value={editStagedDraft.markDisplay}
-                                  onChange={(e) =>
-                                    setEditStagedDraft((d) => ({
-                                      ...d,
-                                      markDisplay: e.target.value
-                                    }))
-                                  }
-                                  className="w-24 rounded border border-slate-300 bg-white px-2 py-0.5 text-xs font-bold"
-                                />
-                              ) : (
-                                m.markDisplay
-                              )}
-                            </td>
+
                             <td className="px-4 py-2.5 text-slate-600">
                               {isEditing ? (
                                 <input
                                   type="text"
-                                  value={editStagedDraft.place}
+                                  placeholder="e.g. Top 22 DIII List"
+                                  value={editStandardDraft.ncaaNote}
                                   onChange={(e) =>
-                                    setEditStagedDraft((d) => ({ ...d, place: e.target.value }))
+                                    setEditStandardDraft((d) => ({
+                                      ...d,
+                                      ncaaNote: e.target.value
+                                    }))
                                   }
-                                  className="w-14 rounded border border-slate-300 bg-white px-1.5 py-0.5 text-xs"
+                                  className="w-36 rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-800 focus:border-[#002F6C] focus:outline-none"
                                 />
                               ) : (
-                                m.place || '—'
+                                row.ncaaNote || <span className="text-slate-300">—</span>
                               )}
                             </td>
+
                             <td className="px-4 py-2.5">
-                              <div className="flex flex-wrap gap-1">
-                                {m.isSchoolRecord && (
-                                  <span className="rounded bg-amber-500 px-2 py-0.5 text-[10px] font-black text-white">
-                                    SCHOOL RECORD
-                                  </span>
-                                )}
-                                {m.isFreshmanRecord && (
-                                  <span className="rounded bg-sky-600 px-2 py-0.5 text-[10px] font-black text-white">
-                                    FRESHMAN REC
-                                  </span>
-                                )}
-                                {m.allTimeRank && (
-                                  <span className="rounded bg-[#002F6C] px-2 py-0.5 text-[10px] font-extrabold text-white">
-                                    #{m.allTimeRank} ALL-TIME
-                                  </span>
-                                )}
-                                {m.isCareerPR && (
-                                  <span className="rounded bg-emerald-100 px-2 py-0.5 text-[10px] font-extrabold text-emerald-800">
-                                    CAREER PR
-                                  </span>
-                                )}
-                                {m.isSeasonBest && (
-                                  <span className="rounded bg-blue-100 px-2 py-0.5 text-[10px] font-extrabold text-blue-800">
-                                    SEASON BEST
-                                  </span>
-                                )}
-                                {m.meetsCC && (
-                                  <span className="rounded bg-purple-100 px-2 py-0.5 text-[10px] font-extrabold text-purple-800">
-                                    CC QUALIFIER
-                                  </span>
-                                )}
-                              </div>
+                              {row.leader ? (
+                                <span>
+                                  <strong className="font-mono text-slate-900">
+                                    {row.leader.markDisplay}
+                                  </strong>{' '}
+                                  <span className="text-slate-600">({row.leader.name})</span>
+                                </span>
+                              ) : (
+                                <span className="text-slate-400">No 2026 mark</span>
+                              )}
                             </td>
+
+                            <td className="px-4 py-2.5 font-mono text-[11px]">
+                              {row.leader && row.hasStandard ? (
+                                <span
+                                  className={`rounded px-2 py-0.5 font-bold ${
+                                    row.leaderMeets
+                                      ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200'
+                                      : 'bg-slate-100 text-slate-600'
+                                  }`}
+                                >
+                                  {row.leaderMeets ? `✓ ${row.gapLabel}` : row.gapLabel}
+                                </span>
+                              ) : (
+                                <span className="text-slate-300">—</span>
+                              )}
+                            </td>
+
+                            <td className="px-4 py-2.5">
+                              {!row.hasStandard ? (
+                                <span className="text-slate-300">—</span>
+                              ) : row.qualifiedAthletes.length > 0 ? (
+                                <div className="flex flex-wrap gap-1">
+                                  {row.qualifiedAthletes.map((qa) => (
+                                    <span
+                                      key={qa.id}
+                                      className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-800"
+                                    >
+                                      {qa.name} ({qa.markDisplay})
+                                    </span>
+                                  ))}
+                                </div>
+                              ) : (
+                                <span className="text-slate-400">None yet</span>
+                              )}
+                            </td>
+
                             <td className="px-4 py-2.5 text-right">
-                              <div className="inline-flex items-center gap-1">
+                              <div className="inline-flex items-center gap-1.5">
                                 {isEditing ? (
                                   <>
                                     <button
-                                      onClick={() => handleSaveStagedRowEdit(m)}
-                                      className="inline-flex items-center gap-1 rounded bg-emerald-600 px-2 py-1 text-[11px] font-bold text-white"
+                                      onClick={() => handleSaveStandardEdit(row)}
+                                      className="inline-flex items-center gap-1 rounded bg-emerald-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-emerald-700"
                                     >
                                       <Save className="h-3 w-3" /> Save
                                     </button>
                                     <button
-                                      onClick={() => setEditingStagedId(null)}
-                                      className="rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-bold text-slate-600"
+                                      onClick={() => setEditingStandardKey(null)}
+                                      className="rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-bold text-slate-600 hover:bg-slate-50"
                                     >
                                       Cancel
                                     </button>
                                   </>
-                                ) : (
+                                ) : row.hasStandard ? (
                                   <>
                                     <button
                                       onClick={() => {
-                                        setEditingStagedId(m.id);
-                                        setEditStagedDraft({
-                                          name: m.name,
-                                          markDisplay: m.markDisplay,
-                                          place: m.place || ''
+                                        setEditingStandardKey(rowKey);
+                                        setEditStandardDraft({
+                                          ccDisplay: row.ccDisplay || '',
+                                          ccStandard: row.ccStandard ? String(row.ccStandard) : '',
+                                          ncaaNote: row.ncaaNote || ''
                                         });
                                       }}
-                                      title="Edit staged row"
-                                      className="rounded p-1 text-slate-500 hover:bg-slate-100 hover:text-[#002F6C]"
+                                      className="inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-2 py-1 text-[11px] font-bold text-[#002F6C] hover:border-[#002F6C] hover:bg-slate-50"
                                     >
-                                      <Edit3 className="h-3.5 w-3.5" />
+                                      <Edit3 className="h-3 w-3" /> Edit
                                     </button>
                                     <button
-                                      onClick={() =>
-                                        setStagedPostMarks((prev) =>
-                                          prev.filter((item) => item.id !== m.id)
-                                        )
-                                      }
-                                      title="Remove staged row"
-                                      className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                                      onClick={() => handleClearStandard(row)}
+                                      title="Clear qualifying standard"
+                                      className="inline-flex items-center gap-1 rounded border border-rose-200 bg-rose-50/70 px-2 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-600 hover:text-white"
                                     >
-                                      <Trash2 className="h-3.5 w-3.5" />
+                                      <X className="h-3 w-3" /> Clear
                                     </button>
                                   </>
+                                ) : (
+                                  <button
+                                    onClick={() => {
+                                      setEditingStandardKey(rowKey);
+                                      setEditStandardDraft({
+                                        ccDisplay: '',
+                                        ccStandard: '',
+                                        ncaaNote: ''
+                                      });
+                                    }}
+                                    className="inline-flex items-center gap-1 rounded bg-[#002F6C] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[#E87722]"
+                                  >
+                                    <Plus className="h-3 w-3" /> Add Std
+                                  </button>
                                 )}
                               </div>
                             </td>
