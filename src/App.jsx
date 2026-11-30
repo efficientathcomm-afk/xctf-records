@@ -513,7 +513,7 @@ function parseSmartMeetText(rawText, { seasonType = 'OUTDOOR', meetName = 'Live 
     .filter(Boolean);
 
   // Detect PrimeTime Timing (live.pttiming.com / Karmarush) multi-line copy-paste
-  const isPtTiming = /PrimeTime Timing|Karmarush|Place\tAthlete\tResult/i.test(rawStr);
+  const isPtTiming = /PrimeTime Timing|Karmarush|Place\tAthlete\t(?:Result|Mark)/i.test(rawStr);
 
   let currentGender = 'M';
   let currentEvent = null;
@@ -522,8 +522,8 @@ function parseSmartMeetText(rawText, { seasonType = 'OUTDOOR', meetName = 'Live 
 
   if (isPtTiming) {
     // 1. Resolve the active event from the top header (before the sidebar schedule list)
-    const resultsIdx = lines.findIndex((l) => /^Place\tAthlete\tResult/i.test(l));
-    const headerSlice = resultsIdx > 0 ? lines.slice(0, Math.min(resultsIdx, 12)) : lines.slice(0, 12);
+    const resultsIdx = lines.findIndex((l) => /^Place\tAthlete\t(?:Result|Mark)/i.test(l));
+    const headerSlice = resultsIdx > 0 ? lines.slice(0, Math.min(resultsIdx, 14)) : lines.slice(0, 14);
     for (const hLine of headerSlice) {
       const evMatch = SMART_EVENT_PATTERNS.find((p) => p.re.test(hLine));
       if (evMatch) {
@@ -545,7 +545,7 @@ function parseSmartMeetText(rawText, { seasonType = 'OUTDOOR', meetName = 'Live 
     const bodyLines = resultsIdx >= 0 ? lines.slice(resultsIdx + 1) : lines;
     for (let i = 0; i < bodyLines.length; i++) {
       const line = bodyLines[i];
-      // Look for "Gettysburg" line: e.g. "Gettysburg [SR]\t14.82" or "Gettysburg\t49.84"
+      // Look for "Gettysburg" line: e.g. "Gettysburg [SR]\t4.15" or "Gettysburg [SO]\tNH"
       if (!/\bgettysburg\b/i.test(line)) continue;
 
       const prevLine = i > 0 ? bodyLines[i - 1] : '';
@@ -555,28 +555,32 @@ function parseSmartMeetText(rawText, { seasonType = 'OUTDOOR', meetName = 'Live 
       let rawMark = '';
       let wind = '';
 
-      // Previous line typically holds "4\tJack Regentin" or "Jack Regentin"
+      // Previous line typically holds "4\tJack Regentin", "T4\tAthlete Name", or "Athlete Name"
       const prevCols = prevLine.split('\t').map((c) => c.trim());
-      if (prevCols.length >= 2 && /^\d{1,3}$/.test(prevCols[0])) {
-        place = prevCols[0];
+      if (prevCols.length >= 2 && /^(?:[T=]?\d{1,3}[T=]?)$/i.test(prevCols[0])) {
+        place = prevCols[0].replace(/=/g, '');
         athleteName = prevCols[1];
       } else if (prevCols[0] && /[a-zA-Z]{2,}/.test(prevCols[0]) && !/^\d/.test(prevCols[0])) {
         athleteName = prevCols[0];
       }
 
-      // Current line holds "Gettysburg [SR]\t14.82\t..."
+      // Current line holds "Gettysburg [SR]\t4.15\t..." (Result column is immediately after team)
       const curCols = line.split('\t').map((c) => c.trim());
       const yrMatch = line.match(/\[(FR|SO|JR|SR)(?:-\d)?\]/i);
       if (yrMatch) classYear = yrMatch[1].toUpperCase();
 
       if (currentEvent) {
-        const markCol = curCols.find(
-          (c) => !/gettysburg/i.test(c) && parseMarkValue(c, currentEvent.type) !== null
-        );
+        const nextLine = i + 1 < bodyLines.length ? bodyLines[i + 1] : '';
+        const markCol =
+          curCols.find(
+            (c) => !/gettysburg/i.test(c) && parseMarkValue(c, currentEvent.type) !== null
+          ) ||
+          (parseMarkValue(nextLine.split('\t')[0], currentEvent.type) !== null
+            ? nextLine.split('\t')[0].trim()
+            : '');
         if (markCol) rawMark = markCol;
 
         // Check next 1-2 lines for wind reading on track events (e.g. "+1.4" or "(-0.4)")
-        const nextLine = i + 1 < bodyLines.length ? bodyLines[i + 1] : '';
         const windMatch = `${line} ${nextLine}`.match(/\(?([+-]?\d\.\d)\)?/);
         if (windMatch && windMatch[1] !== rawMark) wind = windMatch[1];
 
