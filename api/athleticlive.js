@@ -144,6 +144,23 @@ export default async function handler(req, res) {
       teamId: directTeamId,
       teamName: 'Gettysburg',
       results: [],
+      seen: new Set()
+    };
+
+    // 1. Fetch meet/team shell HTML and inspect embedded Angular SSR state (ng-state)
+    const entryUrl = `${portalOrigin}/meets/${meetId}${directTeamId ? `/teams/${directTeamId}` : ''}`;
+    let meetHtml = '';
+    try {
+      const pageRes = await fetch(entryUrl, { headers });
+      if (pageRes.ok) {
+        meetHtml = await pageRes.text();
+        const ngState = extractNgState(meetHtml);
+        if (ngState) {
+          harvestFromState(ngState, { isDirectTeamPayload: Boolean(directTeamId) }, out);
+        }
+      }
+    } catch (_) {}
+
     // 2. Discover backend API / Firebase RTDB / Firestore host from the Angular main bundle
     const backendTargets = [
       'https://api.athletic.live/api/v1',
