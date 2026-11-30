@@ -55,7 +55,39 @@ export default async function handler(req, res) {
         .replace(/&l;/g, '<')
         .replace(/&g;/g, '>')
         .replace(/&s;/g, "'");
-      return JSON.parse(decoded);
+      const rawObj = JSON.parse(decoded);
+
+      // Angular TransferState often stores cached API payloads as JSON-encoded strings
+      const deepExpandStrings = (val, depth = 0) => {
+        if (depth > 5 || val === null || val === undefined) return val;
+        if (typeof val === 'string') {
+          const trimmed = val.trim();
+          if (
+            (trimmed.startsWith('{') && trimmed.endsWith('}')) ||
+            (trimmed.startsWith('[') && trimmed.endsWith(']'))
+          ) {
+            try {
+              return deepExpandStrings(JSON.parse(trimmed), depth + 1);
+            } catch (_) {
+              return val;
+            }
+          }
+          return val;
+        }
+        if (Array.isArray(val)) {
+          return val.map((item) => deepExpandStrings(item, depth + 1));
+        }
+        if (typeof val === 'object') {
+          const expanded = {};
+          for (const [k, v] of Object.entries(val)) {
+            expanded[k] = deepExpandStrings(v, depth + 1);
+          }
+          return expanded;
+        }
+        return val;
+      };
+
+      return deepExpandStrings(rawObj);
     } catch (_) {
       return null;
     }
