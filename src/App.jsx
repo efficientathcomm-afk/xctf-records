@@ -899,6 +899,16 @@ function parseSmartMeetText(rawText, { seasonType = 'OUTDOOR', meetName = 'Live 
         const parsedMark = parseMarkValue(rawMark, currentEvent.type);
         if (parsedMark) {
           const finalName = currentEvent.isRelay ? athleteName || 'Gettysburg Relay' : athleteName;
+          let ptRelayRunners = '';
+          if (currentEvent.isRelay) {
+            const legLines = [];
+            for (let k = 1; k <= 3 && i + k < lines.length; k++) {
+              const cand = lines[i + k];
+              if (/^\d+\t|gettysburg/i.test(cand)) break;
+              if (/,/.test(cand) && cand.length < 120) legLines.push(cand);
+            }
+            ptRelayRunners = legLines.join(', ');
+          }
           if (finalName) {
             const matchedRoster = rosterMap?.get(normalizeNameKey(finalName));
             const prefix = seasonType === 'XC' ? 'XC' : seasonType === 'INDOOR' ? 'IN' : 'OUT';
@@ -917,6 +927,7 @@ function parseSmartMeetText(rawText, { seasonType = 'OUTDOOR', meetName = 'Live 
               ),
               athleteId,
               name: matchedRoster?.name || finalName,
+              relayRunners: ptRelayRunners,
               classYear: classYear || matchedRoster?.classYear || '',
               gender: currentGender,
               seasonType,
@@ -3393,6 +3404,7 @@ export default function App() {
       return {
         ...m,
         name: String(editStagedDraft.name ?? m.name).trim(),
+        relayRunners: String(editStagedDraft.relayRunners ?? m.relayRunners ?? '').trim(),
         seasonType: nextSeason,
         markDisplay: parsed ? parsed.markDisplay : nextMark,
         secondaryDisplay: parsed ? parsed.secondaryDisplay : m.secondaryDisplay,
