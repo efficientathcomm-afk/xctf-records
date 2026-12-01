@@ -3605,7 +3605,67 @@ export default function App() {
       const tierBuckets = TIERS.map((t) => ({ ...t, athletes: [] }));
 
       byAthlete.forEach((ath) => {
-        const sortedMarks = [...ath.marks].sort((a, b) => {
+        // Pair Prelims/Semifinals with Finals in the same event when both exist
+        const byEvScope = new Map();
+        ath.marks.forEach((m) => {
+          const scopeKey = `${m.eventId}|${m.multiParent || 'OPEN'}`;
+          if (!byEvScope.has(scopeKey)) byEvScope.set(scopeKey, []);
+          byEvScope.get(scopeKey).push(m);
+        });
+
+        const consolidatedMarks = [];
+        byEvScope.forEach((evMarks) => {
+          const prelimMark = evMarks.find(
+            (x) => x.round === 'Prelims' || x.round === 'Semifinals'
+          );
+          const finalMark = evMarks.find((x) => !x.round || x.round === 'Finals');
+
+          if (prelimMark && finalMark) {
+            const isDesc =
+              finalMark.eventType === 'FIELD' ||
+              finalMark.eventType === 'MULTI' ||
+              /m$/.test(String(finalMark.markDisplay || ''));
+            const markDiff = Number((finalMark.sortValue - prelimMark.sortValue).toFixed(2));
+            const markDeltaStr =
+              markDiff === 0
+                ? 'even'
+                : isDesc
+                ? `${markDiff > 0 ? '+' : ''}${markDiff.toFixed(2)}m`
+                : `${markDiff > 0 ? '+' : ''}${markDiff.toFixed(2)}s`;
+
+            const pPlace = parsePlaceNum(prelimMark.place);
+            const fPlace = parsePlaceNum(finalMark.place);
+            let placeDeltaStr = '';
+            if (pPlace !== null && fPlace !== null && pPlace !== fPlace) {
+              const spotGain = pPlace - fPlace; // positive = moved up (e.g. 4th -> 1st = +3 spots)
+              placeDeltaStr =
+                spotGain > 0
+                  ? `+${spotGain} ${spotGain === 1 ? 'spot' : 'spots'}`
+                  : `${spotGain} ${Math.abs(spotGain) === 1 ? 'spot' : 'spots'}`;
+            }
+
+            const prelimSummaryParts = [`prelim ${prelimMark.markDisplay}`];
+            if (pPlace !== null) prelimSummaryParts.push(formatOrdinal(pPlace));
+            const deltaParts = [markDeltaStr, placeDeltaStr].filter(Boolean);
+            const prelimNote = `${prelimSummaryParts.join(', ')} • ${deltaParts.join(', ')}`;
+
+            consolidatedMarks.push({
+              ...finalMark,
+              _prelimToFinalNote: prelimNote
+            });
+
+            // Keep any extra marks if there were >2 rounds (e.g., Prelims + Semis + Finals)
+            evMarks.forEach((extra) => {
+              if (extra !== prelimMark && extra !== finalMark) {
+                consolidatedMarks.push(extra);
+              }
+            });
+          } else {
+            evMarks.forEach((single) => consolidatedMarks.push(single));
+          }
+        });
+
+        const sortedMarks = [...consolidatedMarks].sort((a, b) => {
           const ta = getMarkTierIndex(a);
           const tb = getMarkTierIndex(b);
           if (ta !== tb) return ta - tb;
@@ -3633,6 +3693,21 @@ export default function App() {
         ``
       ];
 
+      const formatMarkWithPrelimDrop = (m) => {
+        const base = formatMarkLine(m);
+        if (!m._prelimToFinalNote) return base;
+        if (base.includes(') [')) {
+          return base.replace(') [', `; ${m._prelimToFinalNote}) [`);
+        }
+        if (base.endsWith(')')) {
+          return `${base.slice(0, -1)}; ${m._prelimToFinalNote})`;
+        }
+        if (base.includes(' [')) {
+          return base.replace(' [', ` (${m._prelimToFinalNote}) [`);
+        }
+        return `${base} (${m._prelimToFinalNote})`;
+      };
+
       activeBuckets.forEach((bucket) => {
         out.push(`===================`);
         out.push(`${bucket.title}`);
@@ -3640,9 +3715,9 @@ export default function App() {
 
         bucket.athletes.forEach((ath) => {
           const [leadMark, ...otherMarks] = ath.sortedMarks;
-          out.push(`- ${ath.name} — ${formatMarkLine(leadMark)}`);
+          out.push(`- ${ath.name} — ${formatMarkWithPrelimDrop(leadMark)}`);
           otherMarks.forEach((om) => {
-            out.push(`    • Also: ${formatMarkLine(om)}`);
+            out.push(`    • Also: ${formatMarkWithPrelimDrop(om)}`);
           });
         });
 
