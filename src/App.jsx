@@ -1422,9 +1422,13 @@ export default function App() {
   const [rosterSearch, setRosterSearch] = useState('');
   const [rosterGenderFilter, setRosterGenderFilter] = useState('ALL');
   const [rosterActiveOnly, setRosterActiveOnly] = useState(false);
+  const [rosterDuplicatesOnly, setRosterDuplicatesOnly] = useState(false);
   const [rosterSort, setRosterSort] = useState({ key: 'name', dir: 'asc' });
   const [editingRosterId, setEditingRosterId] = useState(null);
   const [editRosterDraft, setEditRosterDraft] = useState({ name: '', gender: 'M', isActive: false });
+  const [mergingRosterId, setMergingRosterId] = useState(null);
+  const [mergeTargetAthleteId, setMergeTargetAthleteId] = useState('');
+  const [mergingInProgress, setMergingInProgress] = useState(false);
 
   const [compSearch, setCompSearch] = useState('');
   const [compSeasonFilter, setCompSeasonFilter] = useState('ALL');
@@ -1867,10 +1871,13 @@ export default function App() {
           athleteId: key,
           name: p.name,
           gender: p.gender || 'M',
-          isActive: Boolean(p.isActive)
+          isActive: Boolean(p.isActive),
+          markCount: 1
         });
-      } else if (p.isActive) {
-        byId.get(key).isActive = true;
+      } else {
+        const existing = byId.get(key);
+        existing.markCount += 1;
+        if (p.isActive) existing.isActive = true;
       }
     });
     Object.entries(rosterOverrides).forEach(([athleteId, ov]) => {
@@ -1879,12 +1886,27 @@ export default function App() {
           athleteId,
           name: ov.name,
           gender: ov.gender || 'M',
-          isActive: Boolean(ov.isActive)
+          isActive: Boolean(ov.isActive),
+          markCount: 0
         });
       }
     });
     return Array.from(byId.values());
   }, [effectivePerformances, rosterOverrides]);
+
+  const duplicateNameSet = useMemo(() => {
+    const countsByNormName = new Map();
+    masterRosterList.forEach((a) => {
+      const k = normalizeNameKey(a.name);
+      if (!k) return;
+      countsByNormName.set(k, (countsByNormName.get(k) || 0) + 1);
+    });
+    const dups = new Set();
+    countsByNormName.forEach((cnt, k) => {
+      if (cnt > 1) dups.add(k);
+    });
+    return dups;
+  }, [masterRosterList]);
 
   const rosterByName = useMemo(() => {
     const map = new Map();
@@ -1939,7 +1961,8 @@ export default function App() {
     const list = masterRosterList.filter((a) => {
       if (rosterGenderFilter !== 'ALL' && a.gender !== rosterGenderFilter) return false;
       if (rosterActiveOnly && !a.isActive) return false;
-      if (q && !String(a.name || '').toLowerCase().includes(q)) return false;
+      if (rosterDuplicatesOnly && !duplicateNameSet.has(normalizeNameKey(a.name))) return false;
+      if (q && !String(a.name || '').toLowerCase().includes(q) && !String(a.athleteId || '').toLowerCase().includes(q)) return false;
       return true;
     });
     const mult = rosterSort.dir === 'asc' ? 1 : -1;
@@ -1947,12 +1970,17 @@ export default function App() {
       if (rosterSort.key === 'gender') {
         return mult * String(a.gender || '').localeCompare(String(b.gender || ''));
       }
+      if (rosterSort.key === 'markCount') {
+        return mult * ((a.markCount || 0) - (b.markCount || 0));
+      }
       if (rosterSort.key === 'isActive') {
         return mult * (Number(Boolean(b.isActive)) - Number(Boolean(a.isActive)));
       }
-      return mult * String(a.name || '').localeCompare(String(b.name || ''));
+      const nameCmp = mult * String(a.name || '').localeCompare(String(b.name || ''));
+      if (nameCmp !== 0) return nameCmp;
+      return (b.markCount || 0) - (a.markCount || 0);
     });
-  }, [masterRosterList, rosterSearch, rosterGenderFilter, rosterActiveOnly, rosterSort]);
+  }, [masterRosterList, rosterSearch, rosterGenderFilter, rosterActiveOnly, rosterDuplicatesOnly, duplicateNameSet, rosterSort]);
 
   const filteredCompetitions = useMemo(() => {
     const q = compSearch.trim().toLowerCase();
@@ -2129,6 +2157,90 @@ export default function App() {
     } catch (err) {
       setCloudStatus('error');
       setCloudSourceDetail(`Sync Error: ${err.message}`);
+    }
+  }
+
+  async function handleMergeRosterAthletes(sourceAthlete, targetId) {
+    if (!sourceAthlete?.athleteId || !targetId || sourceAthlete.athleteId === targetId) return;
+    const targetAthlete = masterRosterList.find((a) => a.athleteId === targetId);
+    if (!targetAthlete) return;
+
+    setMergingInProgress(true);
+    setCloudStatus('syncing');
+
+    const mergedIsActive = Boolean(sourceAthlete.isActive || targetAthlete.isActive);
+    const nextOverride = {
+      name: targetAthlete.name,
+      gender: targetAthlete.gender,
+      isActive: mergedIsActive
+    };
+
+    setRosterOverrides((prev) => {
+      const next = { ...prev, [targetAthlete.athleteId]: nextOverride };
+      delete next[sourceAthlete.athleteId];
+      return next;
+    });
+
+    const nextPerformances = performances.map((p) =>
+      p.athleteId === sourceAthlete.athleteId
+        ? {
+            ...p,
+            athleteId: targetAthlete.athleteId,
+            name: targetAthlete.name,
+            gender: targetAthlete.gender,
+            isActive: mergedIsActive
+          }
+        : p
+    );
+    setPerformances(nextPerformances);
+
+    const aliasKey = normalizeNameKey(sourceAthlete.name);
+    const saveAliasRule = aliasKey && aliasKey !== normalizeNameKey(targetAthlete.name);
+    const aliasDocId = saveAliasRule ? `NAME_${aliasKey.replace(/\s+/g, '_')}` : null;
+
+    if (saveAliasRule) {
+      setNameAliases((prev) => ({
+        ...prev,
+        [aliasKey]: {
+          docId: aliasDocId,
+          sourceName: sourceAthlete.name,
+          targetAthleteId: targetAthlete.athleteId,
+          targetName: targetAthlete.name,
+          gender: targetAthlete.gender
+        }
+      }));
+    }
+
+    setMergingRosterId(null);
+    setMergeTargetAthleteId('');
+
+    try {
+      await setDoc(doc(db, ROSTER_COLLECTION, targetAthlete.athleteId), nextOverride, { merge: true });
+      await deleteDoc(doc(db, ROSTER_COLLECTION, sourceAthlete.athleteId)).catch(() => {});
+      if (saveAliasRule) {
+        await setDoc(
+          doc(db, ALIASES_COLLECTION, aliasDocId),
+          {
+            aliasType: 'NAME',
+            sourceKey: aliasKey,
+            sourceName: sourceAthlete.name,
+            targetAthleteId: targetAthlete.athleteId,
+            targetName: targetAthlete.name,
+            gender: targetAthlete.gender,
+            updatedAt: new Date().toISOString()
+          },
+          { merge: true }
+        );
+      }
+      if (!isFallbackMode) {
+        await persistMasterChunksToFirebase(nextPerformances, performances);
+      }
+      setCloudStatus('synced');
+    } catch (err) {
+      setCloudStatus('error');
+      setCloudSourceDetail(`Merge Error: ${err.message}`);
+    } finally {
+      setMergingInProgress(false);
     }
   }
 
@@ -4022,6 +4134,19 @@ export default function App() {
                     >
                       Active Only
                     </button>
+                    <button
+                      onClick={() => setRosterDuplicatesOnly((v) => !v)}
+                      className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold ${
+                        rosterDuplicatesOnly
+                          ? 'border-amber-400 bg-amber-100 text-amber-900'
+                          : duplicateNameSet.size > 0
+                          ? 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                          : 'border-slate-300 bg-white text-slate-600'
+                      }`}
+                    >
+                      <GitMerge className="h-3.5 w-3.5" />
+                      Duplicate Names ({duplicateNameSet.size})
+                    </button>
                   </div>
                 </div>
 
@@ -4030,8 +4155,14 @@ export default function App() {
                     <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase text-slate-500">
                       <tr>
                         <SortableHeader
-                          label="Name"
+                          label="Name & ID"
                           sortKey="name"
+                          sortConfig={rosterSort}
+                          onToggle={(k) => setRosterSort((prev) => toggleSortConfig(prev, k))}
+                        />
+                        <SortableHeader
+                          label="Entries"
+                          sortKey="markCount"
                           sortConfig={rosterSort}
                           onToggle={(k) => setRosterSort((prev) => toggleSortConfig(prev, k))}
                         />
@@ -4054,11 +4185,26 @@ export default function App() {
                     <tbody className="divide-y divide-slate-100">
                       {filteredMasterRoster.slice(0, 200).map((a) => {
                         const isEditing = editingRosterId === a.athleteId;
+                        const isMerging = mergingRosterId === a.athleteId;
+                        const isDupName = duplicateNameSet.has(normalizeNameKey(a.name));
                         const athAliases = Object.values(nameAliases)
                           .filter((r) => r?.targetAthleteId === a.athleteId)
                           .map((r) => r.sourceName);
+                        const mergeCandidates = isMerging
+                          ? masterRosterList
+                              .filter((cand) => cand.athleteId !== a.athleteId)
+                              .sort((x, y) => {
+                                const xSame = normalizeNameKey(x.name) === normalizeNameKey(a.name) ? 0 : 1;
+                                const ySame = normalizeNameKey(y.name) === normalizeNameKey(a.name) ? 0 : 1;
+                                if (xSame !== ySame) return xSame - ySame;
+                                return x.name.localeCompare(y.name);
+                              })
+                          : [];
                         return (
-                          <tr key={a.athleteId} className="hover:bg-orange-50/40">
+                          <tr
+                            key={a.athleteId}
+                            className={isDupName ? 'bg-amber-50/40 hover:bg-amber-50' : 'hover:bg-orange-50/40'}
+                          >
                             <td className="px-4 py-2.5">
                               {isEditing ? (
                                 <input
@@ -4074,13 +4220,29 @@ export default function App() {
                                   className="w-full max-w-xs rounded border border-slate-300 bg-white px-2.5 py-1 text-xs font-bold text-slate-900"
                                 />
                               ) : (
-                                <button
-                                  onClick={() => setSelectedAthlete(a)}
-                                  className="font-bold text-[#002F6C] hover:text-[#E87722] hover:underline"
-                                >
-                                  {a.name}
-                                </button>
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <button
+                                    onClick={() => setSelectedAthlete(a)}
+                                    className="font-bold text-[#002F6C] hover:text-[#E87722] hover:underline"
+                                  >
+                                    {a.name}
+                                  </button>
+                                  <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-500">
+                                    {a.athleteId}
+                                  </span>
+                                  {isDupName && (
+                                    <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-extrabold text-amber-900 ring-1 ring-amber-300">
+                                      DUPLICATE NAME
+                                    </span>
+                                  )}
+                                </div>
                               )}
+                            </td>
+
+                            <td className="px-4 py-2.5">
+                              <span className="inline-flex items-center rounded-md bg-blue-50 px-2 py-0.5 font-mono text-[11px] font-extrabold text-[#002F6C] ring-1 ring-blue-200/80">
+                                {a.markCount || 0} {a.markCount === 1 ? 'mark' : 'marks'}
+                              </span>
                             </td>
 
                             <td className="px-4 py-2.5">
@@ -4148,7 +4310,7 @@ export default function App() {
                             </td>
 
                             <td className="px-4 py-2.5 text-right">
-                              <div className="inline-flex items-center gap-1">
+                              <div className="inline-flex flex-wrap items-center justify-end gap-1">
                                 {isEditing ? (
                                   <>
                                     <button
@@ -4164,10 +4326,59 @@ export default function App() {
                                       Cancel
                                     </button>
                                   </>
+                                ) : isMerging ? (
+                                  <div className="flex flex-wrap items-center justify-end gap-1.5">
+                                    <select
+                                      value={mergeTargetAthleteId}
+                                      onChange={(e) => setMergeTargetAthleteId(e.target.value)}
+                                      className="max-w-xs rounded border border-amber-400 bg-white px-2 py-1 text-[11px] font-bold text-slate-900"
+                                    >
+                                      <option value="">Select target athlete...</option>
+                                      {mergeCandidates.map((cand) => (
+                                        <option key={cand.athleteId} value={cand.athleteId}>
+                                          {cand.name} ({cand.athleteId} • {cand.markCount} marks)
+                                        </option>
+                                      ))}
+                                    </select>
+                                    <button
+                                      onClick={() => handleMergeRosterAthletes(a, mergeTargetAthleteId)}
+                                      disabled={!mergeTargetAthleteId || mergingInProgress}
+                                      className="inline-flex items-center gap-1 rounded bg-[#E87722] px-2.5 py-1 text-[11px] font-extrabold text-white hover:bg-orange-600 disabled:opacity-40"
+                                    >
+                                      <GitMerge className="h-3 w-3" />
+                                      {mergingInProgress ? 'Merging...' : 'Confirm Merge'}
+                                    </button>
+                                    <button
+                                      onClick={() => {
+                                        setMergingRosterId(null);
+                                        setMergeTargetAthleteId('');
+                                      }}
+                                      className="rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-bold text-slate-600 hover:bg-slate-50"
+                                    >
+                                      Cancel
+                                    </button>
+                                  </div>
                                 ) : (
                                   <>
                                     <button
                                       onClick={() => {
+                                        setEditingRosterId(null);
+                                        setMergingRosterId(a.athleteId);
+                                        const autoMatch = masterRosterList.find(
+                                          (cand) =>
+                                            cand.athleteId !== a.athleteId &&
+                                            normalizeNameKey(cand.name) === normalizeNameKey(a.name)
+                                        );
+                                        setMergeTargetAthleteId(autoMatch ? autoMatch.athleteId : '');
+                                      }}
+                                      title="Merge all marks from this ID into another athlete"
+                                      className="inline-flex items-center gap-1 rounded border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] font-bold text-amber-900 hover:bg-amber-100"
+                                    >
+                                      <GitMerge className="h-3 w-3 text-[#E87722]" /> Merge
+                                    </button>
+                                    <button
+                                      onClick={() => {
+                                        setMergingRosterId(null);
                                         setEditingRosterId(a.athleteId);
                                         setEditRosterDraft({
                                           canonicalName: a.name,
