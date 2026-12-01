@@ -230,7 +230,6 @@ const INITIAL_EVENTS_CATALOG = [
   { eventId: 'XC_4MI', name: '4 Mile', gender: 'M', season: 'XC', category: 'Specialty / Non-Standard', type: 'TRACK' },
   { eventId: 'XC_5K', name: '5K', gender: 'M', season: 'XC', category: 'Mid-Distance & Distance', type: 'TRACK' },
   { eventId: 'XC_5MI', name: '5 Mile', gender: 'M', season: 'XC', category: 'Specialty / Non-Standard', type: 'TRACK' },
-  { eventId: 'XC_5.1MI', name: '5.1 Mile', gender: 'M', season: 'XC', category: 'Specialty / Non-Standard', type: 'TRACK' },
   { eventId: 'XC_6K', name: '6K', gender: 'M', season: 'XC', category: 'Mid-Distance & Distance', type: 'TRACK' },
   { eventId: 'XC_8K', name: '8K', gender: 'M', season: 'XC', category: 'Mid-Distance & Distance', type: 'TRACK' },
   { eventId: 'XC_10K', name: '10K', gender: 'M', season: 'XC', category: 'Specialty / Non-Standard', type: 'TRACK' },
@@ -1577,6 +1576,8 @@ export default function App() {
   const [postMeetSeason, setPostMeetSeason] = useState('OUTDOOR');
   const [postMeetPaste, setPostMeetPaste] = useState('');
   const [stagedPostMarks, setStagedPostMarks] = useState([]);
+  const [postGenderFilter, setPostGenderFilter] = useState('ALL');
+  const [postBadgeFilter, setPostBadgeFilter] = useState('ALL');
   const [editingStagedId, setEditingStagedId] = useState(null);
   const [editStagedDraft, setEditStagedDraft] = useState({});
   const [committingPost, setCommittingPost] = useState(false);
@@ -3357,6 +3358,8 @@ export default function App() {
       rosterMap: rosterByName
     });
     setStagedPostMarks(evaluateMarksAgainstHistory(parsed, effectivePerformances, eventsCatalog));
+    setPostGenderFilter('ALL');
+    setPostBadgeFilter('ALL');
     setPostCommitMessage('');
   }
 
@@ -3368,7 +3371,15 @@ export default function App() {
       meetDate: postMeetDate || m.meetDate
     }));
     setStagedPostMarks(updated);
+    setPostGenderFilter('ALL');
+    setPostBadgeFilter('ALL');
+    setPostCommitMessage('');
     setActiveSection('postmeet');
+  }
+
+  function handleRemoveStagedRow(rowId) {
+    setStagedPostMarks((prev) => prev.filter((m) => m.id !== rowId));
+    if (editingStagedId === rowId) setEditingStagedId(null);
   }
 
   function handleSaveStagedRowEdit(row) {
@@ -3376,18 +3387,57 @@ export default function App() {
       if (m.id !== row.id) return m;
       const nextMark = String(editStagedDraft.markDisplay ?? m.markDisplay).trim();
       const parsed = parseMarkValue(nextMark, m.eventType || 'TRACK');
+      const nextWind = String(editStagedDraft.wind ?? m.wind ?? '').trim();
+      const nextRound = normalizeRoundLabel(editStagedDraft.round ?? m.round);
+      const nextSeason = editStagedDraft.seasonType || m.seasonType;
       return {
         ...m,
         name: String(editStagedDraft.name ?? m.name).trim(),
+        seasonType: nextSeason,
         markDisplay: parsed ? parsed.markDisplay : nextMark,
+        secondaryDisplay: parsed ? parsed.secondaryDisplay : m.secondaryDisplay,
         sortValue: parsed ? parsed.sortValue : m.sortValue,
-        round: normalizeRoundLabel(editStagedDraft.round ?? m.round),
+        wind: nextWind,
+        isWindAided: nextWind !== '' && parseFloat(nextWind) > 2.0,
+        round: nextRound,
+        roundLabel: nextRound || 'Finals',
         place: String(editStagedDraft.place ?? m.place).trim()
       };
     });
     setStagedPostMarks(evaluateMarksAgainstHistory(updated, effectivePerformances, eventsCatalog));
     setEditingStagedId(null);
   }
+
+  const filteredStagedPostMarks = useMemo(() => {
+    return stagedPostMarks.filter((m) => {
+      if (postGenderFilter !== 'ALL' && m.gender !== postGenderFilter) return false;
+      if (postBadgeFilter === 'RECORDS') {
+        return Boolean(m.isSchoolRecord || m.isFreshmanRecord || (m.allTimeRank && m.allTimeRank <= 10));
+      }
+      if (postBadgeFilter === 'PR_SB') {
+        return Boolean(m.isCareerPR || m.isSeasonBest);
+      }
+      if (postBadgeFilter === 'CC') {
+        return Boolean(m.meetsCC);
+      }
+      if (postBadgeFilter === 'WINNERS') {
+        return /^1(?:st)?$/i.test(String(m.place || '').trim());
+      }
+      return true;
+    });
+  }, [stagedPostMarks, postGenderFilter, postBadgeFilter]);
+
+  const stagedSummaryCounts = useMemo(() => {
+    return {
+      total: stagedPostMarks.length,
+      records: stagedPostMarks.filter(
+        (m) => m.isSchoolRecord || m.isFreshmanRecord || (m.allTimeRank && m.allTimeRank <= 10)
+      ).length,
+      prs: stagedPostMarks.filter((m) => m.isCareerPR).length,
+      cc: stagedPostMarks.filter((m) => m.meetsCC).length,
+      winners: stagedPostMarks.filter((m) => /^1(?:st)?$/i.test(String(m.place || '').trim())).length
+    };
+  }, [stagedPostMarks]);
 
   async function handleCommitPostMeetToFirebase() {
     if (stagedPostMarks.length === 0) return;
@@ -3442,14 +3492,17 @@ export default function App() {
     if (stagedPostMarks.length === 0) return '';
     const schoolRecs = stagedPostMarks.filter((m) => m.isSchoolRecord);
     const freshRecs = stagedPostMarks.filter((m) => m.isFreshmanRecord && !m.isSchoolRecord);
-    const top10s = stagedPostMarks.filter((m) => m.allTimeRank && m.allTimeRank <= 10);
+    const top10s = stagedPostMarks.filter((m) => m.allTimeRank && m.allTimeRank <= 10 && !m.isSchoolRecord);
     const prs = stagedPostMarks.filter((m) => m.isCareerPR);
+    const sbs = stagedPostMarks.filter((m) => m.isSeasonBest && !m.isCareerPR);
     const ccQuals = stagedPostMarks.filter((m) => m.meetsCC);
     const winners = stagedPostMarks.filter((m) => /^1(?:st)?$/i.test(String(m.place || '').trim()));
 
     const lines = [
       `GETTYSBURG TRACK & FIELD — POST-MEET SID RECAP`,
-      `Meet: ${postMeetName || 'Meet Results'} (${postMeetDate})`,
+      `Meet: ${postMeetName || stagedPostMarks[0]?.meetName || 'Meet Results'} (${
+        postMeetDate || stagedPostMarks[0]?.meetDate || CURRENT_SEASON_YEAR
+      })`,
       `Total Gettysburg Marks Evaluated: ${stagedPostMarks.length}`,
       ``
     ];
@@ -3458,7 +3511,9 @@ export default function App() {
       lines.push(`SCHOOL RECORDS (${schoolRecs.length}):`);
       schoolRecs.forEach((m) =>
         lines.push(
-          `• ${m.name} (${m.gender === 'M' ? "Men's" : "Women's"} ${m.eventName}): ${m.markDisplay}`
+          `• ${m.name} (${m.gender === 'M' ? "Men's" : "Women's"} ${m.eventName}): ${m.markDisplay}${
+            m.wind ? ` (${m.wind}w)` : ''
+          }`
         )
       );
       lines.push(``);
@@ -3468,7 +3523,9 @@ export default function App() {
       lines.push(`FRESHMAN RECORDS (${freshRecs.length}):`);
       freshRecs.forEach((m) =>
         lines.push(
-          `• ${m.name} (${m.gender === 'M' ? "Men's" : "Women's"} ${m.eventName}): ${m.markDisplay}`
+          `• ${m.name} (${m.gender === 'M' ? "Men's" : "Women's"} ${m.eventName}): ${m.markDisplay}${
+            m.wind ? ` (${m.wind}w)` : ''
+          }`
         )
       );
       lines.push(``);
@@ -3500,6 +3557,14 @@ export default function App() {
         lines.push(
           `• ${m.name} — ${m.eventName}: ${m.markDisplay}${m.previousBest ? ` (prev. ${m.previousBest})` : ''}`
         )
+      );
+      lines.push(``);
+    }
+
+    if (sbs.length > 0) {
+      lines.push(`SEASON BESTS (${sbs.length}):`);
+      sbs.forEach((m) =>
+        lines.push(`• ${m.name} — ${m.gender === 'M' ? "Men's" : "Women's"} ${m.eventName}: ${m.markDisplay}`)
       );
       lines.push(``);
     }
@@ -6871,20 +6936,32 @@ export default function App() {
                     Stage Final Meet Results, Verify Rounds &amp; Commit to Firestore
                   </h2>
                 </div>
-                <div className="inline-flex rounded-lg bg-slate-100 p-1 text-xs">
-                  {['INDOOR', 'OUTDOOR', 'XC'].map((s) => (
+                <div className="flex flex-wrap items-center gap-2">
+                  {evaluatedLiveMarks.length > 0 && (
                     <button
-                      key={s}
-                      onClick={() => setPostMeetSeason(s)}
-                      className={`rounded-md px-3 py-1 font-bold ${
-                        postMeetSeason === s
-                          ? 'bg-[#002F6C] text-white'
-                          : 'text-slate-600 hover:text-slate-900'
-                      }`}
+                      type="button"
+                      onClick={handlePromoteLiveToPostMeet}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1 text-xs font-extrabold text-indigo-800 hover:bg-indigo-100"
                     >
-                      {s}
+                      <Radio className="h-3.5 w-3.5 text-indigo-600" />
+                      Load {evaluatedLiveMarks.length} Live Marks
                     </button>
-                  ))}
+                  )}
+                  <div className="inline-flex rounded-lg bg-slate-100 p-1 text-xs">
+                    {['INDOOR', 'OUTDOOR', 'XC'].map((s) => (
+                      <button
+                        key={s}
+                        onClick={() => setPostMeetSeason(s)}
+                        className={`rounded-md px-3 py-1 font-bold ${
+                          postMeetSeason === s
+                            ? 'bg-[#002F6C] text-white'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {s}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
 
@@ -6932,7 +7009,11 @@ export default function App() {
                 <div className="flex items-center gap-2">
                   {stagedPostMarks.length > 0 && (
                     <button
-                      onClick={() => setStagedPostMarks([])}
+                      onClick={() => {
+                        setStagedPostMarks([]);
+                        setPostGenderFilter('ALL');
+                        setPostBadgeFilter('ALL');
+                      }}
                       className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
                     >
                       Clear Staged
@@ -6956,200 +7037,342 @@ export default function App() {
             </div>
 
             {stagedPostMarks.length > 0 && (
-              <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-                <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs lg:col-span-8">
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-4 py-3">
-                    <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-800">
-                      Staged Verification Table ({stagedPostMarks.length})
-                    </h3>
-                    <button
-                      onClick={handleCommitPostMeetToFirebase}
-                      disabled={committingPost}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-1.5 text-xs font-extrabold text-white shadow-xs hover:bg-emerald-700 disabled:opacity-40"
-                    >
-                      <FolderUp className="h-3.5 w-3.5" />
-                      {committingPost ? 'Committing...' : 'Commit Verified Marks to DB'}
-                    </button>
-                  </div>
-
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left text-xs">
-                      <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase text-slate-500">
-                        <tr>
-                          <th className="px-3 py-2">Event</th>
-                          <th className="px-3 py-2">Athlete</th>
-                          <th className="px-3 py-2">Round</th>
-                          <th className="px-3 py-2">Mark</th>
-                          <th className="px-3 py-2">Place</th>
-                          <th className="px-3 py-2">Badges</th>
-                          <th className="px-3 py-2 text-right">Edit</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100">
-                        {stagedPostMarks.map((m) => {
-                          const isEditing = editingStagedId === m.id;
-                          return (
-                            <tr key={m.id} className="hover:bg-slate-50">
-                              <td className="px-3 py-2 font-bold text-slate-900">
-                                {m.gender === 'M' ? 'M' : 'W'} {m.eventName}
-                              </td>
-                              <td className="px-3 py-2">
-                                {isEditing ? (
-                                  <input
-                                    type="text"
-                                    value={editStagedDraft.name}
-                                    onChange={(e) =>
-                                      setEditStagedDraft((d) => ({ ...d, name: e.target.value }))
-                                    }
-                                    className="w-32 rounded border border-slate-300 px-1.5 py-0.5 text-xs font-bold"
-                                  />
-                                ) : (
-                                  <span className="font-bold text-[#002F6C]">{m.name}</span>
-                                )}
-                              </td>
-                              <td className="px-3 py-2">
-                                {isEditing ? (
-                                  <select
-                                    value={editStagedDraft.round || 'Finals'}
-                                    onChange={(e) =>
-                                      setEditStagedDraft((d) => ({ ...d, round: e.target.value }))
-                                    }
-                                    className="rounded border border-slate-300 px-1.5 py-0.5 text-xs"
-                                  >
-                                    <option value="Prelims">Prelims</option>
-                                    <option value="Semifinals">Semifinals</option>
-                                    <option value="Finals">Finals</option>
-                                  </select>
-                                ) : (
-                                  <span className="text-[11px] font-semibold text-slate-600">
-                                    {m.round || 'Finals'}
-                                  </span>
-                                )}
-                              </td>
-                              <td className="px-3 py-2 font-mono font-extrabold text-slate-900">
-                                {isEditing ? (
-                                  <input
-                                    type="text"
-                                    value={editStagedDraft.markDisplay}
-                                    onChange={(e) =>
-                                      setEditStagedDraft((d) => ({
-                                        ...d,
-                                        markDisplay: e.target.value
-                                      }))
-                                    }
-                                    className="w-20 rounded border border-slate-300 px-1.5 py-0.5 text-xs font-bold"
-                                  />
-                                ) : (
-                                  m.markDisplay
-                                )}
-                              </td>
-                              <td className="px-3 py-2 font-mono text-slate-600">
-                                {isEditing ? (
-                                  <input
-                                    type="text"
-                                    value={editStagedDraft.place}
-                                    onChange={(e) =>
-                                      setEditStagedDraft((d) => ({ ...d, place: e.target.value }))
-                                    }
-                                    className="w-12 rounded border border-slate-300 px-1.5 py-0.5 text-xs"
-                                  />
-                                ) : (
-                                  m.place || '—'
-                                )}
-                              </td>
-                              <td className="px-3 py-2">
-                                <div className="flex flex-wrap gap-1">
-                                  {m.isSchoolRecord && (
-                                    <span className="rounded bg-amber-500 px-1.5 py-0.5 text-[10px] font-black text-white">
-                                      SR
-                                    </span>
-                                  )}
-                                  {m.isFreshmanRecord && (
-                                    <span className="rounded bg-sky-600 px-1.5 py-0.5 text-[10px] font-black text-white">
-                                      FR
-                                    </span>
-                                  )}
-                                  {m.allTimeRank && (
-                                    <span className="rounded bg-[#002F6C] px-1.5 py-0.5 text-[10px] font-bold text-white">
-                                      #{m.allTimeRank}
-                                    </span>
-                                  )}
-                                  {m.isCareerPR && (
-                                    <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-extrabold text-emerald-800">
-                                      PR
-                                    </span>
-                                  )}
-                                  {m.meetsCC && (
-                                    <span className="rounded bg-purple-100 px-1.5 py-0.5 text-[10px] font-extrabold text-purple-800">
-                                      CC
-                                    </span>
-                                  )}
-                                </div>
-                              </td>
-                              <td className="px-3 py-2 text-right">
-                                {isEditing ? (
-                                  <button
-                                    onClick={() => handleSaveStagedRowEdit(m)}
-                                    className="rounded bg-emerald-600 px-2 py-0.5 text-[11px] font-bold text-white"
-                                  >
-                                    Save
-                                  </button>
-                                ) : (
-                                  <button
-                                    onClick={() => {
-                                      setEditingStagedId(m.id);
-                                      setEditStagedDraft({
-                                        name: m.name,
-                                        round: m.round || 'Finals',
-                                        markDisplay: m.markDisplay,
-                                        place: m.place || ''
-                                      });
-                                    }}
-                                    className="rounded p-1 text-slate-500 hover:bg-slate-100 hover:text-[#002F6C]"
-                                  >
-                                    <Edit3 className="h-3.5 w-3.5" />
-                                  </button>
-                                )}
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-
-                <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs lg:col-span-4">
-                  <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
-                    <div className="flex items-center gap-1.5">
-                      <FileText className="h-4 w-4 text-[#E87722]" />
-                      <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-800">
-                        SID Press Release Recap
-                      </h3>
+              <>
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+                  <div className="rounded-xl border border-slate-200 bg-white p-3 shadow-2xs">
+                    <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+                      Staged Marks
                     </div>
-                    <button
-                      onClick={() => {
-                        if (navigator.clipboard && navigator.clipboard.writeText) {
-                          navigator.clipboard.writeText(sidRecapText).catch(() => {});
-                        }
-                        setCopiedSidRecap(true);
-                        setTimeout(() => setCopiedSidRecap(false), 2000);
-                      }}
-                      className="inline-flex items-center gap-1 rounded-lg bg-[#002F6C] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[#E87722]"
-                    >
-                      {copiedSidRecap ? (
-                        <Check className="h-3 w-3" />
-                      ) : (
-                        <Copy className="h-3 w-3" />
-                      )}
-                      {copiedSidRecap ? 'Copied!' : 'Copy Recap'}
-                    </button>
+                    <div className="mt-0.5 font-mono text-lg font-black text-slate-900">
+                      {stagedSummaryCounts.total}
+                    </div>
                   </div>
-                  <pre className="mt-3 max-h-[480px] overflow-y-auto whitespace-pre-wrap rounded-xl bg-slate-50 p-3 font-mono text-[11px] leading-relaxed text-slate-800">
-                    {sidRecapText}
-                  </pre>
+                  <div className="rounded-xl border border-amber-200 bg-amber-50/50 p-3 shadow-2xs">
+                    <div className="text-[10px] font-extrabold uppercase tracking-wider text-amber-800">
+                      SR / FR / Top-10
+                    </div>
+                    <div className="mt-0.5 font-mono text-lg font-black text-amber-900">
+                      {stagedSummaryCounts.records}
+                    </div>
+                  </div>
+                  <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3 shadow-2xs">
+                    <div className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-800">
+                      Career PRs
+                    </div>
+                    <div className="mt-0.5 font-mono text-lg font-black text-emerald-900">
+                      {stagedSummaryCounts.prs}
+                    </div>
+                  </div>
+                  <div className="rounded-xl border border-purple-200 bg-purple-50/50 p-3 shadow-2xs">
+                    <div className="text-[10px] font-extrabold uppercase tracking-wider text-purple-800">
+                      CC Qualifiers
+                    </div>
+                    <div className="mt-0.5 font-mono text-lg font-black text-purple-900">
+                      {stagedSummaryCounts.cc}
+                    </div>
+                  </div>
+                  <div className="col-span-2 rounded-xl border border-blue-200 bg-blue-50/50 p-3 shadow-2xs sm:col-span-1">
+                    <div className="text-[10px] font-extrabold uppercase tracking-wider text-[#002F6C]">
+                      1st Place Wins
+                    </div>
+                    <div className="mt-0.5 font-mono text-lg font-black text-[#002F6C]">
+                      {stagedSummaryCounts.winners}
+                    </div>
+                  </div>
                 </div>
-              </div>
+
+                <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+                  <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs lg:col-span-8">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-4 py-3">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-800">
+                          Staged Verification Table ({filteredStagedPostMarks.length}
+                          {filteredStagedPostMarks.length !== stagedPostMarks.length
+                            ? ` of ${stagedPostMarks.length}`
+                            : ''}
+                          )
+                        </h3>
+                        <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-[11px]">
+                          {[
+                            { id: 'ALL', label: 'All' },
+                            { id: 'M', label: 'Men' },
+                            { id: 'W', label: 'Women' }
+                          ].map((gf) => (
+                            <button
+                              key={gf.id}
+                              onClick={() => setPostGenderFilter(gf.id)}
+                              className={`rounded-md px-2 py-0.5 font-bold ${
+                                postGenderFilter === gf.id
+                                  ? 'bg-[#002F6C] text-white'
+                                  : 'text-slate-600 hover:text-slate-900'
+                              }`}
+                            >
+                              {gf.label}
+                            </button>
+                          ))}
+                        </div>
+                        <div className="inline-flex flex-wrap rounded-lg border border-slate-200 bg-white p-0.5 text-[11px]">
+                          {[
+                            { id: 'ALL', label: 'All Badges' },
+                            { id: 'RECORDS', label: 'Records/Top 10' },
+                            { id: 'PR_SB', label: 'PR/SB' },
+                            { id: 'CC', label: 'CC Std' },
+                            { id: 'WINNERS', label: 'Wins' }
+                          ].map((bf) => (
+                            <button
+                              key={bf.id}
+                              onClick={() => setPostBadgeFilter(bf.id)}
+                              className={`rounded-md px-2 py-0.5 font-bold ${
+                                postBadgeFilter === bf.id
+                                  ? 'bg-[#E87722] text-white'
+                                  : 'text-slate-600 hover:text-slate-900'
+                              }`}
+                            >
+                              {bf.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <button
+                        onClick={handleCommitPostMeetToFirebase}
+                        disabled={committingPost}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-1.5 text-xs font-extrabold text-white shadow-xs hover:bg-emerald-700 disabled:opacity-40"
+                      >
+                        <FolderUp className="h-3.5 w-3.5" />
+                        {committingPost ? 'Committing...' : 'Commit Verified Marks to DB'}
+                      </button>
+                    </div>
+
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-xs">
+                        <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase text-slate-500">
+                          <tr>
+                            <th className="px-3 py-2">Event</th>
+                            <th className="px-3 py-2">Athlete</th>
+                            <th className="px-3 py-2">Round</th>
+                            <th className="px-3 py-2">Mark</th>
+                            <th className="px-3 py-2">Place</th>
+                            <th className="px-3 py-2">Badges</th>
+                            <th className="px-3 py-2 text-right">Actions</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {filteredStagedPostMarks.map((m) => {
+                            const isEditing = editingStagedId === m.id;
+                            return (
+                              <tr key={m.id} className="hover:bg-slate-50">
+                                <td className="px-3 py-2 font-bold text-slate-900">
+                                  {m.gender === 'M' ? 'M' : 'W'} {m.eventName}
+                                  {m.multiParent && (
+                                    <span className="ml-1 rounded bg-purple-100 px-1.5 py-0.5 text-[10px] font-extrabold text-purple-800">
+                                      {m.multiParent}
+                                    </span>
+                                  )}
+                                </td>
+                                <td className="px-3 py-2">
+                                  {isEditing ? (
+                                    <input
+                                      type="text"
+                                      value={editStagedDraft.name}
+                                      onChange={(e) =>
+                                        setEditStagedDraft((d) => ({ ...d, name: e.target.value }))
+                                      }
+                                      className="w-32 rounded border border-slate-300 px-1.5 py-0.5 text-xs font-bold"
+                                    />
+                                  ) : (
+                                    <span className="font-bold text-[#002F6C]">{m.name}</span>
+                                  )}
+                                </td>
+                                <td className="px-3 py-2">
+                                  {isEditing ? (
+                                    <select
+                                      value={editStagedDraft.round || 'Finals'}
+                                      onChange={(e) =>
+                                        setEditStagedDraft((d) => ({ ...d, round: e.target.value }))
+                                      }
+                                      className="rounded border border-slate-300 px-1.5 py-0.5 text-xs"
+                                    >
+                                      <option value="Prelims">Prelims</option>
+                                      <option value="Semifinals">Semifinals</option>
+                                      <option value="Finals">Finals</option>
+                                    </select>
+                                  ) : (
+                                    <span className="text-[11px] font-semibold text-slate-600">
+                                      {m.round || 'Finals'}
+                                    </span>
+                                  )}
+                                </td>
+                                <td className="px-3 py-2 font-mono font-extrabold text-slate-900">
+                                  {isEditing ? (
+                                    <div className="flex items-center gap-1">
+                                      <input
+                                        type="text"
+                                        value={editStagedDraft.markDisplay}
+                                        onChange={(e) =>
+                                          setEditStagedDraft((d) => ({
+                                            ...d,
+                                            markDisplay: e.target.value
+                                          }))
+                                        }
+                                        className="w-20 rounded border border-slate-300 px-1.5 py-0.5 text-xs font-bold"
+                                      />
+                                      <input
+                                        type="text"
+                                        placeholder="Wind"
+                                        value={editStagedDraft.wind || ''}
+                                        onChange={(e) =>
+                                          setEditStagedDraft((d) => ({ ...d, wind: e.target.value }))
+                                        }
+                                        className="w-12 rounded border border-slate-300 px-1 py-0.5 text-[11px] font-normal"
+                                      />
+                                    </div>
+                                  ) : (
+                                    <span>
+                                      {m.markDisplay}
+                                      {m.wind && (
+                                        <span className="ml-1 text-[10px] font-normal text-slate-500">
+                                          ({m.wind}w)
+                                        </span>
+                                      )}
+                                    </span>
+                                  )}
+                                </td>
+                                <td className="px-3 py-2 font-mono text-slate-600">
+                                  {isEditing ? (
+                                    <input
+                                      type="text"
+                                      value={editStagedDraft.place}
+                                      onChange={(e) =>
+                                        setEditStagedDraft((d) => ({ ...d, place: e.target.value }))
+                                      }
+                                      className="w-12 rounded border border-slate-300 px-1.5 py-0.5 text-xs"
+                                    />
+                                  ) : (
+                                    m.place || '—'
+                                  )}
+                                </td>
+                                <td className="px-3 py-2">
+                                  <div className="flex flex-wrap gap-1">
+                                    {m.isSchoolRecord && (
+                                      <span className="rounded bg-amber-500 px-1.5 py-0.5 text-[10px] font-black text-white">
+                                        SR
+                                      </span>
+                                    )}
+                                    {m.isFreshmanRecord && (
+                                      <span className="rounded bg-sky-600 px-1.5 py-0.5 text-[10px] font-black text-white">
+                                        FR
+                                      </span>
+                                    )}
+                                    {m.allTimeRank && (
+                                      <span className="rounded bg-[#002F6C] px-1.5 py-0.5 text-[10px] font-bold text-white">
+                                        #{m.allTimeRank}
+                                      </span>
+                                    )}
+                                    {m.isCareerPR && (
+                                      <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-extrabold text-emerald-800">
+                                        PR
+                                      </span>
+                                    )}
+                                    {m.isSeasonBest && !m.isCareerPR && (
+                                      <span className="rounded bg-blue-100 px-1.5 py-0.5 text-[10px] font-extrabold text-blue-800">
+                                        SB
+                                      </span>
+                                    )}
+                                    {m.meetsCC && (
+                                      <span className="rounded bg-purple-100 px-1.5 py-0.5 text-[10px] font-extrabold text-purple-800">
+                                        CC
+                                      </span>
+                                    )}
+                                  </div>
+                                </td>
+                                <td className="px-3 py-2 text-right">
+                                  <div className="inline-flex items-center gap-1">
+                                    {isEditing ? (
+                                      <>
+                                        <button
+                                          onClick={() => handleSaveStagedRowEdit(m)}
+                                          className="rounded bg-emerald-600 px-2 py-0.5 text-[11px] font-bold text-white"
+                                        >
+                                          Save
+                                        </button>
+                                        <button
+                                          onClick={() => setEditingStagedId(null)}
+                                          className="rounded border border-slate-300 bg-white px-2 py-0.5 text-[11px] font-bold text-slate-600"
+                                        >
+                                          Cancel
+                                        </button>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <button
+                                          onClick={() => {
+                                            setEditingStagedId(m.id);
+                                            setEditStagedDraft({
+                                              name: m.name,
+                                              seasonType: m.seasonType,
+                                              round: m.round || 'Finals',
+                                              markDisplay: m.markDisplay,
+                                              wind: m.wind || '',
+                                              place: m.place || ''
+                                            });
+                                          }}
+                                          title="Edit row"
+                                          className="rounded p-1 text-slate-500 hover:bg-slate-100 hover:text-[#002F6C]"
+                                        >
+                                          <Edit3 className="h-3.5 w-3.5" />
+                                        </button>
+                                        <button
+                                          onClick={() => handleRemoveStagedRow(m.id)}
+                                          title="Remove row from staging"
+                                          className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                                        >
+                                          <Trash2 className="h-3.5 w-3.5" />
+                                        </button>
+                                      </>
+                                    )}
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+
+                  <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs lg:col-span-4">
+                    <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+                      <div className="flex items-center gap-1.5">
+                        <FileText className="h-4 w-4 text-[#E87722]" />
+                        <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-800">
+                          SID Press Release Recap
+                        </h3>
+                      </div>
+                      <button
+                        onClick={() => {
+                          if (navigator.clipboard && navigator.clipboard.writeText) {
+                            navigator.clipboard.writeText(sidRecapText).catch(() => {});
+                          }
+                          setCopiedSidRecap(true);
+                          setTimeout(() => setCopiedSidRecap(false), 2000);
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg bg-[#002F6C] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[#E87722]"
+                      >
+                        {copiedSidRecap ? (
+                          <Check className="h-3 w-3" />
+                        ) : (
+                          <Copy className="h-3 w-3" />
+                        )}
+                        {copiedSidRecap ? 'Copied!' : 'Copy Recap'}
+                      </button>
+                    </div>
+                    <pre className="mt-3 max-h-[480px] overflow-y-auto whitespace-pre-wrap rounded-xl bg-slate-50 p-3 font-mono text-[11px] leading-relaxed text-slate-800">
+                      {sidRecapText}
+                    </pre>
+                  </div>
+                </div>
+              </>
             )}
           </div>
         )}
