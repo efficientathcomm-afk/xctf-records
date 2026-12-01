@@ -117,6 +117,7 @@ const INITIAL_EVENTS_CATALOG = [
   { eventId: 'IN_1500M', name: '1500m', gender: 'M', season: 'INDOOR', category: 'Specialty / Non-Standard', type: 'TRACK' },
   { eventId: 'IN_MILE', name: 'Mile', gender: 'M', season: 'INDOOR', category: 'Mid-Distance & Distance', type: 'TRACK', ccStandard: 275.22, ccDisplay: '4:35.22', ncaaNote: 'Top 20 DIII List' },
   { eventId: 'IN_3000M', name: '3000m', gender: 'M', season: 'INDOOR', category: 'Mid-Distance & Distance', type: 'TRACK', ccStandard: 543.50, ccDisplay: '9:03.50', ncaaNote: 'Top 20 DIII List' },
+  { eventId: 'IN_2MILE', name: '2 Mile', gender: 'M', season: 'INDOOR', category: 'Specialty / Non-Standard', type: 'TRACK' },
   { eventId: 'IN_5000M', name: '5000m', gender: 'M', season: 'INDOOR', category: 'Mid-Distance & Distance', type: 'TRACK', ccStandard: 963.00, ccDisplay: '16:03.00', ncaaNote: 'Top 20 DIII List' },
   { eventId: 'IN_55H', name: '55m Hurdles', gender: 'M', season: 'INDOOR', category: 'Specialty / Non-Standard', type: 'TRACK' },
   { eventId: 'IN_60H', name: '60m Hurdles', gender: 'M', season: 'INDOOR', category: 'Sprints & Hurdles', type: 'TRACK', ccStandard: 9.35, ccDisplay: '9.35', ncaaNote: 'Top 20 DIII List' },
