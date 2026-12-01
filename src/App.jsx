@@ -336,11 +336,109 @@ function normalizeEventAliasKey(rawEvent, gender = '') {
   const cleanEv = String(rawEvent || '')
     .toLowerCase()
     .replace(/\s*\(multi\)\s*/gi, '')
-    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/[^a-z0-9\s.]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
   const gPrefix = String(gender || '').toUpperCase();
   return gPrefix ? `${gPrefix}:${cleanEv}` : cleanEv;
+}
+
+// Built-in canonicalizer for specialty, legacy, relay, and variable XC event labels/IDs
+function canonicalizeImportedEvent(rawEventId, rawEventName, rawGender, rawSeasonType) {
+  const g = String(rawGender || '').toUpperCase() === 'W' ? 'W' : 'M';
+  const s = String(rawSeasonType || 'OUTDOOR').toUpperCase();
+  const idClean = String(rawEventId || '').trim().toUpperCase();
+  const nameClean = String(rawEventName || '').trim();
+  const normName = nameClean
+    .toLowerCase()
+    .replace(/\s*\(multi\)\s*/gi, '')
+    .replace(/\bmeters?\b/gi, 'm')
+    .replace(/\bhurdles?\b/gi, 'h')
+    .replace(/\brelay\b/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  // Direct match against INITIAL_EVENTS_CATALOG for this gender & season
+  const exactInSeason = INITIAL_EVENTS_CATALOG.find(
+    (ev) =>
+      ev.gender === g &&
+      ev.season === s &&
+      (ev.eventId === idClean || ev.name.toLowerCase() === normName)
+  );
+  if (exactInSeason) {
+    return { eventId: exactInSeason.eventId, eventName: exactInSeason.name, seasonType: s };
+  }
+
+  // Specialty & Non-Traditional event mappings
+  if (s === 'XC' || /^XC_/.test(idClean) || /\b(?:xc|cross country)\b/i.test(`${idClean} ${nameClean}`)) {
+    if (/3\.4|3\s*4\s*mi/i.test(`${idClean} ${normName}`)) {
+      return { eventId: 'XC_3.4MI', eventName: '3.4 Mile', seasonType: 'XC' };
+    }
+    if (/\b3000m?\b|\b3k\b/i.test(`${idClean} ${normName}`)) {
+      return { eventId: 'XC_3K', eventName: '3K', seasonType: 'XC' };
+    }
+    if (/\b4000m?\b|\b4k\b/i.test(`${idClean} ${normName}`)) {
+      return { eventId: 'XC_4K', eventName: '4K', seasonType: 'XC' };
+    }
+    if (/\b5000m?\b|\b5k\b/i.test(`${idClean} ${normName}`)) {
+      return { eventId: 'XC_5K', eventName: '5K', seasonType: 'XC' };
+    }
+    if (/\b5\s*mi(?:le)?s?\b/i.test(`${idClean} ${normName}`)) {
+      return { eventId: 'XC_5MI', eventName: '5 Mile', seasonType: 'XC' };
+    }
+    if (/\b6000m?\b|\b6k\b/i.test(`${idClean} ${normName}`)) {
+      return { eventId: 'XC_6K', eventName: '6K', seasonType: 'XC' };
+    }
+    if (/\b8000m?\b|\b8k\b/i.test(`${idClean} ${normName}`)) {
+      return { eventId: 'XC_8K', eventName: '8K', seasonType: 'XC' };
+    }
+    if (/\b10000m?\b|\b10k\b/i.test(`${idClean} ${normName}`)) {
+      return { eventId: 'XC_10K', eventName: '10K', seasonType: 'XC' };
+    }
+  }
+
+  const prefix = s === 'INDOOR' ? 'IN' : 'OUT';
+  const specialtyLookup = [
+    { match: /(?:^|_)55\s*h(?:urdles?)?(?:$|\b)/i, code: '55H', label: '55m Hurdles', indoorOnly: true },
+    { match: /(?:^|_)55\s*m?(?:$|\b)/i, code: '55M', label: '55m', indoorOnly: true },
+    { match: /(?:^|_)300\s*m?(?:$|\b)/i, code: '300M', label: '300m', indoorOnly: true },
+    { match: /(?:^|_)500\s*m?(?:$|\b)/i, code: '500M', label: '500m', indoorOnly: true },
+    { match: /(?:^|_)600\s*m?(?:$|\b)/i, code: '600M', label: '600m', indoorOnly: true },
+    { match: /(?:^|_)1000\s*m?(?:$|\b)/i, code: '1000M', label: '1000m', indoorOnly: true },
+    { match: /(?:^|_)1500\s*m?(?:$|\b)/i, code: '1500M', label: '1500m', indoorOnly: false },
+    { match: /4\s*x?\s*200/i, code: '4X200', label: '4x200m Relay', indoorOnly: false },
+    { match: /4\s*x?\s*800/i, code: '4X800', label: '4x800m Relay', indoorOnly: false },
+    { match: /4\s*x?\s*1600/i, code: '4X1600', label: '4x1600m Relay', indoorOnly: false },
+    { match: /sprint\s*medley|\bsmr\b/i, code: 'SMR', label: 'Sprint Medley Relay', indoorOnly: false },
+    { match: /distance\s*medley|\bdmr\b/i, code: 'DMR', label: 'Distance Medley Relay', indoorOnly: false }
+  ];
+
+  const combinedStr = `${idClean} ${normName}`;
+  for (const item of specialtyLookup) {
+    if (item.match.test(combinedStr)) {
+      const targetSeason = item.indoorOnly ? 'INDOOR' : s;
+      const targetPrefix = targetSeason === 'INDOOR' ? 'IN' : 'OUT';
+      return {
+        eventId: `${targetPrefix}_${item.code}`,
+        eventName: item.label,
+        seasonType: targetSeason
+      };
+    }
+  }
+
+  // Fallback to any event in INITIAL_EVENTS_CATALOG matching gender + eventId
+  const anyById = INITIAL_EVENTS_CATALOG.find(
+    (ev) => ev.gender === g && ev.eventId === idClean
+  );
+  if (anyById) {
+    return { eventId: anyById.eventId, eventName: anyById.name, seasonType: anyById.season };
+  }
+
+  return {
+    eventId: idClean || `${prefix}_${normName.toUpperCase().replace(/[^A-Z0-9]+/g, '_')}`,
+    eventName: nameClean || idClean,
+    seasonType: s
+  };
 }
 
 // Parse 21-column TSV copied directly from Google Sheets Master_Performances
@@ -352,19 +450,29 @@ function parseMasterTsv(rawTsv) {
 
   const parsed = [];
   for (let i = 0; i < lines.length; i++) {
-    const cols = lines[i].split('\t');
+    const rawLine = lines[i];
+    if (/^dedupKey\tathleteId\t/i.test(rawLine)) continue;
+    const cols = rawLine.split('\t');
     if (cols.length < 12) continue;
-    if (i === 0 && /^(?:dedupkey|id)$/i.test(cols[0].trim())) continue;
 
     const dedupKey = cols[0].trim();
     const athleteId = cols[1].trim();
     const name = cols[2].trim();
     const classYear = cols[3].trim();
     const gender = cols[4].trim().toUpperCase() === 'W' ? 'W' : 'M';
-    const seasonType = cols[5].trim().toUpperCase();
+    const rawSeasonType = cols[5].trim().toUpperCase();
     const seasonLabel = cols[6].trim();
-    const eventId = cols[7].trim();
-    const eventName = cols[8].trim();
+    const rawEventId = cols[7].trim();
+    const rawEventName = cols[8].trim();
+    const canonicalEv = canonicalizeImportedEvent(
+      rawEventId,
+      rawEventName,
+      gender,
+      rawSeasonType
+    );
+    const seasonType = canonicalEv.seasonType;
+    const eventId = canonicalEv.eventId;
+    const eventName = canonicalEv.eventName;
     const markDisplay = cols[9].trim();
     const secondaryDisplay = cols[10].trim();
     const sortValue = Number(cols[11]);
@@ -381,7 +489,10 @@ function parseMasterTsv(rawTsv) {
     const sourceUrl = (cols[20] || '').trim();
 
     if (!markDisplay || !Number.isFinite(sortValue) || sortValue <= 0) continue;
-    const safeDocId = dedupKey.replace(/[\/\\#?[\]]/g, '_');
+    const baseKey =
+      dedupKey ||
+      `${athleteId}|${meetDate}|${eventId}|${markDisplay}|${isMultiSubEvent ? 'MULTI' : 'OPEN'}`;
+    const safeDocId = `${baseKey}_${i}`.replace(/[\/\\#?[\]]/g, '_');
 
     parsed.push({
       id: safeDocId,
@@ -1241,6 +1352,7 @@ export default function App() {
   // Section 1: Master Data State
   const [historyTab, setHistoryTab] = useState('import');
   const [importMode, setImportMode] = useState('sheets');
+  const [nonTradOnlyImport, setNonTradOnlyImport] = useState(false);
   const [sheetsPasteText, setSheetsPasteText] = useState('');
   const [preTfrrsGender, setPreTfrrsGender] = useState('M');
   const [preTfrrsSeason, setPreTfrrsSeason] = useState('OUTDOOR');
@@ -1325,7 +1437,7 @@ export default function App() {
   // ==========================================================================
   // CHUNKED FIRESTORE WRITER (Saves ~20,000 marks across safe sub-1MB batches)
   // ==========================================================================
-  async function persistMasterChunksToFirebase(recordsList) {
+  async function persistMasterChunksToFirebase(recordsList, previousRecordsList = null) {
     const cleanList = recordsList.map((rec) => {
       const {
         resolvedAthleteId,
@@ -1356,14 +1468,62 @@ export default function App() {
 
     const totalChunks = Math.max(1, Math.ceil(cleanList.length / CHUNK_SIZE));
     const existingChunkSnap = await getDocs(collection(db, CHUNKS_COLLECTION));
+    const existingChunkIds = new Set();
+    existingChunkSnap.forEach((d) => existingChunkIds.add(d.id));
 
-    // Write chunks in small groups of 2 (~1,000 records per request) so each
+    // Determine which chunk indices actually changed compared to previousRecordsList
+    const dirtyChunkIndices = new Set();
+    if (!Array.isArray(previousRecordsList) || previousRecordsList.length === 0) {
+      for (let i = 0; i < totalChunks; i++) dirtyChunkIndices.add(i);
+    } else {
+      const prevCleanList = previousRecordsList.map((rec) => {
+        const {
+          resolvedAthleteId,
+          matchedName,
+          isReconciled,
+          isSchoolRecord,
+          isFreshmanRecord,
+          allTimeRank,
+          isCareerPR,
+          isSeasonBest,
+          meetsCC,
+          previousBest,
+          eventType,
+          roundLabel,
+          qualIndicator,
+          diiiRankLabel,
+          diiiRankNum,
+          pairedPrelim,
+          roundDeltaStr,
+          roundImproved,
+          hasCompletedFinal,
+          isAdvancingPrelim,
+          relayRunners,
+          ...clean
+        } = rec;
+        return clean;
+      });
+
+      for (let i = 0; i < totalChunks; i++) {
+        const nextSlice = cleanList.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE);
+        const prevSlice = prevCleanList.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE);
+        const docId = `chunk_${i}`;
+        if (!existingChunkIds.has(docId) || JSON.stringify(nextSlice) !== JSON.stringify(prevSlice)) {
+          dirtyChunkIndices.add(i);
+        }
+      }
+    }
+
+    const dirtyList = Array.from(dirtyChunkIndices).sort((a, b) => a - b);
+
+    // Write only dirty chunks in small groups of 2 (~1,000 records per request) so each
     // Firestore document stays <300 KB and each HTTP batch stays <1 MB.
     const DOCS_PER_BATCH = 2;
-    for (let start = 0; start < totalChunks; start += DOCS_PER_BATCH) {
+    for (let start = 0; start < dirtyList.length; start += DOCS_PER_BATCH) {
       const batch = writeBatch(db);
-      const end = Math.min(totalChunks, start + DOCS_PER_BATCH);
-      for (let i = start; i < end; i++) {
+      const end = Math.min(dirtyList.length, start + DOCS_PER_BATCH);
+      for (let idxPos = start; idxPos < end; idxPos++) {
+        const i = dirtyList[idxPos];
         const slice = cleanList.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE);
         batch.set(doc(db, CHUNKS_COLLECTION, `chunk_${i}`), {
           chunkIndex: i,
@@ -1378,10 +1538,10 @@ export default function App() {
 
     // Delete any stale trailing chunk docs if totalChunks shrank
     const staleDocs = [];
-    existingChunkSnap.forEach((d) => {
-      const m = d.id.match(/^chunk_(\d+)$/);
+    existingChunkIds.forEach((docId) => {
+      const m = docId.match(/^chunk_(\d+)$/);
       if (m && Number(m[1]) >= totalChunks) {
-        staleDocs.push(d.id);
+        staleDocs.push(docId);
       }
     });
     if (staleDocs.length > 0) {
@@ -1389,6 +1549,8 @@ export default function App() {
       staleDocs.forEach((docId) => cleanupBatch.delete(doc(db, CHUNKS_COLLECTION, docId)));
       await cleanupBatch.commit();
     }
+
+    return { totalChunks, dirtyChunkCount: dirtyList.length };
   }
 
   // ==========================================================================
@@ -1838,7 +2000,7 @@ export default function App() {
     try {
       await setDoc(doc(db, ROSTER_COLLECTION, athlete.athleteId), nextOverride, { merge: true });
       if (!isFallbackMode) {
-        await persistMasterChunksToFirebase(nextPerformances);
+        await persistMasterChunksToFirebase(nextPerformances, performances);
       }
       setCloudStatus('synced');
     } catch (err) {
@@ -1859,7 +2021,7 @@ export default function App() {
     try {
       await deleteDoc(doc(db, ROSTER_COLLECTION, athlete.athleteId));
       if (!isFallbackMode) {
-        await persistMasterChunksToFirebase(remaining);
+        await persistMasterChunksToFirebase(remaining, performances);
       }
       setCloudStatus('synced');
     } catch (err) {
@@ -1867,6 +2029,7 @@ export default function App() {
       setCloudSourceDetail(`Delete Error: ${err.message}`);
     }
   }
+
   async function handleSaveCompetitionEdit(comp) {
     const nextName = editCompDraft.meetName.trim();
     if (!nextName) return;
@@ -1904,7 +2067,7 @@ export default function App() {
         { merge: true }
       );
       if (!isFallbackMode && matching.length > 0) {
-        await persistMasterChunksToFirebase(nextPerformances);
+        await persistMasterChunksToFirebase(nextPerformances, performances);
       }
       setCloudStatus('synced');
     } catch (err) {
@@ -1927,58 +2090,12 @@ export default function App() {
     try {
       await deleteDoc(doc(db, COMP_COLLECTION, compDocId)).catch(() => {});
       if (!isFallbackMode && matching.length > 0) {
-        await persistMasterChunksToFirebase(remaining);
+        await persistMasterChunksToFirebase(remaining, performances);
       }
       setCloudStatus('synced');
     } catch (err) {
       setCloudStatus('error');
       setCloudSourceDetail(`Delete Error: ${err.message}`);
-    }
-  }
-
-  async function handleSaveCompetitionEdit(comp) {
-    const nextName = editCompDraft.meetName.trim();
-    if (!nextName) return;
-    const compDocId = `${nextName}|${editCompDraft.meetDate.trim()}|${editCompDraft.seasonType}`.replace(
-      /[\/\\#?[\]]/g,
-      '_'
-    );
-    const matching = performances.filter(
-      (p) =>
-        String(p.meetName || '').trim() === comp.meetName &&
-        String(p.meetDate || '').trim() === comp.meetDate &&
-        String(p.seasonType || '').trim() === comp.seasonType
-    );
-    const nextPerformances = performances.map((p) =>
-      matching.some((m) => m.id === p.id)
-        ? {
-            ...p,
-            meetName: nextName,
-            meetDate: editCompDraft.meetDate.trim(),
-            seasonType: editCompDraft.seasonType
-          }
-        : p
-    );
-    setPerformances(nextPerformances);
-    setEditingCompKey(null);
-    setCloudStatus('syncing');
-    try {
-      await setDoc(
-        doc(db, COMP_COLLECTION, compDocId),
-        {
-          meetName: nextName,
-          meetDate: editCompDraft.meetDate.trim(),
-          seasonType: editCompDraft.seasonType
-        },
-        { merge: true }
-      );
-      if (!isFallbackMode && matching.length > 0) {
-        await persistMasterChunksToFirebase(nextPerformances);
-      }
-      setCloudStatus('synced');
-    } catch (err) {
-      setCloudStatus('error');
-      setCloudSourceDetail(`Sync Error: ${err.message}`);
     }
   }
 
@@ -2023,15 +2140,20 @@ export default function App() {
       }
 
       const mergedAll = Array.from(baseMap.values());
-      setSheetsSyncProgress(`Writing ${mergedAll.length.toLocaleString()} total marks to Firestore...`);
-      await persistMasterChunksToFirebase(mergedAll);
+      setSheetsSyncProgress(
+        `Syncing ${parsedImportRows.length.toLocaleString()} staged row(s) to Firestore...`
+      );
+      const { dirtyChunkCount } = await persistMasterChunksToFirebase(
+        mergedAll,
+        isFallbackMode ? null : performances
+      );
       setPerformances(mergedAll);
       setIsFallbackMode(false);
       setSheetsPasteText('');
       setPreTfrrsText('');
       setAliasOverrides({});
       setSheetsSyncProgress(
-        `✓ Synced ${parsedImportRows.length.toLocaleString()} rows (${mergedAll.length.toLocaleString()} total in DB).`
+        `✓ Synced ${parsedImportRows.length.toLocaleString()} row(s) across ${dirtyChunkCount} chunk(s) (${mergedAll.length.toLocaleString()} total in DB).`
       );
       setCloudStatus('synced');
     } catch (err) {
@@ -2194,6 +2316,31 @@ export default function App() {
 
   // Import & Reconcile Staged Rows (Sheets TSV or Pre-TFRRS Archival)
   const parsedImportRows = useMemo(() => {
+    const specialtyEventIds = new Set([
+      'IN_55M',
+      'IN_55H',
+      'IN_300M',
+      'IN_500M',
+      'IN_600M',
+      'IN_1000M',
+      'IN_1500M',
+      'OUT_1500M',
+      'OUT_MILE',
+      'OUT_3000M',
+      'IN_4X200',
+      'OUT_4X200',
+      'IN_4X800',
+      'OUT_4X800',
+      'IN_4X1600',
+      'IN_SMR',
+      'OUT_SMR',
+      'OUT_DMR',
+      'XC_3K',
+      'XC_3.4MI',
+      'XC_5MI',
+      'XC_10K'
+    ]);
+
     const raw =
       importMode === 'sheets'
         ? parseMasterTsv(sheetsPasteText)
@@ -2205,25 +2352,36 @@ export default function App() {
             )
           });
 
-    return raw.map((row) => {
-      const overrideId = aliasOverrides[row.id];
-      const matchedRoster = rosterByName.get(normalizeNameKey(row.name));
-      const resolvedAthleteId = overrideId || matchedRoster?.athleteId || row.athleteId || '';
-      const matchedObj = masterRosterList.find((a) => a.athleteId === resolvedAthleteId) || matchedRoster;
-      const resolvedEv = resolveEventAlias(row.eventName, row.eventId, row.gender);
-      return {
-        ...row,
-        eventId: resolvedEv.eventId,
-        eventName: row.isMultiSubEvent && !/\(Multi\)$/i.test(resolvedEv.eventName)
-          ? `${resolvedEv.eventName} (Multi)`
-          : resolvedEv.eventName,
-        resolvedAthleteId,
-        matchedName: matchedObj?.name || row.name,
-        isReconciled: Boolean(overrideId || matchedRoster)
-      };
-    });
+    return raw
+      .filter((row) => {
+        if (!nonTradOnlyImport) return true;
+        if (specialtyEventIds.has(row.eventId)) return true;
+        if (row.seasonType === 'XC' && !/^(?:XC_4K|XC_5K|XC_6K|XC_8K)$/i.test(row.eventId)) {
+          return true;
+        }
+        return false;
+      })
+      .map((row) => {
+        const resolvedEv = resolveEventAlias(row.eventName, row.eventId, row.gender);
+        const manualTargetId = aliasOverrides[row.id];
+        const manualAthlete = manualTargetId
+          ? masterRosterList.find((a) => a.athleteId === manualTargetId)
+          : null;
+        const autoAthlete = rosterByName.get(normalizeNameKey(row.name));
+        const linkedAthlete = manualAthlete || autoAthlete || null;
+
+        return {
+          ...row,
+          eventId: resolvedEv.eventId,
+          eventName: row.isMultiSubEvent ? `${resolvedEv.eventName} (Multi)` : resolvedEv.eventName,
+          resolvedAthleteId: linkedAthlete?.athleteId || row.athleteId,
+          matchedName: linkedAthlete?.name || row.name,
+          isReconciled: Boolean(linkedAthlete)
+        };
+      });
   }, [
     importMode,
+    nonTradOnlyImport,
     sheetsPasteText,
     preTfrrsText,
     preTfrrsGender,
@@ -2236,7 +2394,6 @@ export default function App() {
     eventAliases
   ]);
 
-  // Persist & optionally propagate a single reconciliation choice or alias rule across the DB
   async function handleSaveNameAliasRule(sourceName, targetAthlete, propagateNow = false) {
     const cleanSource = String(sourceName || '').trim();
     const sourceKey = normalizeNameKey(cleanSource);
@@ -2430,7 +2587,7 @@ export default function App() {
       setRosterOverrides(nextRosterOverrides);
 
       if (!isFallbackMode) {
-        await persistMasterChunksToFirebase(nextPerformances);
+        await persistMasterChunksToFirebase(nextPerformances, performances);
         for (const r of activeNameRules) {
           if (r.targetAthleteId) {
             await setDoc(
@@ -2558,7 +2715,7 @@ export default function App() {
     if (!isFallbackMode) {
       setCloudStatus('syncing');
       try {
-        await persistMasterChunksToFirebase(nextPerformances);
+        await persistMasterChunksToFirebase(nextPerformances, performances);
         setCloudStatus('synced');
       } catch (err) {
         setCloudStatus('error');
@@ -2574,7 +2731,7 @@ export default function App() {
     if (!isFallbackMode) {
       setCloudStatus('syncing');
       try {
-        await persistMasterChunksToFirebase(remaining);
+        await persistMasterChunksToFirebase(remaining, performances);
         await deleteDoc(doc(db, PERF_COLLECTION, rowId)).catch(() => {});
         setCloudStatus('synced');
       } catch (err) {
@@ -3105,12 +3262,18 @@ export default function App() {
       return 0;
     });
   }, [
+    importMode,
+    nonTradOnlyImport,
+    sheetsPasteText,
+    preTfrrsText,
+    preTfrrsGender,
+    preTfrrsSeason,
+    preTfrrsEventId,
     eventsCatalog,
-    standardsGender,
-    standardsSeason,
-    effectivePerformances,
-    standardsSort,
-    showAllStandardEvents
+    aliasOverrides,
+    rosterByName,
+    masterRosterList,
+    eventAliases
   ]);
 
   // ==========================================================================
@@ -3190,7 +3353,7 @@ export default function App() {
       });
 
       const mergedAll = Array.from(baseMap.values());
-      await persistMasterChunksToFirebase(mergedAll);
+      await persistMasterChunksToFirebase(mergedAll, isFallbackMode ? null : performances);
       setPostCommitMessage(
         `✓ Committed ${stagedPostMarks.length} verified marks to Firestore (${mergedAll.length.toLocaleString()} total in DB).`
       );
@@ -3739,6 +3902,26 @@ export default function App() {
                       </button>
                     </div>
                   </div>
+
+                  {importMode === 'sheets' && (
+                    <div className="mt-2.5 flex items-center justify-between rounded-xl border border-orange-200/80 bg-orange-50/60 px-3 py-2 text-xs">
+                      <span className="font-semibold text-orange-950">
+                        Only import Specialty / Non-Traditional events (55m/55H, 300m–1000m, 1500m,
+                        SMR/4x200/4x800/4x1600/DMR, non-4K/5K/6K/8K XC)
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setNonTradOnlyImport((v) => !v)}
+                        className={`rounded-lg px-3 py-1 text-[11px] font-extrabold transition ${
+                          nonTradOnlyImport
+                            ? 'bg-[#E87722] text-white shadow-2xs'
+                            : 'border border-orange-300 bg-white text-orange-900 hover:bg-orange-100'
+                        }`}
+                      >
+                        {nonTradOnlyImport ? 'Specialty Only: ON' : 'Specialty Only: OFF'}
+                      </button>
+                    </div>
+                  )}
 
                   {importMode === 'sheets' ? (
                     <textarea
