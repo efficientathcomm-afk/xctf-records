@@ -90,8 +90,6 @@ const CHUNK_SIZE = 500;
 const CURRENT_SEASON_YEAR = String(new Date().getFullYear());
 
 // ============================================================================
-// 1. CANONICAL EVENTS & CENTENNIAL CONFERENCE STANDARDS
-// ============================================================================
 // 1. CANONICAL EVENTS & 2026-27 CENTENNIAL CONFERENCE STANDARDS
 // ============================================================================
 const EVENT_CATEGORIES = [
@@ -225,17 +223,21 @@ const INITIAL_EVENTS_CATALOG = [
   { eventId: 'OUT_HEP', name: 'Heptathlon', gender: 'W', season: 'OUTDOOR', category: 'Multi-Events', type: 'MULTI' },
 
   // ================= CROSS COUNTRY (MEN & WOMEN) =================
+  { eventId: 'XC_1.24MI', name: '1.24 Mile', gender: 'M', season: 'XC', category: 'Specialty / Non-Standard', type: 'TRACK' },
   { eventId: 'XC_3K', name: '3K', gender: 'M', season: 'XC', category: 'Specialty / Non-Standard', type: 'TRACK' },
   { eventId: 'XC_3.4MI', name: '3.4 Mile', gender: 'M', season: 'XC', category: 'Specialty / Non-Standard', type: 'TRACK' },
   { eventId: 'XC_4K', name: '4K', gender: 'M', season: 'XC', category: 'Mid-Distance & Distance', type: 'TRACK' },
+  { eventId: 'XC_4MI', name: '4 Mile', gender: 'M', season: 'XC', category: 'Specialty / Non-Standard', type: 'TRACK' },
   { eventId: 'XC_5K', name: '5K', gender: 'M', season: 'XC', category: 'Mid-Distance & Distance', type: 'TRACK' },
   { eventId: 'XC_5MI', name: '5 Mile', gender: 'M', season: 'XC', category: 'Specialty / Non-Standard', type: 'TRACK' },
   { eventId: 'XC_6K', name: '6K', gender: 'M', season: 'XC', category: 'Mid-Distance & Distance', type: 'TRACK' },
   { eventId: 'XC_8K', name: '8K', gender: 'M', season: 'XC', category: 'Mid-Distance & Distance', type: 'TRACK' },
   { eventId: 'XC_10K', name: '10K', gender: 'M', season: 'XC', category: 'Specialty / Non-Standard', type: 'TRACK' },
+  { eventId: 'XC_1.24MI', name: '1.24 Mile', gender: 'W', season: 'XC', category: 'Specialty / Non-Standard', type: 'TRACK' },
   { eventId: 'XC_3K', name: '3K', gender: 'W', season: 'XC', category: 'Specialty / Non-Standard', type: 'TRACK' },
   { eventId: 'XC_3.4MI', name: '3.4 Mile', gender: 'W', season: 'XC', category: 'Specialty / Non-Standard', type: 'TRACK' },
   { eventId: 'XC_4K', name: '4K', gender: 'W', season: 'XC', category: 'Mid-Distance & Distance', type: 'TRACK' },
+  { eventId: 'XC_4MI', name: '4 Mile', gender: 'W', season: 'XC', category: 'Specialty / Non-Standard', type: 'TRACK' },
   { eventId: 'XC_5K', name: '5K', gender: 'W', season: 'XC', category: 'Mid-Distance & Distance', type: 'TRACK' },
   { eventId: 'XC_5MI', name: '5 Mile', gender: 'W', season: 'XC', category: 'Specialty / Non-Standard', type: 'TRACK' },
   { eventId: 'XC_6K', name: '6K', gender: 'W', season: 'XC', category: 'Mid-Distance & Distance', type: 'TRACK' }
@@ -243,22 +245,22 @@ const INITIAL_EVENTS_CATALOG = [
 
 // Realistic Gettysburg College Track & Field / XC seed when Firestore is empty
 const FALLBACK_SAMPLE = [
-  { id: 'S1', athleteId: 'HIST_ARIF_HUSAIN', name: 'Arif Husain', gender: 'M', classYear: 'SR-4', isActive: false, seasonType: 'OUTDOOR', seasonLabel: '1993 Outdoor', eventId: 'OUT_100M', eventName: '100m', markDisplay: '10.64', sortValue: 10.64, wind: '', isWindAided: false, isMultiSubEvent: false, meetName: 'Centennial Conference Championships', meetDate: 'May 1, 1993', place: '1st' },
-  { id: 'S2', athleteId: 'HIST_DON_ARDINGER', name: 'Don Ardinger', gender: 'M', classYear: 'SR-4', isActive: false, seasonType: 'OUTDOOR', seasonLabel: '1965 Outdoor', eventId: 'OUT_100M', eventName: '100m', markDisplay: '10.74', sortValue: 10.74, wind: '', isWindAided: false, isMultiSubEvent: false, meetName: 'MAC Championships', meetDate: 'May 15, 1965', place: '1st' },
-  { id: 'S3', athleteId: 'TFRRS_6951201', name: 'Ryan Dwyer', gender: 'M', classYear: 'SR-4', isActive: false, seasonType: 'OUTDOOR', seasonLabel: '2019 Outdoor', eventId: 'OUT_100M', eventName: '100m', markDisplay: '10.98', sortValue: 10.98, wind: '+1.4', isWindAided: false, isMultiSubEvent: false, meetName: 'Paul Kaiser Classic', meetDate: 'Apr 27, 2019', place: '2nd' },
-  { id: 'S4', athleteId: 'TFRRS_7482190', name: 'Kyle Northrup', gender: 'M', classYear: 'JR-3', isActive: false, seasonType: 'OUTDOOR', seasonLabel: '2022 Outdoor', eventId: 'OUT_100M', eventName: '100m', markDisplay: '10.98', sortValue: 10.98, wind: '+0.9', isWindAided: false, isMultiSubEvent: false, meetName: 'Centennial Conference Championships', meetDate: 'May 7, 2022', place: '3rd' },
-  { id: 'S5', athleteId: 'TFRRS_8110422', name: 'Andres Nunez-Castaneda', gender: 'M', classYear: 'FR-1', isActive: true, seasonType: 'OUTDOOR', seasonLabel: '2026 Outdoor', eventId: 'OUT_100M', eventName: '100m', markDisplay: '11.02', sortValue: 11.02, wind: '+1.8', isWindAided: false, isMultiSubEvent: false, meetName: 'Mason-Dixon Invitational', meetDate: 'Apr 18, 2026', place: '1st' },
-  { id: 'S6', athleteId: 'TFRRS_8110422', name: 'Andres Nunez-Castaneda', gender: 'M', classYear: 'FR-1', isActive: true, seasonType: 'OUTDOOR', seasonLabel: '2026 Outdoor', eventId: 'OUT_100M', eventName: '100m', markDisplay: '10.95', sortValue: 10.95, wind: '+2.6', isWindAided: true, isMultiSubEvent: false, meetName: 'Coach P Invite', meetDate: 'Apr 17, 2026', place: '2nd' },
-  { id: 'S7', athleteId: 'TFRRS_8682755', name: 'Stefano Orlando', gender: 'M', classYear: 'JR-3', isActive: true, seasonType: 'OUTDOOR', seasonLabel: '2026 Outdoor', eventId: 'OUT_100M', eventName: '100m', markDisplay: '11.58', sortValue: 11.58, wind: '+0.1', isWindAided: false, isMultiSubEvent: false, meetName: 'Paul Kaiser Classic', meetDate: 'Apr 25, 2026', place: '4th' },
-  { id: 'S8', athleteId: 'TFRRS_8682755', name: 'Stefano Orlando', gender: 'M', classYear: 'JR-3', isActive: true, seasonType: 'OUTDOOR', seasonLabel: '2026 Outdoor', eventId: 'OUT_100M', eventName: '100m (Multi)', markDisplay: '11.74', sortValue: 11.74, wind: '+1.0', isWindAided: false, isMultiSubEvent: true, parentMultiEvent: 'OUT_DEC', meetName: 'SU Outdoor River Hawk Multi', meetDate: 'Apr 10-11, 2026', place: '6th' },
-  { id: 'S9', athleteId: 'TFRRS_8682755', name: 'Stefano Orlando', gender: 'M', classYear: 'JR-3', isActive: true, seasonType: 'OUTDOOR', seasonLabel: '2026 Outdoor', eventId: 'OUT_DEC', eventName: 'Decathlon', markDisplay: '4440', secondaryDisplay: '4440 pts', sortValue: 4440, wind: '', isWindAided: false, isMultiSubEvent: false, meetName: 'SU Outdoor River Hawk Multi', meetDate: 'Apr 10-11, 2026', place: '3rd' },
-  { id: 'S10', athleteId: 'TFRRS_8682755', name: 'Stefano Orlando', gender: 'M', classYear: 'JR-3', isActive: true, seasonType: 'INDOOR', seasonLabel: '2026 Indoor', eventId: 'IN_300M', eventName: '300m', markDisplay: '37.42', sortValue: 37.42, wind: '', isWindAided: false, isMultiSubEvent: false, meetName: 'Diplomat Open', meetDate: 'Dec 6, 2025', place: '5th' },
-  { id: 'S11', athleteId: 'TFRRS_8682755', name: 'Stefano Orlando', gender: 'M', classYear: 'JR-3', isActive: true, seasonType: 'INDOOR', seasonLabel: '2026 Indoor', eventId: 'IN_600M', eventName: '600m', markDisplay: '1:26.15', sortValue: 86.15, wind: '', isWindAided: false, isMultiSubEvent: false, meetName: 'Bison Opener', meetDate: 'Dec 5, 2025', place: '4th' },
-  { id: 'S12', athleteId: 'TFRRS_8682755', name: 'Stefano Orlando', gender: 'M', classYear: 'JR-3', isActive: true, seasonType: 'INDOOR', seasonLabel: '2026 Indoor', eventId: 'IN_1000M', eventName: '1000m (Multi)', markDisplay: '3:33.13', sortValue: 213.13, wind: '', isWindAided: false, isMultiSubEvent: true, parentMultiEvent: 'IN_HEP', meetName: 'Centennial Conference Indoor Championships', meetDate: 'Feb 28, 2026', place: '7th' },
-  { id: 'S13', athleteId: 'TFRRS_RELAY_1', name: 'Gettysburg Distance Relay', gender: 'M', classYear: '', isActive: true, seasonType: 'INDOOR', seasonLabel: '2026 Indoor', eventId: 'IN_4X1600', eventName: '4x1600m Relay', markDisplay: '18:12.40', sortValue: 1092.4, wind: '', isWindAided: false, isMultiSubEvent: false, meetName: 'Penn State National Open', meetDate: 'Jan 31, 2026', place: '3rd' },
-  { id: 'S14', athleteId: 'TFRRS_8291044', name: 'Lillian Boudreau', gender: 'W', classYear: 'SR-4', isActive: true, seasonType: 'OUTDOOR', seasonLabel: '2026 Outdoor', eventId: 'OUT_100M', eventName: '100m', markDisplay: '12.48', sortValue: 12.48, wind: '+1.1', isWindAided: false, isMultiSubEvent: false, meetName: 'Centennial Conference Championships', meetDate: 'May 2, 2026', place: '2nd' },
-  { id: 'S15', athleteId: 'TFRRS_8301922', name: 'Caryn Rippey', gender: 'W', classYear: 'SR-4', isActive: true, seasonType: 'XC', seasonLabel: '2025 Cross Country', eventId: 'XC_6K', eventName: '6K', markDisplay: '22:14.20', sortValue: 1334.2, wind: '', isWindAided: false, isMultiSubEvent: false, meetName: 'NCAA Mid-Atlantic Regional', meetDate: 'Nov 15, 2025', place: '18th' },
-  { id: 'S16', athleteId: 'TFRRS_7912088', name: 'Michael Miller', gender: 'M', classYear: 'SR-4', isActive: false, seasonType: 'XC', seasonLabel: '2024 Cross Country', eventId: 'XC_8K', eventName: '8K', markDisplay: '25:48.10', sortValue: 1548.1, wind: '', isWindAided: false, isMultiSubEvent: false, meetName: 'Paul Short Run', meetDate: 'Oct 5, 2024', place: '42nd' }
+  { id: 'S1', athleteId: 'HIST_ARIF_HUSAIN', name: 'Arif Husain', gender: 'M', classYear: 'SR-4', isActive: false, seasonType: 'OUTDOOR', seasonLabel: '1993 Outdoor', eventId: 'OUT_100M', eventName: '100m', markDisplay: '10.64', sortValue: 10.64, wind: '', isWindAided: false, round: 'Finals', multiParent: '', isMultiSubEvent: false, meetName: 'Centennial Conference Championships', meetDate: 'May 1, 1993', place: '1st' },
+  { id: 'S2', athleteId: 'HIST_DON_ARDINGER', name: 'Don Ardinger', gender: 'M', classYear: 'SR-4', isActive: false, seasonType: 'OUTDOOR', seasonLabel: '1965 Outdoor', eventId: 'OUT_100M', eventName: '100m', markDisplay: '10.74', sortValue: 10.74, wind: '', isWindAided: false, round: 'Finals', multiParent: '', isMultiSubEvent: false, meetName: 'MAC Championships', meetDate: 'May 15, 1965', place: '1st' },
+  { id: 'S3', athleteId: 'TFRRS_6951201', name: 'Ryan Dwyer', gender: 'M', classYear: 'SR-4', isActive: false, seasonType: 'OUTDOOR', seasonLabel: '2019 Outdoor', eventId: 'OUT_100M', eventName: '100m', markDisplay: '10.98', sortValue: 10.98, wind: '+1.4', isWindAided: false, round: 'Finals', multiParent: '', isMultiSubEvent: false, meetName: 'Paul Kaiser Classic', meetDate: 'Apr 27, 2019', place: '2nd' },
+  { id: 'S4', athleteId: 'TFRRS_7482190', name: 'Kyle Northrup', gender: 'M', classYear: 'JR-3', isActive: false, seasonType: 'OUTDOOR', seasonLabel: '2022 Outdoor', eventId: 'OUT_100M', eventName: '100m', markDisplay: '10.98', sortValue: 10.98, wind: '+0.9', isWindAided: false, round: 'Finals', multiParent: '', isMultiSubEvent: false, meetName: 'Centennial Conference Championships', meetDate: 'May 7, 2022', place: '3rd' },
+  { id: 'S5', athleteId: 'TFRRS_8110422', name: 'Andres Nunez-Castaneda', gender: 'M', classYear: 'FR-1', isActive: true, seasonType: 'OUTDOOR', seasonLabel: '2026 Outdoor', eventId: 'OUT_100M', eventName: '100m', markDisplay: '11.02', sortValue: 11.02, wind: '+1.8', isWindAided: false, round: 'Finals', multiParent: '', isMultiSubEvent: false, meetName: 'Mason-Dixon Invitational', meetDate: 'Apr 18, 2026', place: '1st' },
+  { id: 'S6', athleteId: 'TFRRS_8110422', name: 'Andres Nunez-Castaneda', gender: 'M', classYear: 'FR-1', isActive: true, seasonType: 'OUTDOOR', seasonLabel: '2026 Outdoor', eventId: 'OUT_100M', eventName: '100m', markDisplay: '10.95', sortValue: 10.95, wind: '+2.6', isWindAided: true, round: 'Finals', multiParent: '', isMultiSubEvent: false, meetName: 'Coach P Invite', meetDate: 'Apr 17, 2026', place: '2nd' },
+  { id: 'S7', athleteId: 'TFRRS_8682755', name: 'Stefano Orlando', gender: 'M', classYear: 'JR-3', isActive: true, seasonType: 'OUTDOOR', seasonLabel: '2026 Outdoor', eventId: 'OUT_100M', eventName: '100m', markDisplay: '11.58', sortValue: 11.58, wind: '+0.1', isWindAided: false, round: 'Finals', multiParent: '', isMultiSubEvent: false, meetName: 'Paul Kaiser Classic', meetDate: 'Apr 25, 2026', place: '4th' },
+  { id: 'S8', athleteId: 'TFRRS_8682755', name: 'Stefano Orlando', gender: 'M', classYear: 'JR-3', isActive: true, seasonType: 'OUTDOOR', seasonLabel: '2026 Outdoor', eventId: 'OUT_100M', eventName: '100m (DEC)', markDisplay: '11.74', sortValue: 11.74, wind: '+1.0', isWindAided: false, round: 'Finals', multiParent: 'DEC', isMultiSubEvent: true, parentMultiEvent: 'OUT_DEC', meetName: 'SU Outdoor River Hawk Multi', meetDate: 'Apr 10-11, 2026', place: '6th' },
+  { id: 'S9', athleteId: 'TFRRS_8682755', name: 'Stefano Orlando', gender: 'M', classYear: 'JR-3', isActive: true, seasonType: 'OUTDOOR', seasonLabel: '2026 Outdoor', eventId: 'OUT_DEC', eventName: 'Decathlon', markDisplay: '4440', secondaryDisplay: '4440 pts', sortValue: 4440, wind: '', isWindAided: false, round: 'Finals', multiParent: '', isMultiSubEvent: false, meetName: 'SU Outdoor River Hawk Multi', meetDate: 'Apr 10-11, 2026', place: '11th' },
+  { id: 'S10', athleteId: 'TFRRS_8682755', name: 'Stefano Orlando', gender: 'M', classYear: 'JR-3', isActive: true, seasonType: 'INDOOR', seasonLabel: '2026 Indoor', eventId: 'IN_300M', eventName: '300m', markDisplay: '37.42', sortValue: 37.42, wind: '', isWindAided: false, round: 'Finals', multiParent: '', isMultiSubEvent: false, meetName: 'Diplomat Open', meetDate: 'Dec 6, 2025', place: '5th' },
+  { id: 'S11', athleteId: 'TFRRS_8682755', name: 'Stefano Orlando', gender: 'M', classYear: 'JR-3', isActive: true, seasonType: 'INDOOR', seasonLabel: '2026 Indoor', eventId: 'IN_600M', eventName: '600m', markDisplay: '1:26.15', sortValue: 86.15, wind: '', isWindAided: false, round: 'Finals', multiParent: '', isMultiSubEvent: false, meetName: 'Bison Opener', meetDate: 'Dec 5, 2025', place: '4th' },
+  { id: 'S12', athleteId: 'TFRRS_8682755', name: 'Stefano Orlando', gender: 'M', classYear: 'JR-3', isActive: true, seasonType: 'INDOOR', seasonLabel: '2026 Indoor', eventId: 'IN_1000M', eventName: '1000m (HEP)', markDisplay: '3:33.13', sortValue: 213.13, wind: '', isWindAided: false, round: 'Finals', multiParent: 'HEP', isMultiSubEvent: true, parentMultiEvent: 'IN_HEP', meetName: 'Centennial Conference Indoor Championships', meetDate: 'Feb 28, 2026', place: '7th' },
+  { id: 'S13', athleteId: 'TFRRS_RELAY_1', name: 'Gettysburg Distance Relay', gender: 'M', classYear: '', isActive: true, seasonType: 'INDOOR', seasonLabel: '2026 Indoor', eventId: 'IN_4X1600', eventName: '4x1600m Relay', markDisplay: '18:12.40', sortValue: 1092.4, wind: '', isWindAided: false, round: 'Finals', multiParent: '', isMultiSubEvent: false, meetName: 'Penn State National Open', meetDate: 'Jan 31, 2026', place: '3rd' },
+  { id: 'S14', athleteId: 'TFRRS_8291044', name: 'Lillian Boudreau', gender: 'W', classYear: 'SR-4', isActive: true, seasonType: 'OUTDOOR', seasonLabel: '2026 Outdoor', eventId: 'OUT_100M', eventName: '100m', markDisplay: '12.48', sortValue: 12.48, wind: '+1.1', isWindAided: false, round: 'Finals', multiParent: '', isMultiSubEvent: false, meetName: 'Centennial Conference Championships', meetDate: 'May 2, 2026', place: '2nd' },
+  { id: 'S15', athleteId: 'TFRRS_8301922', name: 'Caryn Rippey', gender: 'W', classYear: 'SR-4', isActive: true, seasonType: 'XC', seasonLabel: '2025 Cross Country', eventId: 'XC_6K', eventName: '6K', markDisplay: '22:14.20', sortValue: 1334.2, wind: '', isWindAided: false, round: '', multiParent: '', isMultiSubEvent: false, meetName: 'NCAA Mid-Atlantic Regional', meetDate: 'Nov 15, 2025', place: '18th' },
+  { id: 'S16', athleteId: 'TFRRS_7912088', name: 'Michael Miller', gender: 'M', classYear: 'SR-4', isActive: false, seasonType: 'XC', seasonLabel: '2024 Cross Country', eventId: 'XC_8K', eventName: '8K', markDisplay: '25:48.10', sortValue: 1548.1, wind: '', isWindAided: false, round: '', multiParent: '', isMultiSubEvent: false, meetName: 'Paul Short Run', meetDate: 'Oct 5, 2024', place: '42nd' }
 ];
 
 // ============================================================================
@@ -335,7 +337,7 @@ function normalizeNameKey(name) {
 function normalizeEventAliasKey(rawEvent, gender = '') {
   const cleanEv = String(rawEvent || '')
     .toLowerCase()
-    .replace(/\s*\(multi\)\s*/gi, '')
+    .replace(/\s*\((?:multi|dec|hep|pent)\)\s*/gi, '')
     .replace(/[^a-z0-9\s.]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
@@ -351,7 +353,7 @@ function canonicalizeImportedEvent(rawEventId, rawEventName, rawGender, rawSeaso
   const nameClean = String(rawEventName || '').trim();
   const normName = nameClean
     .toLowerCase()
-    .replace(/\s*\(multi\)\s*/gi, '')
+    .replace(/\s*\((?:multi|dec|hep|pent)\)\s*/gi, '')
     .replace(/\bmeters?\b/gi, 'm')
     .replace(/\bhurdles?\b/gi, 'h')
     .replace(/\brelay\b/gi, '')
@@ -371,6 +373,9 @@ function canonicalizeImportedEvent(rawEventId, rawEventName, rawGender, rawSeaso
 
   // Specialty & Non-Traditional event mappings
   if (s === 'XC' || /^XC_/.test(idClean) || /\b(?:xc|cross country)\b/i.test(`${idClean} ${nameClean}`)) {
+    if (/1\.24|1\s*24\s*mi/i.test(`${idClean} ${normName}`)) {
+      return { eventId: 'XC_1.24MI', eventName: '1.24 Mile', seasonType: 'XC' };
+    }
     if (/3\.4|3\s*4\s*mi/i.test(`${idClean} ${normName}`)) {
       return { eventId: 'XC_3.4MI', eventName: '3.4 Mile', seasonType: 'XC' };
     }
@@ -379,6 +384,9 @@ function canonicalizeImportedEvent(rawEventId, rawEventName, rawGender, rawSeaso
     }
     if (/\b4000m?\b|\b4k\b/i.test(`${idClean} ${normName}`)) {
       return { eventId: 'XC_4K', eventName: '4K', seasonType: 'XC' };
+    }
+    if (/\b4\s*mi(?:le)?s?\b/i.test(`${idClean} ${normName}`)) {
+      return { eventId: 'XC_4MI', eventName: '4 Mile', seasonType: 'XC' };
     }
     if (/\b5000m?\b|\b5k\b/i.test(`${idClean} ${normName}`)) {
       return { eventId: 'XC_5K', eventName: '5K', seasonType: 'XC' };
@@ -441,7 +449,16 @@ function canonicalizeImportedEvent(rawEventId, rawEventName, rawGender, rawSeaso
   };
 }
 
-// Parse 21-column TSV copied directly from Google Sheets Master_Performances
+function normalizeRoundLabel(rawRound) {
+  const s = String(rawRound || '').trim();
+  if (!s) return '';
+  if (/^p(?:relim)?s?$/i.test(s) || /prelim/i.test(s)) return 'Prelims';
+  if (/^s(?:emi)?f?s?$/i.test(s) || /semi/i.test(s)) return 'Semifinals';
+  if (/^f(?:inal)?s?$/i.test(s) || /final/i.test(s)) return 'Finals';
+  return s;
+}
+
+// Parse 19-column (and legacy 21-column) TSV copied directly from Google Sheets Master_Performances
 function parseMasterTsv(rawTsv) {
   const lines = String(rawTsv || '')
     .split(/\r?\n/)
@@ -454,6 +471,12 @@ function parseMasterTsv(rawTsv) {
     if (/^dedupKey\tathleteId\t/i.test(rawLine)) continue;
     const cols = rawLine.split('\t');
     if (cols.length < 12) continue;
+
+    // Detect clean 19-column schema vs legacy 21-column schema
+    const isLegacy21Col =
+      cols.length >= 20 &&
+      (/^(?:TRUE|FALSE)$/i.test(String(cols[14] || '').trim()) ||
+        /^https?:\/\//i.test(String(cols[20] || '').trim()));
 
     const dedupKey = cols[0].trim();
     const athleteId = cols[1].trim();
@@ -480,18 +503,52 @@ function parseMasterTsv(rawTsv) {
     const isWindAided =
       String(cols[13] || '').toUpperCase() === 'TRUE' ||
       (wind !== '' && parseFloat(wind) > 2.0);
-    const isMultiSubEvent = String(cols[14] || '').toUpperCase() === 'TRUE';
-    const parentMultiEvent = (cols[15] || '').trim();
-    const multiPoints = (cols[16] || '').trim();
-    const meetName = (cols[17] || '').trim();
-    const meetDate = (cols[18] || '').trim();
-    const place = (cols[19] || '').trim();
-    const sourceUrl = (cols[20] || '').trim();
+
+    let round = '';
+    let multiParent = '';
+    let isMultiSubEvent = false;
+    let parentMultiEvent = '';
+    let multiPoints = '';
+    let meetName = '';
+    let meetDate = '';
+    let place = '';
+    let sourceUrl = '';
+
+    if (isLegacy21Col) {
+      isMultiSubEvent = String(cols[14] || '').toUpperCase() === 'TRUE';
+      parentMultiEvent = (cols[15] || '').trim();
+      multiParent = parentMultiEvent.replace(/^(?:IN|OUT)_/i, '').toUpperCase();
+      multiPoints = (cols[16] || '').trim();
+      meetName = (cols[17] || '').trim();
+      meetDate = (cols[18] || '').trim();
+      place = (cols[19] || '').trim();
+      sourceUrl = (cols[20] || '').trim();
+    } else {
+      // Clean 19-Column Schema:
+      // 14: round | 15: multiParent (DEC/HEP/PENT) | 16: meetName | 17: meetDate | 18: place
+      round = normalizeRoundLabel(cols[14]);
+      multiParent = (cols[15] || '').trim().toUpperCase();
+      isMultiSubEvent = Boolean(multiParent);
+      parentMultiEvent = multiParent
+        ? multiParent === 'DEC'
+          ? 'OUT_DEC'
+          : multiParent === 'PENT'
+          ? 'IN_PENT'
+          : seasonType === 'INDOOR'
+          ? 'IN_HEP'
+          : 'OUT_HEP'
+        : '';
+      meetName = (cols[16] || '').trim();
+      meetDate = (cols[17] || '').trim();
+      place = (cols[18] || '').trim();
+    }
 
     if (!markDisplay || !Number.isFinite(sortValue) || sortValue <= 0) continue;
     const baseKey =
       dedupKey ||
-      `${athleteId}|${meetDate}|${eventId}|${markDisplay}|${isMultiSubEvent ? 'MULTI' : 'OPEN'}`;
+      `${athleteId}|${meetDate}|${eventId}|${round || 'FINAL'}|${markDisplay}|${
+        multiParent ? `MULTI_${multiParent}` : 'OPEN'
+      }`;
     const safeDocId = `${baseKey}_${i}`.replace(/[\/\\#?[\]]/g, '_');
 
     parsed.push({
@@ -503,12 +560,14 @@ function parseMasterTsv(rawTsv) {
       seasonType,
       seasonLabel,
       eventId,
-      eventName,
+      eventName: multiParent ? `${eventName} (${multiParent})` : eventName,
       markDisplay,
       secondaryDisplay,
       sortValue,
       wind,
       isWindAided,
+      round,
+      multiParent,
       isMultiSubEvent,
       parentMultiEvent,
       multiPoints,
@@ -537,7 +596,6 @@ function parsePreTfrrsArchivalText(rawText, { gender = 'M', seasonType = 'OUTDOO
       : line.split(/\s{2,}/).map((c) => c.trim());
 
     if (cols.length < 3) return;
-    // Expected columns: Rank | Name | Mark (with optional # or ^) | Meet (optional) | Year/Date
     const rankClean = cols[0].replace(/[^\d]/g, '');
     const startOffset = rankClean ? 1 : 0;
     const name = cols[startOffset] || '';
@@ -572,6 +630,8 @@ function parsePreTfrrsArchivalText(rawText, { gender = 'M', seasonType = 'OUTDOO
       isWindAided: false,
       isHandTimed,
       isConverted,
+      round: 'Finals',
+      multiParent: '',
       isMultiSubEvent: false,
       parentMultiEvent: '',
       multiPoints: '',
@@ -667,14 +727,15 @@ function parseSmartMeetText(rawText, { seasonType = 'OUTDOOR', meetName = 'Live 
   const results = [];
   const seenMeetProKeys = new Set();
 
+  function headerLinesPreview(arr) {
+    return arr.slice(0, 10).join(' ');
+  }
+
   if (isPtTiming) {
-    // Detect whether this is a full-meet "Compiled Results" dump (multiple event tables)
-    // vs. a single-event page (which has the left sidebar schedule list above a single table).
     const tableHeaderMatches = lines.filter((l) => /^Place\tAthlete\t(?:Result|Mark)/i.test(l));
     const isCompiledResults = tableHeaderMatches.length > 1 || /Compiled Results/i.test(headerLinesPreview(lines));
 
     if (!isCompiledResults) {
-      // Single-event PT Timing page: resolve active event from top header (ignoring sidebar schedule)
       const resultsIdx = lines.findIndex((l) => /^Place\tAthlete\t(?:Result|Mark)/i.test(l));
       const headerSlice = resultsIdx > 0 ? lines.slice(0, Math.min(resultsIdx, 14)) : lines.slice(0, 14);
       for (const hLine of headerSlice) {
@@ -683,13 +744,17 @@ function parseSmartMeetText(rawText, { seasonType = 'OUTDOOR', meetName = 'Live 
           currentEvent = evMatch;
           if (/\b(?:women|female)\b/i.test(hLine)) currentGender = 'W';
           else if (/\b(?:men|male)\b/i.test(hLine)) currentGender = 'M';
-          currentRound = /1st\s*round|prelim|trial/i.test(hLine) ? 'Prelims' : 'Finals';
+          currentRound = /semi/i.test(hLine) ? 'Semifinals' : /1st\s*round|prelim|trial/i.test(hLine) ? 'Prelims' : 'Finals';
           break;
         }
       }
-      const roundHeaderLine = headerSlice.find((l) => /\|\s*(?:Final|1st Round|Prelim)/i.test(l));
+      const roundHeaderLine = headerSlice.find((l) => /\|\s*(?:Final|Semi|1st Round|Prelim)/i.test(l));
       if (roundHeaderLine) {
-        currentRound = /1st\s*round|prelim/i.test(roundHeaderLine) ? 'Prelims' : 'Finals';
+        currentRound = /semi/i.test(roundHeaderLine)
+          ? 'Semifinals'
+          : /1st\s*round|prelim/i.test(roundHeaderLine)
+          ? 'Prelims'
+          : 'Finals';
       }
     }
 
@@ -699,19 +764,17 @@ function parseSmartMeetText(rawText, { seasonType = 'OUTDOOR', meetName = 'Live 
     for (let i = startIdx; i < lines.length; i++) {
       const line = lines[i];
 
-      // In Compiled Results mode, dynamically switch active event whenever a new event heading appears
       if (isCompiledResults && !/\bgettysburg\b/i.test(line) && !line.includes('\t') && line.length < 65) {
         const evMatch = SMART_EVENT_PATTERNS.find((p) => p.re.test(line));
         if (evMatch) {
           currentEvent = evMatch;
           if (/\b(?:women|female)\b/i.test(line)) currentGender = 'W';
           else if (/\b(?:men|male)\b/i.test(line)) currentGender = 'M';
-          currentRound = /1st\s*round|prelim|trial/i.test(line) ? 'Prelims' : 'Finals';
+          currentRound = /semi/i.test(line) ? 'Semifinals' : /1st\s*round|prelim|trial/i.test(line) ? 'Prelims' : 'Finals';
           continue;
         }
       }
 
-      // Look for "Gettysburg" line: e.g. "Gettysburg [SR]\t4.15" or "Gettysburg [SO]\tNH"
       if (!/\bgettysburg\b/i.test(line)) continue;
 
       const prevLine = i > 0 ? lines[i - 1] : '';
@@ -721,7 +784,6 @@ function parseSmartMeetText(rawText, { seasonType = 'OUTDOOR', meetName = 'Live 
       let rawMark = '';
       let wind = '';
 
-      // Previous line typically holds "4\tJack Regentin", "T4\tAthlete Name", or "Athlete Name"
       const prevCols = prevLine.split('\t').map((c) => c.trim());
       if (prevCols.length >= 2 && /^(?:[T=]?\d{1,3}[T=]?)$/i.test(prevCols[0])) {
         place = prevCols[0].replace(/=/g, '');
@@ -730,7 +792,6 @@ function parseSmartMeetText(rawText, { seasonType = 'OUTDOOR', meetName = 'Live 
         athleteName = prevCols[0];
       }
 
-      // Current line holds "Gettysburg [SR]\t4.15\t..." (Result column is immediately after team)
       const curCols = line.split('\t').map((c) => c.trim());
       const yrMatch = line.match(/\[(FR|SO|JR|SR)(?:-\d)?\]/i);
       if (yrMatch) classYear = yrMatch[1].toUpperCase();
@@ -746,7 +807,6 @@ function parseSmartMeetText(rawText, { seasonType = 'OUTDOOR', meetName = 'Live 
             : '');
         if (markCol) rawMark = markCol;
 
-        // Check next 1-2 lines for wind reading on track events (e.g. "+1.4" or "(-0.4)")
         const windMatch = `${line} ${nextLine}`.match(/\(?([+-]?\d\.\d)\)?/);
         if (windMatch && windMatch[1] !== rawMark) wind = windMatch[1];
 
@@ -765,7 +825,7 @@ function parseSmartMeetText(rawText, { seasonType = 'OUTDOOR', meetName = 'Live 
               matchedRoster?.athleteId || `STAGE_${normalizeNameKey(finalName).replace(/\s+/g, '_')}`;
 
             results.push({
-              id: `${athleteId}|${meetDate}|${eventId}|${parsedMark.markDisplay}|${i}`.replace(
+              id: `${athleteId}|${meetDate}|${eventId}|${currentRound}|${parsedMark.markDisplay}|${i}`.replace(
                 /[\/\\#?[\]]/g,
                 '_'
               ),
@@ -785,7 +845,9 @@ function parseSmartMeetText(rawText, { seasonType = 'OUTDOOR', meetName = 'Live 
               sortValue: parsedMark.sortValue,
               wind,
               isWindAided,
+              round: currentRound,
               roundLabel: currentRound,
+              multiParent: '',
               isMultiSubEvent: false,
               parentMultiEvent: '',
               meetName,
@@ -800,15 +862,15 @@ function parseSmartMeetText(rawText, { seasonType = 'OUTDOOR', meetName = 'Live 
     return results;
   }
 
-  function headerLinesPreview(arr) {
-    return arr.slice(0, 10).join(' ');
-  }
-
   for (let idx = 0; idx < lines.length; idx++) {
     const line = lines[idx];
-    // Standalone Hy-Tek / MeetPro round sub-headers ("Preliminaries" / "Prelims" / "Finals")
     if (/^(?:Preliminaries|Prelims)$/i.test(line)) {
       currentRound = 'Prelims';
+      inMeetProHeatBreakdown = false;
+      continue;
+    }
+    if (/^(?:Semifinals|Semis)$/i.test(line)) {
+      currentRound = 'Semifinals';
       inMeetProHeatBreakdown = false;
       continue;
     }
@@ -818,13 +880,11 @@ function parseSmartMeetText(rawText, { seasonType = 'OUTDOOR', meetName = 'Live 
       continue;
     }
 
-    // MeetPro repeats every athlete inside "Prelims Heat: X" / "Finals Section: X" tables after the main summary
-    if (/^(?:Prelims|Finals)\s+(?:Heat|Section):\s*\d+/i.test(line)) {
+    if (/^(?:Prelims|Semifinals|Finals)\s+(?:Heat|Section):\s*\d+/i.test(line)) {
       inMeetProHeatBreakdown = true;
       continue;
     }
 
-    // Detect Hy-Tek Multi-Event sub-event header: e.g. "Heptathlon: #1 Women 100 Meter Hurdles Heptathlon"
     const multiHeaderMatch = line.match(/^(Decathlon|Heptathlon|Pentathlon):\s*#\d+\s+(.+)$/i);
     if (multiHeaderMatch) {
       const multiKind = multiHeaderMatch[1].toLowerCase();
@@ -846,7 +906,7 @@ function parseSmartMeetText(rawText, { seasonType = 'OUTDOOR', meetName = 'Live 
       evMatch &&
       !/\bgettysburg\b/i.test(line) &&
       !/^\d+\)/.test(line) &&
-      (line.length < 60 || /\b(?:men|women|prelim|final|event|heptathlon|decathlon|pentathlon)\b/i.test(line));
+      (line.length < 60 || /\b(?:men|women|prelim|semi|final|event|heptathlon|decathlon|pentathlon)\b/i.test(line));
 
     if (looksLikeHeader) {
       currentEvent = evMatch;
@@ -854,13 +914,16 @@ function parseSmartMeetText(rawText, { seasonType = 'OUTDOOR', meetName = 'Live 
       inMeetProHeatBreakdown = false;
       if (/\b(?:women|female)\b/i.test(line)) currentGender = 'W';
       else if (/\b(?:men|male)\b/i.test(line)) currentGender = 'M';
-      currentRound = /prelim|trial/i.test(line) && !/final/i.test(line) ? 'Prelims' : 'Finals';
+      currentRound = /semi/i.test(line)
+        ? 'Semifinals'
+        : /prelim|trial/i.test(line) && !/final/i.test(line)
+        ? 'Prelims'
+        : 'Finals';
       continue;
     }
 
     if (!currentEvent || inMeetProHeatBreakdown) continue;
 
-    // Skip Hy-Tek series / bar-height / relay-leg lines that do not contain Gettysburg
     if (/^\d+\)/.test(line) || /^(?:FOUL|PASS|X|O|XO|XXO|XXX|\d+\.\d{2}m?\()/i.test(line)) {
       continue;
     }
@@ -898,14 +961,12 @@ function parseSmartMeetText(rawText, { seasonType = 'OUTDOOR', meetName = 'Live 
       const windCol = cols.find((c) => /^[+-]?\d\.\d$/.test(c) && c !== rawMark);
       wind = windCol || '';
     } else {
-      // Require "Gettysburg" on flat-text scoreboard rows so other schools are ignored
       if (!/\bgettysburg\b/i.test(line)) continue;
 
       const placeMatch = line.match(/^(\d{1,3})(?:st|nd|rd|th|\.)?\s+/i);
       if (placeMatch) place = placeMatch[1];
 
       if (currentEvent.isRelay) {
-        // Hy-Tek Relay row: "4 Gettysburg 'A' 43.84 2 5" followed by "1) Orlando, Stefano JR 2) ..."
         const squadMatch = line.match(/Gettysburg\s+'([A-Z])'/i);
         athleteName = squadMatch ? `Gettysburg '${squadMatch[1].toUpperCase()}'` : 'Gettysburg Relay';
         const afterTeam = line.split(/Gettysburg(?:\s+'[A-Z]')?/i)[1] || '';
@@ -913,7 +974,6 @@ function parseSmartMeetText(rawText, { seasonType = 'OUTDOOR', meetName = 'Live 
         if (!markMatch) continue;
         rawMark = markMatch[1];
 
-        // Collect runner legs from the next 1-2 lines ("1) Last, First YR  2) Last, First YR")
         const legs = [];
         for (let offset = 1; offset <= 2 && idx + offset < lines.length; offset++) {
           const nextL = lines[idx + offset];
@@ -934,9 +994,6 @@ function parseSmartMeetText(rawText, { seasonType = 'OUTDOOR', meetName = 'Live 
         }
         relayRunners = legs.join(', ');
       } else {
-        // Hy-Tek Individual row:
-        // "9 Boudreau, Lillian SR Gettysburg J12.68 2.3 3 12.679"
-        // "6 Rolley, Bethany SO Gettysburg J3.40m 11-01.75 3"
         const parts = line.split(/\bGettysburg(?:\s+College)?\b/i);
         const beforeTeam = (parts[0] || '').replace(/^(\d{1,3})(?:st|nd|rd|th|\.)?\s+/i, '').trim();
         const afterTeam = (parts[1] || '').trim();
@@ -949,13 +1006,11 @@ function parseSmartMeetText(rawText, { seasonType = 'OUTDOOR', meetName = 'Live 
           .replace(/\s+/g, ' ')
           .trim();
 
-        // Grab the primary official mark token right after Gettysburg (ignoring trailing thousandths/heat/pts)
         const afterTokens = afterTeam.split(/\s+/).filter(Boolean);
         const markIdx = afterTokens.findIndex((tok) => parseMarkValue(tok, currentEvent.type) !== null);
         if (markIdx === -1) continue;
         rawMark = afterTokens[markIdx];
 
-        // Wind reading in Hy-Tek sits immediately after the mark token (e.g. "2.3", "-2.1", "+0.0")
         const nextTok = afterTokens[markIdx + 1] || '';
         const windClean = nextTok.replace(/[()]/g, '');
         if (/^[+-]?\d\.\d$/.test(windClean)) {
@@ -986,12 +1041,13 @@ function parseSmartMeetText(rawText, { seasonType = 'OUTDOOR', meetName = 'Live 
     const athleteId =
       matchedRoster?.athleteId || `STAGE_${normalizeNameKey(finalName).replace(/\s+/g, '_')}`;
     const isMultiSubEvent = Boolean(currentMultiParent);
+    const shortMulti = currentMultiParent.replace(/^(?:IN|OUT)_/, '');
     const meetProDedupKey = `${athleteId}|${eventId}|${currentRound}|${parsedMark.markDisplay}`;
     if (seenMeetProKeys.has(meetProDedupKey)) continue;
     seenMeetProKeys.add(meetProDedupKey);
 
     results.push({
-      id: `${athleteId}|${detectedMeetDate}|${eventId}|${parsedMark.markDisplay}|${idx}`.replace(
+      id: `${athleteId}|${detectedMeetDate}|${eventId}|${currentRound}|${parsedMark.markDisplay}|${idx}`.replace(
         /[\/\\#?[\]]/g,
         '_'
       ),
@@ -1005,14 +1061,16 @@ function parseSmartMeetText(rawText, { seasonType = 'OUTDOOR', meetName = 'Live 
         seasonType === 'INDOOR' ? 'Indoor' : seasonType === 'XC' ? 'Cross Country' : 'Outdoor'
       }`,
       eventId,
-      eventName: isMultiSubEvent ? `${currentEvent.name} (Multi)` : currentEvent.name,
+      eventName: shortMulti ? `${currentEvent.name} (${shortMulti})` : currentEvent.name,
       eventType: currentEvent.type,
       markDisplay: parsedMark.markDisplay,
       secondaryDisplay: parsedMark.secondaryDisplay,
       sortValue: parsedMark.sortValue,
       wind,
       isWindAided,
+      round: currentRound,
       roundLabel: currentRound,
+      multiParent: shortMulti,
       isMultiSubEvent,
       parentMultiEvent: currentMultiParent,
       meetName: detectedMeetName,
@@ -1029,7 +1087,6 @@ function parseSmartMeetText(rawText, { seasonType = 'OUTDOOR', meetName = 'Live 
 function evaluateMarksAgainstHistory(incomingMarks, historicalPerformances, eventsCatalog) {
   if (!Array.isArray(incomingMarks) || incomingMarks.length === 0) return [];
 
-  // Pre-index historical performances once in O(M) instead of scanning 20,900 rows per incoming mark
   const eventMetaMap = new Map();
   eventsCatalog.forEach((ev) => eventMetaMap.set(`${ev.gender}|${ev.eventId}`, ev));
 
@@ -1323,15 +1380,15 @@ function SortableHeader({ label, sortKey, sortConfig, onToggle, className = '' }
 }
 
 // ============================================================================
-// 3. MAIN COMMAND CENTER COMPONENT (4-PILLAR SWIMMING ARCHITECTURE)
+// 3. MAIN COMMAND CENTER COMPONENT (4-PILLAR ARCHITECTURE)
 // ============================================================================
 export default function App() {
   const [authUser, setAuthUser] = useState(null);
   const [performances, setPerformances] = useState([]);
-  const [rosterOverrides, setRosterOverrides] = useState({}); // { athleteId: { name, gender, isActive } }
+  const [rosterOverrides, setRosterOverrides] = useState({});
   const [eventsCatalog, setEventsCatalog] = useState(INITIAL_EVENTS_CATALOG);
-  const [nameAliases, setNameAliases] = useState({}); // { normSourceName: { sourceName, targetAthleteId, targetName, gender } }
-  const [eventAliases, setEventAliases] = useState({}); // { normKey: { sourceLabel, gender, targetEventId, targetEventName } }
+  const [nameAliases, setNameAliases] = useState({});
+  const [eventAliases, setEventAliases] = useState({});
   const [newNameAliasSource, setNewNameAliasSource] = useState('');
   const [newNameAliasTargetId, setNewNameAliasTargetId] = useState('');
   const [newEventAliasSource, setNewEventAliasSource] = useState('');
@@ -1429,6 +1486,7 @@ export default function App() {
   const [editStagedDraft, setEditStagedDraft] = useState({});
   const [committingPost, setCommittingPost] = useState(false);
   const [postCommitMessage, setPostCommitMessage] = useState('');
+  const [copiedSidRecap, setCopiedSidRecap] = useState(false);
 
   // Global Athlete Search & Modal State
   const [searchQuery, setSearchQuery] = useState('');
@@ -1471,7 +1529,6 @@ export default function App() {
     const existingChunkIds = new Set();
     existingChunkSnap.forEach((d) => existingChunkIds.add(d.id));
 
-    // Determine which chunk indices actually changed compared to previousRecordsList
     const dirtyChunkIndices = new Set();
     if (!Array.isArray(previousRecordsList) || previousRecordsList.length === 0) {
       for (let i = 0; i < totalChunks; i++) dirtyChunkIndices.add(i);
@@ -1516,8 +1573,6 @@ export default function App() {
 
     const dirtyList = Array.from(dirtyChunkIndices).sort((a, b) => a - b);
 
-    // Write only dirty chunks in small groups of 2 (~1,000 records per request) so each
-    // Firestore document stays <300 KB and each HTTP batch stays <1 MB.
     const DOCS_PER_BATCH = 2;
     for (let start = 0; start < dirtyList.length; start += DOCS_PER_BATCH) {
       const batch = writeBatch(db);
@@ -1536,7 +1591,6 @@ export default function App() {
       await batch.commit();
     }
 
-    // Delete any stale trailing chunk docs if totalChunks shrank
     const staleDocs = [];
     existingChunkIds.forEach((docId) => {
       const m = docId.match(/^chunk_(\d+)$/);
@@ -1555,8 +1609,6 @@ export default function App() {
 
   // ==========================================================================
   // MULTI-PATH FIRESTORE AUTO-DISCOVERY & LOADER
-  // Scans: performances_chunks, performances, master_roster, master_competitions,
-  //        master_events, qual_standards, master_aliases (+ legacy paths)
   // ==========================================================================
   async function fetchFromFirebase() {
     setLoading(true);
@@ -1630,7 +1682,6 @@ export default function App() {
       setNameAliases(loadedNameAliases);
       setEventAliases(loadedEventAliases);
 
-      // Merge any saved master_events & qual_standards overrides into eventsCatalog
       const savedEventsMap = new Map();
       if (eventsSnap && !eventsSnap.empty) {
         eventsSnap.forEach((d) => {
@@ -1667,9 +1718,17 @@ export default function App() {
         if (!raw || !raw.markDisplay) return;
         const id = String(raw.id || fallbackId || '').replace(/[\/\\#?[\]]/g, '_');
         const ov = overrides[raw.athleteId];
+        const multiParent = String(
+          raw.multiParent || (raw.parentMultiEvent ? raw.parentMultiEvent.replace(/^(?:IN|OUT)_/i, '') : '')
+        )
+          .trim()
+          .toUpperCase();
         mergedById.set(id, {
           ...raw,
           id,
+          round: normalizeRoundLabel(raw.round || raw.roundLabel || ''),
+          multiParent,
+          isMultiSubEvent: Boolean(multiParent) || Boolean(raw.isMultiSubEvent),
           sortValue: Number(raw.sortValue || 0),
           name: ov?.name || raw.name,
           gender: ov?.gender || raw.gender || 'M',
@@ -1677,7 +1736,6 @@ export default function App() {
         });
       };
 
-      // 1. Chunked Collection (performances_chunks)
       if (chunkSnap && !chunkSnap.empty) {
         let chunkCount = 0;
         const sortedChunks = [];
@@ -1693,19 +1751,16 @@ export default function App() {
         if (chunkCount > 0) sourcesFound.push('performances_chunks');
       }
 
-      // 2. Flat Collection (performances)
       if (perfSnap && !perfSnap.empty) {
         perfSnap.forEach((d) => ingestRecord(d.data(), d.id));
         sourcesFound.push('performances');
       }
 
-      // 3. Swimming-style Collection (historicalRecords)
       if (histSnap && !histSnap.empty) {
         histSnap.forEach((d) => ingestRecord(d.data(), d.id));
         sourcesFound.push('historicalRecords');
       }
 
-      // 4. Artifact-nested Collection (artifacts/xctf-records/public/data/performances)
       if (artifactSnap && !artifactSnap.empty) {
         artifactSnap.forEach((d) => ingestRecord(d.data(), d.id));
         sourcesFound.push('artifacts/xctf-records');
@@ -1780,7 +1835,6 @@ export default function App() {
     };
   }, []);
 
-  // Effective performances incorporating live rosterOverrides
   const effectivePerformances = useMemo(() => {
     return performances.map((p) => {
       const ov = rosterOverrides[p.athleteId];
@@ -1794,7 +1848,6 @@ export default function App() {
     });
   }, [performances, rosterOverrides]);
 
-  // Master Roster List (clean: athleteId used internally as key, never displayed in table)
   const masterRosterList = useMemo(() => {
     const byId = new Map();
     effectivePerformances.forEach((p) => {
@@ -1829,7 +1882,6 @@ export default function App() {
     masterRosterList.forEach((a) => {
       map.set(normalizeNameKey(a.name), a);
     });
-    // Also map persistent name aliases so new/staged rows resolve automatically
     Object.entries(nameAliases).forEach(([aliasKey, entry]) => {
       if (!entry?.targetAthleteId && !entry?.targetName) return;
       const targetObj =
@@ -1850,7 +1902,6 @@ export default function App() {
     [masterRosterList]
   );
 
-  // Resolve an event name/code via saved event aliases + canonical catalog
   function resolveEventAlias(rawEventName, rawEventId, rowGender) {
     const g = rowGender === 'W' ? 'W' : 'M';
     const keyWithGender = normalizeEventAliasKey(rawEventName, g);
@@ -1874,7 +1925,6 @@ export default function App() {
     };
   }
 
-  // Filtered & Sorted Master Roster for Section 1 -> Master Roster sub-tab
   const filteredMasterRoster = useMemo(() => {
     const q = rosterSearch.trim().toLowerCase();
     const list = masterRosterList.filter((a) => {
@@ -1895,7 +1945,6 @@ export default function App() {
     });
   }, [masterRosterList, rosterSearch, rosterGenderFilter, rosterActiveOnly, rosterSort]);
 
-  // Deduplicated, Filtered & Sorted Competitions List for Section 1 -> Competitions sub-tab
   const filteredCompetitions = useMemo(() => {
     const q = compSearch.trim().toLowerCase();
     const byKey = new Map();
@@ -1938,7 +1987,6 @@ export default function App() {
     });
   }, [effectivePerformances, compSearch, compSeasonFilter, compSort]);
 
-  // Filtered & Sorted Events List for Section 1 -> Events sub-tab
   const sortedMasterEvents = useMemo(() => {
     const list = eventsCatalog.filter(
       (ev) => ev.gender === eventsTabGender && ev.season === eventsTabSeason
@@ -1977,35 +2025,25 @@ export default function App() {
     } catch (_) {}
   }
 
-  async function handleSaveRosterEdit(athlete) {
-    const trimmedName = editRosterDraft.name.trim();
-    if (!trimmedName) return;
-    const nextOverride = {
-      name: trimmedName,
-      gender: editRosterDraft.gender,
-      isActive: Boolean(editRosterDraft.isActive)
-    };
-    setRosterOverrides((prev) => ({
-      ...prev,
-      [athlete.athleteId]: nextOverride
-    }));
-    const nextPerformances = performances.map((p) =>
-      p.athleteId === athlete.athleteId
-        ? { ...p, name: trimmedName, gender: editRosterDraft.gender, isActive: nextOverride.isActive }
-        : p
-    );
-    setPerformances(nextPerformances);
-    setEditingRosterId(null);
+  async function handleDeleteRosterAthlete(athlete) {
+    if (!athlete?.athleteId) return;
+    setRosterOverrides((prev) => {
+      const next = { ...prev };
+      delete next[athlete.athleteId];
+      return next;
+    });
+    const remaining = performances.filter((p) => p.athleteId !== athlete.athleteId);
+    setPerformances(remaining);
     setCloudStatus('syncing');
     try {
-      await setDoc(doc(db, ROSTER_COLLECTION, athlete.athleteId), nextOverride, { merge: true });
-      if (!isFallbackMode) {
-        await persistMasterChunksToFirebase(nextPerformances, performances);
+      await deleteDoc(doc(db, ROSTER_COLLECTION, athlete.athleteId)).catch(() => {});
+      if (!isFallbackMode && remaining.length !== performances.length) {
+        await persistMasterChunksToFirebase(remaining, performances);
       }
       setCloudStatus('synced');
     } catch (err) {
       setCloudStatus('error');
-      setCloudSourceDetail(`Sync Error: ${err.message}`);
+      setCloudSourceDetail(`Delete Error: ${err.message}`);
     }
   }
 
@@ -2029,7 +2067,6 @@ export default function App() {
     }));
 
     const nextNameAliases = { ...nameAliases };
-    // Remove old aliases pointing to this targetAthleteId before writing updated list
     Object.entries(nextNameAliases).forEach(([k, rule]) => {
       if (rule?.targetAthleteId === athlete.athleteId) {
         delete nextNameAliases[k];
@@ -2109,7 +2146,6 @@ export default function App() {
     }
   }
 
-  // Commit staged Import & Reconcile rows to Firestore + save new name aliases
   async function handleSyncImportToFirebase() {
     if (parsedImportRows.length === 0) return;
     setSyncingSheets(true);
@@ -2149,52 +2185,6 @@ export default function App() {
       setSheetsSyncProgress(`Sync Error: ${err.message}`);
     } finally {
       setSyncingSheets(false);
-    }
-  }
-
-  async function handleSaveCompetitionEdit(comp) {
-    const nextName = editCompDraft.meetName.trim();
-    if (!nextName) return;
-    const compDocId = `${nextName}|${editCompDraft.meetDate.trim()}|${editCompDraft.seasonType}`.replace(
-      /[\/\\#?[\]]/g,
-      '_'
-    );
-    const matching = performances.filter(
-      (p) =>
-        String(p.meetName || '').trim() === comp.meetName &&
-        String(p.meetDate || '').trim() === comp.meetDate &&
-        String(p.seasonType || '').trim() === comp.seasonType
-    );
-    const nextPerformances = performances.map((p) =>
-      matching.some((m) => m.id === p.id)
-        ? {
-            ...p,
-            meetName: nextName,
-            meetDate: editCompDraft.meetDate.trim(),
-            seasonType: editCompDraft.seasonType
-          }
-        : p
-    );
-    setPerformances(nextPerformances);
-    setEditingCompKey(null);
-    setCloudStatus('syncing');
-    try {
-      await setDoc(
-        doc(db, COMP_COLLECTION, compDocId),
-        {
-          meetName: nextName,
-          meetDate: editCompDraft.meetDate.trim(),
-          seasonType: editCompDraft.seasonType
-        },
-        { merge: true }
-      );
-      if (!isFallbackMode && matching.length > 0) {
-        await persistMasterChunksToFirebase(nextPerformances, performances);
-      }
-      setCloudStatus('synced');
-    } catch (err) {
-      setCloudStatus('error');
-      setCloudSourceDetail(`Sync Error: ${err.message}`);
     }
   }
 
@@ -2244,6 +2234,30 @@ export default function App() {
     }
   }
 
+  async function handleSaveEventEdit(ev) {
+    const trimmedName = String(editEventDraft.name || ev.name).trim();
+    if (!trimmedName) return;
+    const rawDisplay = String(editEventDraft.ccDisplay || '').trim();
+    const parsedStd = rawDisplay ? parseMarkValue(rawDisplay, ev.type || 'TRACK') : null;
+    const updatedEv = {
+      ...ev,
+      name: trimmedName,
+      category: editEventDraft.category || ev.category,
+      ccDisplay: rawDisplay || null,
+      ccStandard: parsedStd ? parsedStd.sortValue : ev.ccStandard || null
+    };
+    setEventsCatalog((prev) =>
+      prev.map((item) =>
+        item.gender === ev.gender && item.eventId === ev.eventId ? updatedEv : item
+      )
+    );
+    setEditingEventKey(null);
+    const docId = `${ev.gender}_${ev.eventId}`;
+    try {
+      await setDoc(doc(db, EVENTS_COLLECTION, docId), updatedEv, { merge: true });
+    } catch (_) {}
+  }
+
   async function handleDeleteEvent(ev) {
     setEventsCatalog((prev) =>
       prev.filter((item) => !(item.gender === ev.gender && item.eventId === ev.eventId))
@@ -2255,13 +2269,11 @@ export default function App() {
     } catch (_) {}
   }
 
-  // Inline Save / Clear for 2026-27 Qualifying Standards -> Persists directly to qual_standards
   async function handleSaveStandardEdit(ev) {
     const rawDisplay = editStandardDraft.ccDisplay.trim();
     const rawNumeric = parseFloat(editStandardDraft.ccStandard);
     let resolvedNumeric = Number.isFinite(rawNumeric) && rawNumeric > 0 ? rawNumeric : null;
 
-    // Auto-derive numeric threshold from display string if numeric field is left blank
     if (resolvedNumeric === null && rawDisplay) {
       const parsed = parseMarkValue(rawDisplay, ev.type || 'TRACK');
       if (parsed && Number.isFinite(parsed.sortValue) && parsed.sortValue > 0) {
@@ -2343,7 +2355,7 @@ export default function App() {
     }
   }
 
-  // Import & Reconcile Staged Rows (Sheets TSV or Pre-TFRRS Archival)
+  // Import & Reconcile Staged Rows (19-Column & 21-Column Sheets TSV or Pre-TFRRS Archival)
   const parsedImportRows = useMemo(() => {
     const specialtyEventIds = new Set([
       'IN_55M',
@@ -2364,8 +2376,10 @@ export default function App() {
       'IN_SMR',
       'OUT_SMR',
       'OUT_DMR',
+      'XC_1.24MI',
       'XC_3K',
       'XC_3.4MI',
+      'XC_4MI',
       'XC_5MI',
       'XC_10K'
     ]);
@@ -2398,11 +2412,12 @@ export default function App() {
           : null;
         const autoAthlete = rosterByName.get(normalizeNameKey(row.name));
         const linkedAthlete = manualAthlete || autoAthlete || null;
+        const multiSuffix = row.multiParent ? ` (${row.multiParent})` : '';
 
         return {
           ...row,
           eventId: resolvedEv.eventId,
-          eventName: row.isMultiSubEvent ? `${resolvedEv.eventName} (Multi)` : resolvedEv.eventName,
+          eventName: `${resolvedEv.eventName}${multiSuffix}`,
           resolvedAthleteId: linkedAthlete?.athleteId || row.athleteId,
           matchedName: linkedAthlete?.name || row.name,
           isReconciled: Boolean(linkedAthlete)
@@ -2422,226 +2437,6 @@ export default function App() {
     masterRosterList,
     eventAliases
   ]);
-
-  async function handleSaveNameAliasRule(sourceName, targetAthlete, propagateNow = false) {
-    const cleanSource = String(sourceName || '').trim();
-    const sourceKey = normalizeNameKey(cleanSource);
-    if (!sourceKey || !targetAthlete) return;
-    const docId = `NAME_${sourceKey.replace(/\s+/g, '_')}`;
-    const rule = {
-      docId,
-      sourceName: cleanSource,
-      targetAthleteId: targetAthlete.athleteId,
-      targetName: targetAthlete.name,
-      gender: targetAthlete.gender || 'M'
-    };
-    setNameAliases((prev) => ({ ...prev, [sourceKey]: rule }));
-    setAliasStatusMsg(`Saved name alias: "${cleanSource}" → ${targetAthlete.name}`);
-    try {
-      await setDoc(
-        doc(db, ALIASES_COLLECTION, docId),
-        {
-          aliasType: 'NAME',
-          sourceKey,
-          sourceName: rule.sourceName,
-          targetAthleteId: rule.targetAthleteId,
-          targetName: rule.targetName,
-          gender: rule.gender,
-          updatedAt: new Date().toISOString()
-        },
-        { merge: true }
-      );
-      if (propagateNow) {
-        await handleApplyAllAliasesAcrossDatabase([rule], []);
-      }
-    } catch (err) {
-      setAliasStatusMsg(`Alias save warning: ${err.message}`);
-    }
-  }
-
-  async function handleAddNameAliasFromForm() {
-    if (!newNameAliasSource.trim() || !newNameAliasTargetId) return;
-    const target = masterRosterList.find((a) => a.athleteId === newNameAliasTargetId);
-    if (!target) return;
-    await handleSaveNameAliasRule(newNameAliasSource.trim(), target, false);
-    setNewNameAliasSource('');
-  }
-
-  async function handleDeleteNameAlias(sourceKey) {
-    const existing = nameAliases[sourceKey];
-    setNameAliases((prev) => {
-      const next = { ...prev };
-      delete next[sourceKey];
-      return next;
-    });
-    if (existing?.docId) {
-      await deleteDoc(doc(db, ALIASES_COLLECTION, existing.docId)).catch(() => {});
-    }
-    setAliasStatusMsg('Removed name alias rule.');
-  }
-
-  async function handleAddEventAliasFromForm() {
-    if (!newEventAliasSource.trim() || !newEventAliasTargetId) return;
-    const targetEv = eventsCatalog.find(
-      (ev) => ev.gender === newEventAliasGender && ev.eventId === newEventAliasTargetId
-    );
-    if (!targetEv) return;
-    const cleanSource = newEventAliasSource.trim();
-    const sourceKey = normalizeEventAliasKey(cleanSource, newEventAliasGender);
-    const docId = `EVENT_${newEventAliasGender}_${cleanSource
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '_')
-      .replace(/^_|_$/g, '')}`;
-    const rule = {
-      docId,
-      sourceLabel: cleanSource,
-      gender: newEventAliasGender,
-      targetEventId: targetEv.eventId,
-      targetEventName: targetEv.name
-    };
-    setEventAliases((prev) => ({ ...prev, [sourceKey]: rule }));
-    setNewEventAliasSource('');
-    setAliasStatusMsg(
-      `Saved event alias (${newEventAliasGender}): "${cleanSource}" → ${targetEv.name}`
-    );
-    try {
-      await setDoc(
-        doc(db, ALIASES_COLLECTION, docId),
-        {
-          aliasType: 'EVENT',
-          sourceKey,
-          sourceLabel: rule.sourceLabel,
-          gender: rule.gender,
-          targetEventId: rule.targetEventId,
-          targetEventName: rule.targetEventName,
-          updatedAt: new Date().toISOString()
-        },
-        { merge: true }
-      );
-    } catch (err) {
-      setAliasStatusMsg(`Event alias save warning: ${err.message}`);
-    }
-  }
-
-  async function handleDeleteEventAlias(sourceKey) {
-    const existing = eventAliases[sourceKey];
-    setEventAliases((prev) => {
-      const next = { ...prev };
-      delete next[sourceKey];
-      return next;
-    });
-    if (existing?.docId) {
-      await deleteDoc(doc(db, ALIASES_COLLECTION, existing.docId)).catch(() => {});
-    }
-    setAliasStatusMsg('Removed event alias rule.');
-  }
-
-  async function handleApplyAllAliasesAcrossDatabase(
-    explicitNameRules = null,
-    explicitEventRules = null
-  ) {
-    const activeNameRules = explicitNameRules || Object.values(nameAliases);
-    const activeEventRules = explicitEventRules || Object.values(eventAliases);
-    if (activeNameRules.length === 0 && activeEventRules.length === 0) {
-      setAliasStatusMsg('No name or event aliases configured yet.');
-      return;
-    }
-
-    setApplyingAliasesToDb(true);
-    setAliasStatusMsg('Scanning database and applying alias rules...');
-    setCloudStatus('syncing');
-
-    try {
-      const nameRuleByKey = new Map();
-      activeNameRules.forEach((r) => {
-        const k = normalizeNameKey(r.sourceName || r.sourceKey);
-        if (k) nameRuleByKey.set(k, r);
-      });
-
-      const eventRuleByKey = new Map();
-      activeEventRules.forEach((r) => {
-        const k1 = normalizeEventAliasKey(r.sourceLabel || r.sourceKey, r.gender);
-        const k2 = normalizeEventAliasKey(r.sourceLabel || r.sourceKey, '');
-        if (k1) eventRuleByKey.set(k1, r);
-        if (k2) eventRuleByKey.set(k2, r);
-      });
-
-      let updatedRowsCount = 0;
-      const nextPerformances = performances.map((p) => {
-        let changed = false;
-        let nextRow = { ...p };
-
-        const nKey = normalizeNameKey(p.name);
-        const nRule = nameRuleByKey.get(nKey);
-        if (nRule && (p.name !== nRule.targetName || p.athleteId !== nRule.targetAthleteId)) {
-          nextRow.name = nRule.targetName;
-          nextRow.athleteId = nRule.targetAthleteId;
-          changed = true;
-        }
-
-        const eKey1 = normalizeEventAliasKey(p.eventName, p.gender);
-        const eKey2 = normalizeEventAliasKey(p.eventName, '');
-        const eRule = eventRuleByKey.get(eKey1) || eventRuleByKey.get(eKey2);
-        if (
-          eRule &&
-          (!eRule.gender || eRule.gender === p.gender) &&
-          (p.eventId !== eRule.targetEventId ||
-            (!p.isMultiSubEvent && p.eventName !== eRule.targetEventName))
-        ) {
-          nextRow.eventId = eRule.targetEventId;
-          nextRow.eventName = p.isMultiSubEvent
-            ? `${eRule.targetEventName} (Multi)`
-            : eRule.targetEventName;
-          changed = true;
-        }
-
-        if (changed) updatedRowsCount++;
-        return nextRow;
-      });
-
-      setPerformances(nextPerformances);
-
-      // Update rosterOverrides for aliased names
-      const nextRosterOverrides = { ...rosterOverrides };
-      activeNameRules.forEach((r) => {
-        if (r.targetAthleteId) {
-          nextRosterOverrides[r.targetAthleteId] = {
-            ...(nextRosterOverrides[r.targetAthleteId] || {}),
-            name: r.targetName,
-            gender: r.gender || nextRosterOverrides[r.targetAthleteId]?.gender || 'M',
-            isActive: nextRosterOverrides[r.targetAthleteId]?.isActive ?? true
-          };
-        }
-      });
-      setRosterOverrides(nextRosterOverrides);
-
-      if (!isFallbackMode) {
-        await persistMasterChunksToFirebase(nextPerformances, performances);
-        for (const r of activeNameRules) {
-          if (r.targetAthleteId) {
-            await setDoc(
-              doc(db, ROSTER_COLLECTION, r.targetAthleteId),
-              {
-                name: r.targetName,
-                gender: r.gender || 'M'
-              },
-              { merge: true }
-            ).catch(() => {});
-          }
-        }
-      }
-
-      setCloudStatus('synced');
-      setAliasStatusMsg(
-        `✓ Committed aliases across database: updated ${updatedRowsCount.toLocaleString()} performance mark(s).`
-      );
-    } catch (err) {
-      setCloudStatus('error');
-      setAliasStatusMsg(`Database Commit Error: ${err.message}`);
-    } finally {
-      setApplyingAliasesToDb(false);
-    }
-  }
 
   // Committed DB Filtering, Sorting, Inline Edit, Delete & Find Duplicates Scanner
   const filteredCommittedDb = useMemo(() => {
@@ -2698,14 +2493,16 @@ export default function App() {
     });
   }, [effectivePerformances, dbSearch, dbSeasonFilter, dbSort]);
 
-  // Find Duplicates Scanner: clusters by (Athlete + Event + Date)
+  // Find Duplicates Scanner: clusters by (Athlete + Event + Round + Multi/Open + Date) so Prelims vs Finals never collide
   const duplicateClusters = useMemo(() => {
     const groups = new Map();
     effectivePerformances.forEach((p) => {
       const athKey = p.athleteId || normalizeNameKey(p.name);
       const dateKey = String(p.meetDate || '').trim().toLowerCase();
       const evKey = String(p.eventId || '').trim();
-      const clusterKey = `${athKey}|${evKey}|${dateKey}`;
+      const roundKey = String(p.round || 'FINAL').trim().toUpperCase();
+      const multiKey = String(p.multiParent || 'OPEN').trim().toUpperCase();
+      const clusterKey = `${athKey}|${evKey}|${roundKey}|${multiKey}|${dateKey}`;
       if (!groups.has(clusterKey)) groups.set(clusterKey, []);
       groups.get(clusterKey).push(p);
     });
@@ -2723,6 +2520,7 @@ export default function App() {
       seasonType: editDbDraft.seasonType || row.seasonType,
       eventName: String(editDbDraft.eventName ?? row.eventName).trim(),
       markDisplay: String(editDbDraft.markDisplay ?? row.markDisplay).trim(),
+      round: normalizeRoundLabel(editDbDraft.round ?? row.round),
       wind: String(editDbDraft.wind ?? row.wind).trim(),
       meetName: String(editDbDraft.meetName ?? row.meetName).trim(),
       place: String(editDbDraft.place ?? row.place).trim()
@@ -2812,7 +2610,7 @@ export default function App() {
         scope,
         windLegalOnly,
         currentSeasonOnly,
-        currentYear: '2026',
+        currentYear: CURRENT_SEASON_YEAR,
         limit: topLimit
       }),
     [effectivePerformances, activeEventMeta, scope, windLegalOnly, currentSeasonOnly, topLimit]
@@ -2908,6 +2706,13 @@ export default function App() {
             : /\bpentathlon\b/i.test(rawEvName)
             ? 'IN_PENT'
             : '');
+        const shortMulti = parentMulti.replace(/^(?:IN|OUT)_/, '');
+        const roundStr = /semi/i.test(`${rawEvName} ${evObj.round || entry.round || ''}`)
+          ? 'Semifinals'
+          : /prelim|trial/i.test(`${rawEvName} ${evObj.round || entry.round || ''}`)
+          ? 'Prelims'
+          : 'Finals';
+
         normalized.push({
           id: `LIVE_${data.meetId}_${evId}_${idx}`,
           athleteId: matchedAth?.athleteId || `LIVE_${normalizeNameKey(athleteName)}`,
@@ -2916,31 +2721,31 @@ export default function App() {
           classYear: entry.year || '',
           gender: g,
           seasonType: data.isIndoor ? 'INDOOR' : 'OUTDOOR',
-          seasonLabel: `2026 ${data.isIndoor ? 'Indoor' : 'Outdoor'}`,
+          seasonLabel: `${CURRENT_SEASON_YEAR} ${data.isIndoor ? 'Indoor' : 'Outdoor'}`,
           eventId: evId,
-          eventName: isMultiSub ? `${matchedEv.name} (Multi)` : matchedEv.name,
+          eventName: shortMulti ? `${matchedEv.name} (${shortMulti})` : matchedEv.name,
           eventType: matchedEv.type,
           markDisplay: parsed.markDisplay,
           secondaryDisplay: parsed.secondaryDisplay,
           sortValue: parsed.sortValue,
           wind: windVal,
           isWindAided: windVal !== '' && parseFloat(windVal) > 2.0,
+          round: roundStr,
+          roundLabel: roundStr,
+          multiParent: shortMulti,
           isMultiSubEvent: isMultiSub,
           parentMultiEvent: parentMulti,
           multiPoints:
             entry.multi_points !== undefined && entry.multi_points !== null
               ? Number(entry.multi_points)
               : null,
-          roundLabel: /prelim|trial/i.test(`${rawEvName} ${evObj.round || entry.round || ''}`)
-            ? 'Prelims'
-            : 'Finals',
           qualIndicator: String(entry.mark || '').match(/([Qq])$/)?.[1] || '',
           diiiRankLabel: entry.diii_rank_label ? String(entry.diii_rank_label).trim() : '',
           diiiRankNum: Number.isFinite(Number(entry.diii_rank_num))
             ? Number(entry.diii_rank_num)
             : null,
           meetName: data.meetName || 'AthleticLIVE Meet',
-          meetDate: data.meetDate || '2026',
+          meetDate: data.meetDate || CURRENT_SEASON_YEAR,
           place: entry.place ? String(entry.place) : '',
           isActive: true
         });
@@ -2960,7 +2765,7 @@ export default function App() {
     const parsed = parseSmartMeetText(liveSmartPaste, {
       seasonType: liveSeasonType,
       meetName: liveMeetTitle,
-      meetDate: '2026',
+      meetDate: CURRENT_SEASON_YEAR,
       rosterMap: rosterByName
     });
     if (appendMode && liveRawMarks.length > 0) {
@@ -2983,7 +2788,6 @@ export default function App() {
     [liveRawMarks, effectivePerformances, eventsCatalog]
   );
 
-  // Live Cumulative Multi-Event Point Progressions (Decathlon / Heptathlon / Pentathlon)
   const liveMultiProgressions = useMemo(() => {
     const byMultiAthlete = new Map();
     evaluatedLiveMarks.forEach((m) => {
@@ -3016,12 +2820,11 @@ export default function App() {
 
       const pts = computeMultiSubEventPoints(m);
       const group = byMultiAthlete.get(key);
-      // Avoid double-counting the same sub-event if duplicated
       if (!group.subEvents.some((se) => se.eventId === m.eventId)) {
         group.subEvents.push({
           id: m.id,
           eventId: m.eventId,
-          shortName: m.eventName.replace(/\s*\(Multi\)\s*/i, ''),
+          shortName: m.eventName.replace(/\s*\((?:Multi|DEC|HEP|PENT)\)\s*/i, ''),
           markDisplay: m.markDisplay,
           wind: m.wind,
           place: m.place,
@@ -3058,12 +2861,10 @@ export default function App() {
       .sort((a, b) => b.totalPoints - a.totalPoints);
   }, [evaluatedLiveMarks, eventsCatalog, effectivePerformances]);
 
-  // Prelims-to-Finals Pairing & Clean Grouping for Live Overlay Table
   const { groupedLiveDisplayRows, prelimsToFinalsPairs } = useMemo(() => {
     const groups = new Map();
     evaluatedLiveMarks.forEach((m) => {
-      // Do not merge multi-event sub-marks with open event prelims
-      const scopeTag = m.isMultiSubEvent ? `MULTI_${m.parentMultiEvent}` : 'OPEN';
+      const scopeTag = m.isMultiSubEvent ? `MULTI_${m.multiParent || m.parentMultiEvent}` : 'OPEN';
       const key = `${m.athleteId || normalizeNameKey(m.name)}|${m.gender}|${m.eventId}|${scopeTag}`;
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(m);
@@ -3144,7 +2945,6 @@ export default function App() {
     };
   }, [evaluatedLiveMarks, groupLiveRounds]);
 
-  // Deck & Broadcaster Lookup Card
   const deckAthleteCard = useMemo(() => {
     const q = deckSearchQuery.trim().toLowerCase();
     if (q.length < 2) return null;
@@ -3206,7 +3006,6 @@ export default function App() {
     };
   }, [deckSearchQuery, effectivePerformances, eventsCatalog]);
 
-  // Centennial Conference Qualifying Standards Matrix (Current Season Only)
   const standardsMatrixRows = useMemo(() => {
     const base = eventsCatalog
       .filter(
@@ -3291,18 +3090,12 @@ export default function App() {
       return 0;
     });
   }, [
-    importMode,
-    nonTradOnlyImport,
-    sheetsPasteText,
-    preTfrrsText,
-    preTfrrsGender,
-    preTfrrsSeason,
-    preTfrrsEventId,
     eventsCatalog,
-    aliasOverrides,
-    rosterByName,
-    masterRosterList,
-    eventAliases
+    standardsGender,
+    standardsSeason,
+    showAllStandardEvents,
+    effectivePerformances,
+    standardsSort
   ]);
 
   // ==========================================================================
@@ -3311,8 +3104,8 @@ export default function App() {
   function handleStagePostMeetPaste() {
     const parsed = parseSmartMeetText(postMeetPaste, {
       seasonType: postMeetSeason,
-      meetName: postMeetName,
-      meetDate: postMeetDate,
+      meetName: postMeetName || 'Staged Meet',
+      meetDate: postMeetDate || CURRENT_SEASON_YEAR,
       rosterMap: rosterByName
     });
     setStagedPostMarks(evaluateMarksAgainstHistory(parsed, effectivePerformances, eventsCatalog));
@@ -3340,6 +3133,7 @@ export default function App() {
         name: String(editStagedDraft.name ?? m.name).trim(),
         markDisplay: parsed ? parsed.markDisplay : nextMark,
         sortValue: parsed ? parsed.sortValue : m.sortValue,
+        round: normalizeRoundLabel(editStagedDraft.round ?? m.round),
         place: String(editStagedDraft.place ?? m.place).trim()
       };
     });
@@ -3407,7 +3201,7 @@ export default function App() {
 
     const lines = [
       `GETTYSBURG TRACK & FIELD — POST-MEET SID RECAP`,
-      `Meet: ${postMeetName} (${postMeetDate})`,
+      `Meet: ${postMeetName || 'Meet Results'} (${postMeetDate})`,
       `Total Gettysburg Marks Evaluated: ${stagedPostMarks.length}`,
       ``
     ];
@@ -3474,14 +3268,12 @@ export default function App() {
     return lines.join('\n').trim();
   }, [stagedPostMarks, postMeetName, postMeetDate]);
 
-  // Global Athlete Autocomplete
   const athleteSearchResults = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     if (q.length < 2) return [];
     return masterRosterList.filter((a) => a.name.toLowerCase().includes(q)).slice(0, 8);
   }, [searchQuery, masterRosterList]);
 
-  // Modal Dossier Data
   const modalDossier = useMemo(() => {
     if (!selectedAthlete) return null;
     const eventMap = new Map();
@@ -3513,7 +3305,7 @@ export default function App() {
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col">
       {/* =================================================================== */}
-      {/* TOP GLOBAL HEADER (SWIM COMMAND CENTER DESIGN + ORANGE WATCH)       */}
+      {/* TOP GLOBAL HEADER                                                   */}
       {/* =================================================================== */}
       <header className="bg-slate-900 text-white border-b border-slate-800 sticky top-0 z-30">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
@@ -3535,7 +3327,6 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-2">
-            {/* Global Athlete Quick Search */}
             <div className="relative hidden md:block w-52">
               <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
               <input
@@ -3566,7 +3357,6 @@ export default function App() {
               )}
             </div>
 
-            {/* Cloud Sync Status Indicator */}
             <button
               onClick={fetchFromFirebase}
               disabled={loading}
@@ -3618,7 +3408,6 @@ export default function App() {
           </div>
         </div>
 
-        {/* Sub-Navigation Bar when inside a section */}
         {activeSection !== 'home' && (
           <div className="bg-slate-950/70 border-t border-slate-800 overflow-x-auto">
             <div className="max-w-7xl mx-auto px-4 sm:px-6 flex items-center gap-1 py-1.5 text-xs font-semibold whitespace-nowrap">
@@ -3669,7 +3458,6 @@ export default function App() {
         )}
       </header>
 
-      {/* Clear Banner Indicating Live Firestore vs. Preview Seed Mode */}
       {!loading && isFallbackMode && (
         <div className="border-b border-amber-200 bg-amber-50 px-4 py-1.5 text-center text-[11px] font-semibold text-amber-900">
           <span>
@@ -3741,7 +3529,6 @@ export default function App() {
               </div>
             </div>
 
-            {/* 4-Pillar Card Grid */}
             <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
               <div
                 onClick={() => setActiveSection('history')}
@@ -3758,8 +3545,9 @@ export default function App() {
                     Import / Review Historical Data
                   </h3>
                   <p className="text-xs leading-relaxed text-slate-600 sm:text-sm">
-                    Import &amp; reconcile Google Sheets or pre-TFRRS archival rows, manage active
-                    roster toggles, edit competitions and events, and scan Committed DB duplicates.
+                    Import &amp; reconcile 19-column Google Sheets or pre-TFRRS archival rows,
+                    manage active roster toggles, edit competitions and events, and scan Committed
+                    DB duplicates.
                   </p>
                 </div>
                 <div className="mt-6 flex items-center justify-between border-t border-slate-100 pt-4 text-xs font-bold text-cyan-700">
@@ -3850,7 +3638,7 @@ export default function App() {
         )}
 
         {/* ==================================================================== */}
-        {/* SECTION 1: MASTER DATA (5 SUB-TABS WITH INLINE EDIT/DELETE/SCANNER)  */}
+        {/* SECTION 1: MASTER DATA                                               */}
         {/* ==================================================================== */}
         {activeSection === 'history' && (
           <div className="space-y-5">
@@ -3891,7 +3679,7 @@ export default function App() {
               </div>
             </div>
 
-            {/* SUB-TAB 1: IMPORT & RECONCILE (GOOGLE SHEETS TSV + PRE-TFRRS ARCHIVAL) */}
+            {/* SUB-TAB 1: IMPORT & RECONCILE */}
             {historyTab === 'import' && (
               <div className="space-y-5">
                 <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
@@ -3901,9 +3689,9 @@ export default function App() {
                         Stage &amp; Reconcile Marks &rarr; Firebase Firestore (xctf-records)
                       </h3>
                       <p className="mt-0.5 text-xs text-slate-500">
-                        Paste 21-column TSV rows from Google Sheets <strong>Master_Performances</strong>{' '}
-                        or pre-TFRRS All-Time Top-10 archival tables from{' '}
-                        <strong>gettysburgsports.com</strong>.
+                        Paste 19-column TSV rows from Google Sheets <strong>Master_Performances</strong>{' '}
+                        (with <code>round</code> and <code>multiParent</code>) or pre-TFRRS All-Time
+                        Top-10 archival tables from <strong>gettysburgsports.com</strong>.
                       </p>
                     </div>
 
@@ -3916,7 +3704,7 @@ export default function App() {
                             : 'text-slate-600 hover:text-slate-900'
                         }`}
                       >
-                        Google Sheets TSV (21-Col)
+                        Google Sheets TSV (19-Col)
                       </button>
                       <button
                         onClick={() => setImportMode('pretfrrs')}
@@ -3957,7 +3745,7 @@ export default function App() {
                       value={sheetsPasteText}
                       onChange={(e) => setSheetsPasteText(e.target.value)}
                       disabled={syncingSheets}
-                      placeholder="Select rows (Columns A–U) in Google Sheets Master_Performances, copy (Ctrl/Cmd+C), and paste here..."
+                      placeholder="Select rows (Columns A–S) in Google Sheets Master_Performances, copy (Ctrl/Cmd+C), and paste here..."
                       className="mt-3 w-full rounded-xl border border-slate-300 bg-slate-50 p-3 font-mono text-xs text-slate-900 placeholder-slate-400 focus:border-[#002F6C] focus:bg-white focus:outline-none"
                     />
                   ) : (
@@ -4075,6 +3863,7 @@ export default function App() {
                             <th className="px-3 py-2">Pasted Name</th>
                             <th className="px-3 py-2">Roster Reconciliation</th>
                             <th className="px-3 py-2">Season / Event</th>
+                            <th className="px-3 py-2">Round</th>
                             <th className="px-3 py-2">Mark</th>
                             <th className="px-3 py-2">Meet &amp; Date</th>
                           </tr>
@@ -4110,6 +3899,28 @@ export default function App() {
                               </td>
                               <td className="px-3 py-2 text-slate-700">
                                 {r.seasonType} • {r.eventName}
+                                {r.multiParent && (
+                                  <span className="ml-1.5 rounded bg-purple-100 px-1.5 py-0.5 text-[10px] font-extrabold text-purple-800">
+                                    {r.multiParent}
+                                  </span>
+                                )}
+                              </td>
+                              <td className="px-3 py-2">
+                                {r.round ? (
+                                  <span
+                                    className={`rounded px-1.5 py-0.5 text-[10px] font-extrabold ${
+                                      r.round === 'Prelims'
+                                        ? 'bg-amber-100 text-amber-900'
+                                        : r.round === 'Semifinals'
+                                        ? 'bg-sky-100 text-sky-900'
+                                        : 'bg-slate-100 text-slate-700'
+                                    }`}
+                                  >
+                                    {r.round}
+                                  </span>
+                                ) : (
+                                  <span className="text-slate-400">—</span>
+                                )}
                               </td>
                               <td className="px-3 py-2 font-mono font-bold text-[#002F6C]">
                                 {r.markDisplay}
@@ -4127,7 +3938,7 @@ export default function App() {
               </div>
             )}
 
-            {/* SUB-TAB 2: MASTER ROSTER (NAME, GENDER, ACTIVE TOGGLE COLUMN, INLINE EDIT/DELETE) */}
+            {/* SUB-TAB 2: MASTER ROSTER */}
             {historyTab === 'roster' && (
               <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50/70 p-4">
@@ -4528,7 +4339,7 @@ export default function App() {
               </div>
             )}
 
-            {/* SUB-TAB 4: EVENTS CATALOG + INLINE EVENT ALIASES */}
+            {/* SUB-TAB 4: EVENTS CATALOG */}
             {historyTab === 'events' && (
               <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50/70 p-4">
@@ -4761,7 +4572,7 @@ export default function App() {
               </div>
             )}
 
-            {/* SUB-TAB 5: COMMITTED DB + FIND DUPLICATES SCANNER + INLINE EDIT/DELETE */}
+            {/* SUB-TAB 5: COMMITTED DB + FIND DUPLICATES SCANNER + ROUND & MULTI BADGES */}
             {historyTab === 'committed' && (
               <div className="space-y-4">
                 <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
@@ -4812,14 +4623,13 @@ export default function App() {
                     </div>
                   </div>
 
-                  {/* Find Duplicates Scanner Drawer */}
                   {showDuplicatesPanel && (
                     <div className="border-b border-amber-200 bg-amber-50/70 p-4">
                       <div className="flex items-center justify-between">
                         <div className="flex items-center gap-2">
                           <ScanSearch className="h-4 w-4 text-amber-700" />
                           <h3 className="text-xs font-extrabold uppercase tracking-wider text-amber-900">
-                            Duplicate Scanner — Same Athlete + Event + Date ({duplicateClusters.length}{' '}
+                            Duplicate Scanner — Same Athlete + Event + Round + Date ({duplicateClusters.length}{' '}
                             Clusters Found)
                           </h3>
                         </div>
@@ -4833,7 +4643,7 @@ export default function App() {
 
                       {duplicateClusters.length === 0 ? (
                         <p className="mt-2 text-xs font-semibold text-emerald-800">
-                          ✓ Clean database — zero duplicate (Athlete + Event + Date) collisions detected.
+                          ✓ Clean database — zero duplicate (Athlete + Event + Round + Date) collisions detected.
                         </p>
                       ) : (
                         <div className="mt-3 max-h-72 space-y-2.5 overflow-y-auto pr-1">
@@ -4844,7 +4654,8 @@ export default function App() {
                             >
                               <div className="mb-1.5 text-[11px] font-extrabold text-slate-700">
                                 {cluster.rows[0].name} • {cluster.rows[0].eventName} •{' '}
-                                {cluster.rows[0].meetDate} ({cluster.rows.length} entries)
+                                {cluster.rows[0].round || 'Finals'} • {cluster.rows[0].meetDate} (
+                                {cluster.rows.length} entries)
                               </div>
                               <div className="divide-y divide-slate-100">
                                 {cluster.rows.map((dupRow, idx) => (
@@ -4888,7 +4699,6 @@ export default function App() {
                     </div>
                   )}
 
-                  {/* Committed DB Table (Clean: Date, Athlete, Gender, Season, Event, Mark, Wind, Meet, Place, Actions) */}
                   <div className="overflow-x-auto">
                     <table className="w-full text-left text-xs">
                       <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase text-slate-500">
@@ -4943,6 +4753,7 @@ export default function App() {
                             }}
                             className="px-3"
                           />
+                          <th className="px-3 py-2.5">Round</th>
                           <SortableHeader
                             label="Mark"
                             sortKey="sortValue"
@@ -5059,7 +4870,48 @@ export default function App() {
                                     className="w-24 rounded border border-slate-300 bg-white px-1.5 py-0.5 text-xs"
                                   />
                                 ) : (
-                                  row.eventName
+                                  <span className="inline-flex items-center gap-1.5">
+                                    <span>{row.eventName}</span>
+                                    {row.multiParent && (
+                                      <span className="rounded bg-purple-100 px-1.5 py-0.5 text-[10px] font-extrabold text-purple-800">
+                                        {row.multiParent}
+                                      </span>
+                                    )}
+                                  </span>
+                                )}
+                              </td>
+                              <td className="px-3 py-2">
+                                {isEditing ? (
+                                  <select
+                                    value={editDbDraft.round || ''}
+                                    onChange={(e) =>
+                                      setEditDbDraft((d) => ({ ...d, round: e.target.value }))
+                                    }
+                                    className="rounded border border-slate-300 bg-white px-1.5 py-0.5 text-xs"
+                                  >
+                                    <option value="">—</option>
+                                    <option value="Prelims">Prelims</option>
+                                    <option value="Semifinals">Semifinals</option>
+                                    <option value="Finals">Finals</option>
+                                  </select>
+                                ) : row.round ? (
+                                  <span
+                                    className={`rounded px-1.5 py-0.5 text-[10px] font-extrabold ${
+                                      row.round === 'Prelims'
+                                        ? 'bg-amber-100 text-amber-900'
+                                        : row.round === 'Semifinals'
+                                        ? 'bg-sky-100 text-sky-900'
+                                        : 'bg-slate-100 text-slate-600'
+                                    }`}
+                                  >
+                                    {row.round === 'Prelims'
+                                      ? 'P'
+                                      : row.round === 'Semifinals'
+                                      ? 'SF'
+                                      : 'F'}
+                                  </span>
+                                ) : (
+                                  <span className="text-slate-300">—</span>
                                 )}
                               </td>
                               <td className="px-3 py-2 font-mono font-extrabold text-slate-900">
@@ -5159,6 +5011,7 @@ export default function App() {
                                             gender: row.gender,
                                             seasonType: row.seasonType,
                                             eventName: row.eventName,
+                                            round: row.round || '',
                                             markDisplay: row.markDisplay,
                                             wind: row.wind || '',
                                             meetName: row.meetName,
@@ -5594,9 +5447,21 @@ export default function App() {
                                       TIE
                                     </span>
                                   )}
-                                  {row.isMultiSubEvent && (
+                                  {row.round === 'Prelims' && (
+                                    <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-extrabold text-amber-900">
+                                      P
+                                    </span>
+                                  )}
+                                  {row.round === 'Semifinals' && (
+                                    <span className="rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-extrabold text-sky-900">
+                                      SF
+                                    </span>
+                                  )}
+                                  {(row.multiParent || row.isMultiSubEvent) && (
                                     <span className="rounded bg-purple-100 px-1.5 py-0.5 text-[10px] font-extrabold text-purple-800">
-                                      {row.parentMultiEvent?.replace(/^(?:IN|OUT)_/, '') || 'MULTI'}
+                                      {row.multiParent ||
+                                        row.parentMultiEvent?.replace(/^(?:IN|OUT)_/, '') ||
+                                        'MULTI'}
                                     </span>
                                   )}
                                   {row.wind && (
@@ -5626,11 +5491,10 @@ export default function App() {
         )}
 
         {/* ==================================================================== */}
-        {/* SECTION 3: LIVE MEET TRACKING (3 SUB-TABS)                           */}
+        {/* SECTION 3: LIVE MEET TRACKING                                        */}
         {/* ==================================================================== */}
         {activeSection === 'inmeet' && (
           <div className="space-y-5">
-            {/* Live Meet Tracking Sub-Navigation Header */}
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xs">
               <div>
                 <div className="text-[11px] font-extrabold uppercase tracking-wider text-indigo-700">
@@ -5666,7 +5530,6 @@ export default function App() {
               </div>
             </div>
 
-            {/* SUB-TAB 1: ATHLETICLIVE & SMART-PASTE */}
             {inMeetTab === 'live' && (
               <div className="space-y-5">
                 <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
@@ -5779,7 +5642,6 @@ export default function App() {
 
                 {evaluatedLiveMarks.length > 0 && (
                   <div className="space-y-4">
-                    {/* Live Multi-Event Point Progressions (Decathlon / Heptathlon / Pentathlon) */}
                     {liveMultiProgressions.length > 0 && (
                       <div className="rounded-2xl border border-purple-200 bg-gradient-to-br from-purple-50/80 via-white to-indigo-50/50 p-4 shadow-xs">
                         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -5867,7 +5729,6 @@ export default function App() {
                       </div>
                     )}
 
-                    {/* Prelims-to-Finals Advancement & Round Comparison Strip */}
                     {prelimsToFinalsPairs.length > 0 && (
                       <div className="rounded-2xl border border-amber-200 bg-amber-50/60 p-4 shadow-xs">
                         <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
@@ -5997,9 +5858,11 @@ export default function App() {
                                     <span>
                                       {m.gender === 'M' ? 'Men' : 'Women'} {m.eventName}
                                     </span>
-                                    {m.isMultiSubEvent && (
+                                    {(m.multiParent || m.isMultiSubEvent) && (
                                       <span className="rounded bg-purple-100 px-1.5 py-0.5 text-[10px] font-black uppercase tracking-wide text-purple-800 ring-1 ring-purple-300">
-                                        {m.parentMultiEvent?.replace(/^(?:IN|OUT)_/, '') || 'MULTI'}
+                                        {m.multiParent ||
+                                          m.parentMultiEvent?.replace(/^(?:IN|OUT)_/, '') ||
+                                          'MULTI'}
                                       </span>
                                     )}
                                   </div>
@@ -6074,6 +5937,10 @@ export default function App() {
                                       <span className="rounded bg-amber-100 px-2 py-0.5 text-[10px] font-black uppercase tracking-wide text-amber-900 ring-1 ring-amber-300">
                                         PRELIMS
                                       </span>
+                                    ) : m.roundLabel === 'Semifinals' ? (
+                                      <span className="rounded bg-sky-100 px-2 py-0.5 text-[10px] font-black uppercase tracking-wide text-sky-900 ring-1 ring-sky-300">
+                                        SEMIFINALS
+                                      </span>
                                     ) : (
                                       <span className="rounded bg-slate-100 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-slate-700">
                                         FINALS
@@ -6142,8 +6009,6 @@ export default function App() {
               </div>
             )}
 
-            {/* SUB-TAB 2: DECK & BROADCASTER LOOKUP */}
-            {/* SUB-TAB 2: ATHLETE LOOKUP */}
             {inMeetTab === 'lookup' && (
               <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
                 <div className="flex items-center gap-2">
@@ -6233,7 +6098,6 @@ export default function App() {
               </div>
             )}
 
-            {/* SUB-TAB 3: QUALIFYING STANDARDS MATRIX */}
             {inMeetTab === 'standards' && (
               <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50/70 p-4">
@@ -6513,6 +6377,304 @@ export default function App() {
             )}
           </div>
         )}
+
+        {/* ==================================================================== */}
+        {/* SECTION 4: POST-MEET IMPORT, AUDIT & SID RECAP                       */}
+        {/* ==================================================================== */}
+        {activeSection === 'postmeet' && (
+          <div className="space-y-5">
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
+                <div>
+                  <div className="text-[11px] font-extrabold uppercase tracking-wider text-emerald-700">
+                    Section 4 • Post-Meet Audit &amp; SID Recap
+                  </div>
+                  <h2 className="text-base font-extrabold text-slate-900">
+                    Stage Final Meet Results, Verify Rounds &amp; Commit to Firestore
+                  </h2>
+                </div>
+                <div className="inline-flex rounded-lg bg-slate-100 p-1 text-xs">
+                  {['INDOOR', 'OUTDOOR', 'XC'].map((s) => (
+                    <button
+                      key={s}
+                      onClick={() => setPostMeetSeason(s)}
+                      className={`rounded-md px-3 py-1 font-bold ${
+                        postMeetSeason === s
+                          ? 'bg-[#002F6C] text-white'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      {s}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-[11px] font-bold uppercase text-slate-500">
+                    Official Meet Name
+                  </label>
+                  <input
+                    type="text"
+                    value={postMeetName}
+                    onChange={(e) => setPostMeetName(e.target.value)}
+                    placeholder="e.g., Centennial Conference Outdoor Championships"
+                    className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-900 focus:border-[#002F6C] focus:bg-white focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-bold uppercase text-slate-500">
+                    Meet Date
+                  </label>
+                  <input
+                    type="text"
+                    value={postMeetDate}
+                    onChange={(e) => setPostMeetDate(e.target.value)}
+                    placeholder="e.g., May 1-3, 2026"
+                    className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-900 focus:border-[#002F6C] focus:bg-white focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <textarea
+                rows={5}
+                value={postMeetPaste}
+                onChange={(e) => setPostMeetPaste(e.target.value)}
+                placeholder="Paste final Hy-Tek / DirectAthletics / Flash Results / PT Timing text here to stage..."
+                className="mt-3 w-full rounded-xl border border-slate-300 bg-slate-50 p-3 font-mono text-xs text-slate-900 placeholder-slate-400 focus:border-[#002F6C] focus:bg-white focus:outline-none"
+              />
+
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-slate-500">
+                  {stagedPostMarks.length > 0
+                    ? `${stagedPostMarks.length} marks staged for verification`
+                    : 'Stage meet results above or promote live results from Section 3'}
+                </span>
+                <div className="flex items-center gap-2">
+                  {stagedPostMarks.length > 0 && (
+                    <button
+                      onClick={() => setStagedPostMarks([])}
+                      className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                    >
+                      Clear Staged
+                    </button>
+                  )}
+                  <button
+                    onClick={handleStagePostMeetPaste}
+                    disabled={!postMeetPaste.trim()}
+                    className="rounded-lg bg-[#002F6C] px-4 py-1.5 text-xs font-extrabold text-white hover:bg-blue-900 disabled:opacity-40"
+                  >
+                    Stage &amp; Audit Marks
+                  </button>
+                </div>
+              </div>
+
+              {postCommitMessage && (
+                <div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-bold text-emerald-900">
+                  {postCommitMessage}
+                </div>
+              )}
+            </div>
+
+            {stagedPostMarks.length > 0 && (
+              <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+                <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs lg:col-span-8">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-4 py-3">
+                    <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-800">
+                      Staged Verification Table ({stagedPostMarks.length})
+                    </h3>
+                    <button
+                      onClick={handleCommitPostMeetToFirebase}
+                      disabled={committingPost}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-1.5 text-xs font-extrabold text-white shadow-xs hover:bg-emerald-700 disabled:opacity-40"
+                    >
+                      <FolderUp className="h-3.5 w-3.5" />
+                      {committingPost ? 'Committing...' : 'Commit Verified Marks to DB'}
+                    </button>
+                  </div>
+
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase text-slate-500">
+                        <tr>
+                          <th className="px-3 py-2">Event</th>
+                          <th className="px-3 py-2">Athlete</th>
+                          <th className="px-3 py-2">Round</th>
+                          <th className="px-3 py-2">Mark</th>
+                          <th className="px-3 py-2">Place</th>
+                          <th className="px-3 py-2">Badges</th>
+                          <th className="px-3 py-2 text-right">Edit</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {stagedPostMarks.map((m) => {
+                          const isEditing = editingStagedId === m.id;
+                          return (
+                            <tr key={m.id} className="hover:bg-slate-50">
+                              <td className="px-3 py-2 font-bold text-slate-900">
+                                {m.gender === 'M' ? 'M' : 'W'} {m.eventName}
+                              </td>
+                              <td className="px-3 py-2">
+                                {isEditing ? (
+                                  <input
+                                    type="text"
+                                    value={editStagedDraft.name}
+                                    onChange={(e) =>
+                                      setEditStagedDraft((d) => ({ ...d, name: e.target.value }))
+                                    }
+                                    className="w-32 rounded border border-slate-300 px-1.5 py-0.5 text-xs font-bold"
+                                  />
+                                ) : (
+                                  <span className="font-bold text-[#002F6C]">{m.name}</span>
+                                )}
+                              </td>
+                              <td className="px-3 py-2">
+                                {isEditing ? (
+                                  <select
+                                    value={editStagedDraft.round || 'Finals'}
+                                    onChange={(e) =>
+                                      setEditStagedDraft((d) => ({ ...d, round: e.target.value }))
+                                    }
+                                    className="rounded border border-slate-300 px-1.5 py-0.5 text-xs"
+                                  >
+                                    <option value="Prelims">Prelims</option>
+                                    <option value="Semifinals">Semifinals</option>
+                                    <option value="Finals">Finals</option>
+                                  </select>
+                                ) : (
+                                  <span className="text-[11px] font-semibold text-slate-600">
+                                    {m.round || 'Finals'}
+                                  </span>
+                                )}
+                              </td>
+                              <td className="px-3 py-2 font-mono font-extrabold text-slate-900">
+                                {isEditing ? (
+                                  <input
+                                    type="text"
+                                    value={editStagedDraft.markDisplay}
+                                    onChange={(e) =>
+                                      setEditStagedDraft((d) => ({
+                                        ...d,
+                                        markDisplay: e.target.value
+                                      }))
+                                    }
+                                    className="w-20 rounded border border-slate-300 px-1.5 py-0.5 text-xs font-bold"
+                                  />
+                                ) : (
+                                  m.markDisplay
+                                )}
+                              </td>
+                              <td className="px-3 py-2 font-mono text-slate-600">
+                                {isEditing ? (
+                                  <input
+                                    type="text"
+                                    value={editStagedDraft.place}
+                                    onChange={(e) =>
+                                      setEditStagedDraft((d) => ({ ...d, place: e.target.value }))
+                                    }
+                                    className="w-12 rounded border border-slate-300 px-1.5 py-0.5 text-xs"
+                                  />
+                                ) : (
+                                  m.place || '—'
+                                )}
+                              </td>
+                              <td className="px-3 py-2">
+                                <div className="flex flex-wrap gap-1">
+                                  {m.isSchoolRecord && (
+                                    <span className="rounded bg-amber-500 px-1.5 py-0.5 text-[10px] font-black text-white">
+                                      SR
+                                    </span>
+                                  )}
+                                  {m.isFreshmanRecord && (
+                                    <span className="rounded bg-sky-600 px-1.5 py-0.5 text-[10px] font-black text-white">
+                                      FR
+                                    </span>
+                                  )}
+                                  {m.allTimeRank && (
+                                    <span className="rounded bg-[#002F6C] px-1.5 py-0.5 text-[10px] font-bold text-white">
+                                      #{m.allTimeRank}
+                                    </span>
+                                  )}
+                                  {m.isCareerPR && (
+                                    <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-extrabold text-emerald-800">
+                                      PR
+                                    </span>
+                                  )}
+                                  {m.meetsCC && (
+                                    <span className="rounded bg-purple-100 px-1.5 py-0.5 text-[10px] font-extrabold text-purple-800">
+                                      CC
+                                    </span>
+                                  )}
+                                </div>
+                              </td>
+                              <td className="px-3 py-2 text-right">
+                                {isEditing ? (
+                                  <button
+                                    onClick={() => handleSaveStagedRowEdit(m)}
+                                    className="rounded bg-emerald-600 px-2 py-0.5 text-[11px] font-bold text-white"
+                                  >
+                                    Save
+                                  </button>
+                                ) : (
+                                  <button
+                                    onClick={() => {
+                                      setEditingStagedId(m.id);
+                                      setEditStagedDraft({
+                                        name: m.name,
+                                        round: m.round || 'Finals',
+                                        markDisplay: m.markDisplay,
+                                        place: m.place || ''
+                                      });
+                                    }}
+                                    className="rounded p-1 text-slate-500 hover:bg-slate-100 hover:text-[#002F6C]"
+                                  >
+                                    <Edit3 className="h-3.5 w-3.5" />
+                                  </button>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs lg:col-span-4">
+                  <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+                    <div className="flex items-center gap-1.5">
+                      <FileText className="h-4 w-4 text-[#E87722]" />
+                      <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-800">
+                        SID Press Release Recap
+                      </h3>
+                    </div>
+                    <button
+                      onClick={() => {
+                        if (navigator.clipboard && navigator.clipboard.writeText) {
+                          navigator.clipboard.writeText(sidRecapText).catch(() => {});
+                        }
+                        setCopiedSidRecap(true);
+                        setTimeout(() => setCopiedSidRecap(false), 2000);
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg bg-[#002F6C] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[#E87722]"
+                    >
+                      {copiedSidRecap ? (
+                        <Check className="h-3 w-3" />
+                      ) : (
+                        <Copy className="h-3 w-3" />
+                      )}
+                      {copiedSidRecap ? 'Copied!' : 'Copy Recap'}
+                    </button>
+                  </div>
+                  <pre className="mt-3 max-h-[480px] overflow-y-auto whitespace-pre-wrap rounded-xl bg-slate-50 p-3 font-mono text-[11px] leading-relaxed text-slate-800">
+                    {sidRecapText}
+                  </pre>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
       </main>
 
       {/* =================================================================== */}
@@ -6600,6 +6762,7 @@ export default function App() {
                       <tr>
                         <th className="px-3 py-2">Season</th>
                         <th className="px-3 py-2">Event</th>
+                        <th className="px-3 py-2">Round</th>
                         <th className="px-3 py-2">Mark</th>
                         <th className="px-3 py-2">Meet</th>
                         <th className="px-3 py-2">Date</th>
@@ -6612,10 +6775,29 @@ export default function App() {
                           <td className="px-3 py-2 font-semibold text-slate-600">{m.seasonType}</td>
                           <td className="px-3 py-2 font-bold text-slate-900">
                             {m.eventName}
-                            {m.isMultiSubEvent && (
+                            {(m.multiParent || m.isMultiSubEvent) && (
                               <span className="ml-1.5 rounded bg-purple-100 px-1.5 py-0.5 text-[10px] font-bold text-purple-800">
-                                {m.parentMultiEvent || 'MULTI'}
+                                {m.multiParent ||
+                                  m.parentMultiEvent?.replace(/^(?:IN|OUT)_/, '') ||
+                                  'MULTI'}
                               </span>
+                            )}
+                          </td>
+                          <td className="px-3 py-2">
+                            {m.round ? (
+                              <span
+                                className={`rounded px-1.5 py-0.5 text-[10px] font-extrabold ${
+                                  m.round === 'Prelims'
+                                    ? 'bg-amber-100 text-amber-900'
+                                    : m.round === 'Semifinals'
+                                    ? 'bg-sky-100 text-sky-900'
+                                    : 'bg-slate-100 text-slate-600'
+                                }`}
+                              >
+                                {m.round}
+                              </span>
+                            ) : (
+                              <span className="text-slate-300">—</span>
                             )}
                           </td>
                           <td className="px-3 py-2 font-mono font-extrabold text-[#002F6C]">
