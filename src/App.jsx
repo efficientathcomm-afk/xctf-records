@@ -1424,6 +1424,7 @@ export default function App() {
   const [rosterActiveOnly, setRosterActiveOnly] = useState(false);
   const [rosterDuplicatesOnly, setRosterDuplicatesOnly] = useState(false);
   const [rosterSort, setRosterSort] = useState({ key: 'name', dir: 'asc' });
+  const [rosterPage, setRosterPage] = useState(1);
   const [editingRosterId, setEditingRosterId] = useState(null);
   const [editRosterDraft, setEditRosterDraft] = useState({ name: '', gender: 'M', isActive: false });
   const [mergingRosterId, setMergingRosterId] = useState(null);
@@ -1433,6 +1434,7 @@ export default function App() {
   const [compSearch, setCompSearch] = useState('');
   const [compSeasonFilter, setCompSeasonFilter] = useState('ALL');
   const [compSort, setCompSort] = useState({ key: 'meetDate', dir: 'desc' });
+  const [compPage, setCompPage] = useState(1);
   const [editingCompKey, setEditingCompKey] = useState(null);
   const [editCompDraft, setEditCompDraft] = useState({ meetName: '', meetDate: '', seasonType: 'OUTDOOR', aliasesText: '' });
 
@@ -1966,6 +1968,13 @@ export default function App() {
       return true;
     });
     const mult = rosterSort.dir === 'asc' ? 1 : -1;
+    const getLastNameSortKey = (fullName) => {
+      const parts = String(fullName || '').trim().split(/\s+/).filter(Boolean);
+      if (parts.length <= 1) return (parts[0] || '').toLowerCase();
+      const last = parts[parts.length - 1].toLowerCase();
+      const first = parts.slice(0, -1).join(' ').toLowerCase();
+      return `${last}, ${first}`;
+    };
     return [...list].sort((a, b) => {
       if (rosterSort.key === 'gender') {
         return mult * String(a.gender || '').localeCompare(String(b.gender || ''));
@@ -1976,7 +1985,7 @@ export default function App() {
       if (rosterSort.key === 'isActive') {
         return mult * (Number(Boolean(b.isActive)) - Number(Boolean(a.isActive)));
       }
-      const nameCmp = mult * String(a.name || '').localeCompare(String(b.name || ''));
+      const nameCmp = mult * getLastNameSortKey(a.name).localeCompare(getLastNameSortKey(b.name));
       if (nameCmp !== 0) return nameCmp;
       return (b.markCount || 0) - (a.markCount || 0);
     });
@@ -4099,7 +4108,10 @@ export default function App() {
                     <input
                       type="text"
                       value={rosterSearch}
-                      onChange={(e) => setRosterSearch(e.target.value)}
+                      onChange={(e) => {
+                        setRosterSearch(e.target.value);
+                        setRosterPage(1);
+                      }}
                       placeholder="Filter roster by name..."
                       className="w-full rounded-lg border border-slate-300 bg-white py-1.5 pl-8 pr-3 text-xs text-slate-900 focus:border-[#002F6C] focus:outline-none"
                     />
@@ -4113,7 +4125,10 @@ export default function App() {
                       ].map((g) => (
                         <button
                           key={g.id}
-                          onClick={() => setRosterGenderFilter(g.id)}
+                          onClick={() => {
+                            setRosterGenderFilter(g.id);
+                            setRosterPage(1);
+                          }}
                           className={`rounded-md px-2.5 py-1 font-bold ${
                             rosterGenderFilter === g.id
                               ? 'bg-[#002F6C] text-white'
@@ -4125,7 +4140,10 @@ export default function App() {
                       ))}
                     </div>
                     <button
-                      onClick={() => setRosterActiveOnly((v) => !v)}
+                      onClick={() => {
+                        setRosterActiveOnly((v) => !v);
+                        setRosterPage(1);
+                      }}
                       className={`rounded-lg border px-3 py-1.5 text-xs font-bold ${
                         rosterActiveOnly
                           ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
@@ -4135,7 +4153,10 @@ export default function App() {
                       Active Only
                     </button>
                     <button
-                      onClick={() => setRosterDuplicatesOnly((v) => !v)}
+                      onClick={() => {
+                        setRosterDuplicatesOnly((v) => !v);
+                        setRosterPage(1);
+                      }}
                       className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold ${
                         rosterDuplicatesOnly
                           ? 'border-amber-400 bg-amber-100 text-amber-900'
@@ -4155,35 +4176,47 @@ export default function App() {
                     <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase text-slate-500">
                       <tr>
                         <SortableHeader
-                          label="Name & ID"
+                          label="Name & ID (Last)"
                           sortKey="name"
                           sortConfig={rosterSort}
-                          onToggle={(k) => setRosterSort((prev) => toggleSortConfig(prev, k))}
+                          onToggle={(k) => {
+                            setRosterSort((prev) => toggleSortConfig(prev, k));
+                            setRosterPage(1);
+                          }}
                         />
                         <SortableHeader
                           label="Entries"
                           sortKey="markCount"
                           sortConfig={rosterSort}
-                          onToggle={(k) => setRosterSort((prev) => toggleSortConfig(prev, k))}
+                          onToggle={(k) => {
+                            setRosterSort((prev) => toggleSortConfig(prev, k));
+                            setRosterPage(1);
+                          }}
                         />
                         <SortableHeader
                           label="Gender"
                           sortKey="gender"
                           sortConfig={rosterSort}
-                          onToggle={(k) => setRosterSort((prev) => toggleSortConfig(prev, k))}
+                          onToggle={(k) => {
+                            setRosterSort((prev) => toggleSortConfig(prev, k));
+                            setRosterPage(1);
+                          }}
                         />
                         <SortableHeader
                           label="Active"
                           sortKey="isActive"
                           sortConfig={rosterSort}
-                          onToggle={(k) => setRosterSort((prev) => toggleSortConfig(prev, k))}
+                          onToggle={(k) => {
+                            setRosterSort((prev) => toggleSortConfig(prev, k));
+                            setRosterPage(1);
+                          }}
                         />
                         <th className="px-4 py-2.5">Saved Aliases</th>
                         <th className="px-4 py-2.5 text-right">Actions</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {filteredMasterRoster.slice(0, 200).map((a) => {
+                      {filteredMasterRoster.slice((rosterPage - 1) * 50, rosterPage * 50).map((a) => {
                         const isEditing = editingRosterId === a.athleteId;
                         const isMerging = mergingRosterId === a.athleteId;
                         const isDupName = duplicateNameSet.has(normalizeNameKey(a.name));
@@ -4410,6 +4443,37 @@ export default function App() {
                     </tbody>
                   </table>
                 </div>
+
+                {filteredMasterRoster.length > 50 && (
+                  <div className="flex items-center justify-between border-t border-slate-200 bg-slate-50 px-4 py-2.5 text-xs">
+                    <span className="text-slate-500">
+                      Showing {(rosterPage - 1) * 50 + 1}–
+                      {Math.min(rosterPage * 50, filteredMasterRoster.length)} of{' '}
+                      {filteredMasterRoster.length} athletes (Page {rosterPage} of{' '}
+                      {Math.ceil(filteredMasterRoster.length / 50)})
+                    </span>
+                    <div className="flex gap-1.5">
+                      <button
+                        onClick={() => setRosterPage((p) => Math.max(1, p - 1))}
+                        disabled={rosterPage === 1}
+                        className="rounded border border-slate-300 bg-white px-2.5 py-1 font-bold text-slate-700 disabled:opacity-40"
+                      >
+                        Prev
+                      </button>
+                      <button
+                        onClick={() =>
+                          setRosterPage((p) =>
+                            Math.min(Math.ceil(filteredMasterRoster.length / 50), p + 1)
+                          )
+                        }
+                        disabled={rosterPage >= Math.ceil(filteredMasterRoster.length / 50)}
+                        className="rounded border border-slate-300 bg-white px-2.5 py-1 font-bold text-slate-700 disabled:opacity-40"
+                      >
+                        Next
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 
@@ -4422,7 +4486,10 @@ export default function App() {
                     <input
                       type="text"
                       value={compSearch}
-                      onChange={(e) => setCompSearch(e.target.value)}
+                      onChange={(e) => {
+                        setCompSearch(e.target.value);
+                        setCompPage(1);
+                      }}
                       placeholder="Filter competitions by name or date..."
                       className="w-full rounded-lg border border-slate-300 bg-white py-1.5 pl-8 pr-3 text-xs text-slate-900 focus:border-[#002F6C] focus:outline-none"
                     />
@@ -4431,7 +4498,10 @@ export default function App() {
                     {['ALL', 'INDOOR', 'OUTDOOR', 'XC'].map((s) => (
                       <button
                         key={s}
-                        onClick={() => setCompSeasonFilter(s)}
+                        onClick={() => {
+                          setCompSeasonFilter(s);
+                          setCompPage(1);
+                        }}
                         className={`rounded-md px-2.5 py-1 font-bold ${
                           compSeasonFilter === s ? 'bg-[#002F6C] text-white' : 'text-slate-600'
                         }`}
@@ -4450,26 +4520,35 @@ export default function App() {
                           label="Competition"
                           sortKey="meetName"
                           sortConfig={compSort}
-                          onToggle={(k) => setCompSort((prev) => toggleSortConfig(prev, k))}
+                          onToggle={(k) => {
+                            setCompSort((prev) => toggleSortConfig(prev, k));
+                            setCompPage(1);
+                          }}
                         />
                         <SortableHeader
                           label="Date"
                           sortKey="meetDate"
                           sortConfig={compSort}
-                          onToggle={(k) => setCompSort((prev) => toggleSortConfig(prev, k))}
+                          onToggle={(k) => {
+                            setCompSort((prev) => toggleSortConfig(prev, k));
+                            setCompPage(1);
+                          }}
                         />
                         <SortableHeader
                           label="Season"
                           sortKey="seasonType"
                           sortConfig={compSort}
-                          onToggle={(k) => setCompSort((prev) => toggleSortConfig(prev, k))}
+                          onToggle={(k) => {
+                            setCompSort((prev) => toggleSortConfig(prev, k));
+                            setCompPage(1);
+                          }}
                         />
                         <th className="px-4 py-2.5">Saved Aliases</th>
                         <th className="px-4 py-2.5 text-right">Actions</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {filteredCompetitions.slice(0, 200).map((comp) => {
+                      {filteredCompetitions.slice((compPage - 1) * 50, compPage * 50).map((comp) => {
                         const isEditing = editingCompKey === comp.key;
                         return (
                           <tr key={comp.key} className="hover:bg-slate-50">
@@ -4587,6 +4666,37 @@ export default function App() {
                     </tbody>
                   </table>
                 </div>
+
+                {filteredCompetitions.length > 50 && (
+                  <div className="flex items-center justify-between border-t border-slate-200 bg-slate-50 px-4 py-2.5 text-xs">
+                    <span className="text-slate-500">
+                      Showing {(compPage - 1) * 50 + 1}–
+                      {Math.min(compPage * 50, filteredCompetitions.length)} of{' '}
+                      {filteredCompetitions.length} competitions (Page {compPage} of{' '}
+                      {Math.ceil(filteredCompetitions.length / 50)})
+                    </span>
+                    <div className="flex gap-1.5">
+                      <button
+                        onClick={() => setCompPage((p) => Math.max(1, p - 1))}
+                        disabled={compPage === 1}
+                        className="rounded border border-slate-300 bg-white px-2.5 py-1 font-bold text-slate-700 disabled:opacity-40"
+                      >
+                        Prev
+                      </button>
+                      <button
+                        onClick={() =>
+                          setCompPage((p) =>
+                            Math.min(Math.ceil(filteredCompetitions.length / 50), p + 1)
+                          )
+                        }
+                        disabled={compPage >= Math.ceil(filteredCompetitions.length / 50)}
+                        className="rounded border border-slate-300 bg-white px-2.5 py-1 font-bold text-slate-700 disabled:opacity-40"
+                      >
+                        Next
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 
