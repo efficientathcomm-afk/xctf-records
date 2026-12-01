@@ -1443,6 +1443,8 @@ export default function App() {
   const [dbSort, setDbSort] = useState({ key: 'meetDate', dir: 'desc' });
   const [dbPage, setDbPage] = useState(1);
   const [showDuplicatesPanel, setShowDuplicatesPanel] = useState(false);
+  const [dismissedDuplicateKeys, setDismissedDuplicateKeys] = useState({});
+  const [exactMarkDuplicatesOnly, setExactMarkDuplicatesOnly] = useState(false);
   const [editingDbRowId, setEditingDbRowId] = useState(null);
   const [editDbDraft, setEditDbDraft] = useState({});
 
@@ -1657,6 +1659,7 @@ export default function App() {
 
       const loadedNameAliases = {};
       const loadedEventAliases = {};
+      const loadedDismissedDups = {};
       if (aliasesSnap && !aliasesSnap.empty) {
         aliasesSnap.forEach((d) => {
           const data = d.data() || {};
@@ -1676,11 +1679,17 @@ export default function App() {
               targetEventId: data.targetEventId || '',
               targetEventName: data.targetEventName || ''
             };
+          } else if (data.aliasType === 'DISMISSED_DUP' && data.clusterKey) {
+            loadedDismissedDups[data.clusterKey] = {
+              docId: d.id,
+              clusterKey: data.clusterKey
+            };
           }
         });
       }
       setNameAliases(loadedNameAliases);
       setEventAliases(loadedEventAliases);
+      setDismissedDuplicateKeys(loadedDismissedDups);
 
       const savedEventsMap = new Map();
       if (eventsSnap && !eventsSnap.empty) {
@@ -2502,14 +2511,45 @@ export default function App() {
       const evKey = String(p.eventId || '').trim();
       const roundKey = String(p.round || 'FINAL').trim().toUpperCase();
       const multiKey = String(p.multiParent || 'OPEN').trim().toUpperCase();
-      const clusterKey = `${athKey}|${evKey}|${roundKey}|${multiKey}|${dateKey}`;
+      const markKey = exactMarkDuplicatesOnly ? `|${String(p.markDisplay || '').trim()}` : '';
+      const clusterKey = `${athKey}|${evKey}|${roundKey}|${multiKey}|${dateKey}${markKey}`;
+      if (dismissedDuplicateKeys[clusterKey]) return;
       if (!groups.has(clusterKey)) groups.set(clusterKey, []);
       groups.get(clusterKey).push(p);
     });
     return Array.from(groups.entries())
       .filter(([, rows]) => rows.length > 1)
       .map(([key, rows]) => ({ key, rows }));
-  }, [effectivePerformances]);
+  }, [effectivePerformances, dismissedDuplicateKeys, exactMarkDuplicatesOnly]);
+
+  async function handleDismissDuplicateCluster(clusterKey) {
+    const docId = `DUP_${clusterKey}`.replace(/[\/\\#?[\]]/g, '_').slice(0, 140);
+    setDismissedDuplicateKeys((prev) => ({
+      ...prev,
+      [clusterKey]: { docId, clusterKey }
+    }));
+    try {
+      await setDoc(
+        doc(db, ALIASES_COLLECTION, docId),
+        {
+          aliasType: 'DISMISSED_DUP',
+          clusterKey,
+          dismissedAt: new Date().toISOString()
+        },
+        { merge: true }
+      );
+    } catch (_) {}
+  }
+
+  async function handleRestoreDismissedDuplicates() {
+    const entries = Object.values(dismissedDuplicateKeys);
+    setDismissedDuplicateKeys({});
+    for (const item of entries) {
+      if (item?.docId) {
+        await deleteDoc(doc(db, ALIASES_COLLECTION, item.docId)).catch(() => {});
+      }
+    }
+  }
 
   async function handleSaveCommittedRowEdit(row) {
     const updated = {
@@ -4625,7 +4665,7 @@ export default function App() {
 
                   {showDuplicatesPanel && (
                     <div className="border-b border-amber-200 bg-amber-50/70 p-4">
-                      <div className="flex items-center justify-between">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
                           <ScanSearch className="h-4 w-4 text-amber-700" />
                           <h3 className="text-xs font-extrabold uppercase tracking-wider text-amber-900">
@@ -4633,12 +4673,34 @@ export default function App() {
                             Clusters Found)
                           </h3>
                         </div>
-                        <button
-                          onClick={() => setShowDuplicatesPanel(false)}
-                          className="text-xs font-bold text-amber-800 hover:underline"
-                        >
-                          Hide Scanner
-                        </button>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            onClick={() => setExactMarkDuplicatesOnly((v) => !v)}
+                            className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold transition ${
+                              exactMarkDuplicatesOnly
+                                ? 'border-amber-400 bg-amber-600 text-white'
+                                : 'border-amber-300 bg-white text-amber-900 hover:bg-amber-100'
+                            }`}
+                          >
+                            {exactMarkDuplicatesOnly
+                              ? 'Exact Same Mark: ON'
+                              : 'Exact Same Mark: OFF'}
+                          </button>
+                          {Object.keys(dismissedDuplicateKeys).length > 0 && (
+                            <button
+                              onClick={handleRestoreDismissedDuplicates}
+                              className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-50"
+                            >
+                              Restore Dismissed ({Object.keys(dismissedDuplicateKeys).length})
+                            </button>
+                          )}
+                          <button
+                            onClick={() => setShowDuplicatesPanel(false)}
+                            className="text-xs font-bold text-amber-800 hover:underline"
+                          >
+                            Hide Scanner
+                          </button>
+                        </div>
                       </div>
 
                       {duplicateClusters.length === 0 ? (
@@ -4652,10 +4714,18 @@ export default function App() {
                               key={cluster.key}
                               className="rounded-xl border border-amber-200 bg-white p-3 shadow-2xs"
                             >
-                              <div className="mb-1.5 text-[11px] font-extrabold text-slate-700">
-                                {cluster.rows[0].name} • {cluster.rows[0].eventName} •{' '}
-                                {cluster.rows[0].round || 'Finals'} • {cluster.rows[0].meetDate} (
-                                {cluster.rows.length} entries)
+                              <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                                <div className="text-[11px] font-extrabold text-slate-700">
+                                  {cluster.rows[0].name} • {cluster.rows[0].eventName} •{' '}
+                                  {cluster.rows[0].round || 'Finals'} • {cluster.rows[0].meetDate} (
+                                  {cluster.rows.length} entries)
+                                </div>
+                                <button
+                                  onClick={() => handleDismissDuplicateCluster(cluster.key)}
+                                  className="inline-flex items-center gap-1 rounded border border-slate-300 bg-slate-50 px-2 py-0.5 text-[11px] font-bold text-slate-700 hover:bg-slate-200"
+                                >
+                                  <Check className="h-3 w-3 text-emerald-600" /> Ignore / Dismiss
+                                </button>
                               </div>
                               <div className="divide-y divide-slate-100">
                                 {cluster.rows.map((dupRow, idx) => (
