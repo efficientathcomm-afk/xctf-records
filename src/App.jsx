@@ -230,7 +230,7 @@ const INITIAL_EVENTS_CATALOG = [
   { eventId: 'XC_4MI', name: '4 Mile', gender: 'M', season: 'XC', category: 'Specialty / Non-Standard', type: 'TRACK' },
   { eventId: 'XC_5K', name: '5K', gender: 'M', season: 'XC', category: 'Mid-Distance & Distance', type: 'TRACK' },
   { eventId: 'XC_5MI', name: '5 Mile', gender: 'M', season: 'XC', category: 'Specialty / Non-Standard', type: 'TRACK' },
-  { eventId: 'XC_5MI', name: '5.1 Mile', gender: 'M', season: 'XC', category: 'Specialty / Non-Standard', type: 'TRACK' },
+  { eventId: 'XC_5.1MI', name: '5.1 Mile', gender: 'M', season: 'XC', category: 'Specialty / Non-Standard', type: 'TRACK' },
   { eventId: 'XC_6K', name: '6K', gender: 'M', season: 'XC', category: 'Mid-Distance & Distance', type: 'TRACK' },
   { eventId: 'XC_8K', name: '8K', gender: 'M', season: 'XC', category: 'Mid-Distance & Distance', type: 'TRACK' },
   { eventId: 'XC_10K', name: '10K', gender: 'M', season: 'XC', category: 'Specialty / Non-Standard', type: 'TRACK' },
