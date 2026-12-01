@@ -3540,6 +3540,7 @@ export default function App() {
       const placeNum = parsePlaceNum(m.place);
       const placeText = placeNum ? formatOrdinal(placeNum) : String(m.place || '').trim();
       const extraDetails = [];
+      if (m.relayRunners) extraDetails.push(m.relayRunners);
       if (m.secondaryDisplay) extraDetails.push(m.secondaryDisplay);
       if (m.wind) extraDetails.push(`${m.wind}w`);
       if (placeText) extraDetails.push(placeText);
@@ -7333,16 +7334,39 @@ export default function App() {
                                 </td>
                                 <td className="px-3 py-2">
                                   {isEditing ? (
-                                    <input
-                                      type="text"
-                                      value={editStagedDraft.name}
-                                      onChange={(e) =>
-                                        setEditStagedDraft((d) => ({ ...d, name: e.target.value }))
-                                      }
-                                      className="w-32 rounded border border-slate-300 px-1.5 py-0.5 text-xs font-bold"
-                                    />
+                                    <div className="space-y-1">
+                                      <input
+                                        type="text"
+                                        value={editStagedDraft.name}
+                                        onChange={(e) =>
+                                          setEditStagedDraft((d) => ({ ...d, name: e.target.value }))
+                                        }
+                                        className="w-36 rounded border border-slate-300 px-1.5 py-0.5 text-xs font-bold"
+                                      />
+                                      {(m.relayRunners || /relay/i.test(m.eventName)) && (
+                                        <input
+                                          type="text"
+                                          placeholder="Relay legs (e.g. J. Doe, S. Orlando...)"
+                                          value={editStagedDraft.relayRunners || ''}
+                                          onChange={(e) =>
+                                            setEditStagedDraft((d) => ({
+                                              ...d,
+                                              relayRunners: e.target.value
+                                            }))
+                                          }
+                                          className="block w-44 rounded border border-slate-300 px-1.5 py-0.5 text-[11px]"
+                                        />
+                                      )}
+                                    </div>
                                   ) : (
-                                    <span className="font-bold text-[#002F6C]">{m.name}</span>
+                                    <div>
+                                      <span className="font-bold text-[#002F6C]">{m.name}</span>
+                                      {m.relayRunners && (
+                                        <div className="mt-0.5 text-[11px] font-medium text-slate-500">
+                                          {m.relayRunners}
+                                        </div>
+                                      )}
+                                    </div>
                                   )}
                                 </td>
                                 <td className="px-3 py-2">
@@ -7471,6 +7495,7 @@ export default function App() {
                                             setEditingStagedId(m.id);
                                             setEditStagedDraft({
                                               name: m.name,
+                                              relayRunners: m.relayRunners || '',
                                               seasonType: m.seasonType,
                                               round: m.round || 'Finals',
                                               markDisplay: m.markDisplay,
@@ -7502,35 +7527,37 @@ export default function App() {
                     </div>
                   </div>
 
-                  <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs lg:col-span-4">
-                    <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
-                      <div className="flex items-center gap-1.5">
-                        <FileText className="h-4 w-4 text-[#E87722]" />
-                        <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-800">
-                          SID Press Release Recap
-                        </h3>
+                  <div className="relative lg:col-span-4">
+                    <div className="flex flex-col rounded-2xl border border-slate-200 bg-white p-4 shadow-xs lg:absolute lg:inset-0">
+                      <div className="flex shrink-0 items-center justify-between border-b border-slate-100 pb-2.5">
+                        <div className="flex items-center gap-1.5">
+                          <FileText className="h-4 w-4 text-[#E87722]" />
+                          <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-800">
+                            SID Press Release Recap
+                          </h3>
+                        </div>
+                        <button
+                          onClick={() => {
+                            if (navigator.clipboard && navigator.clipboard.writeText) {
+                              navigator.clipboard.writeText(sidRecapText).catch(() => {});
+                            }
+                            setCopiedSidRecap(true);
+                            setTimeout(() => setCopiedSidRecap(false), 2000);
+                          }}
+                          className="inline-flex items-center gap-1 rounded-lg bg-[#002F6C] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[#E87722]"
+                        >
+                          {copiedSidRecap ? (
+                            <Check className="h-3 w-3" />
+                          ) : (
+                            <Copy className="h-3 w-3" />
+                          )}
+                          {copiedSidRecap ? 'Copied!' : 'Copy Recap'}
+                        </button>
                       </div>
-                      <button
-                        onClick={() => {
-                          if (navigator.clipboard && navigator.clipboard.writeText) {
-                            navigator.clipboard.writeText(sidRecapText).catch(() => {});
-                          }
-                          setCopiedSidRecap(true);
-                          setTimeout(() => setCopiedSidRecap(false), 2000);
-                        }}
-                        className="inline-flex items-center gap-1 rounded-lg bg-[#002F6C] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[#E87722]"
-                      >
-                        {copiedSidRecap ? (
-                          <Check className="h-3 w-3" />
-                        ) : (
-                          <Copy className="h-3 w-3" />
-                        )}
-                        {copiedSidRecap ? 'Copied!' : 'Copy Recap'}
-                      </button>
+                      <pre className="mt-3 min-h-[280px] flex-1 overflow-y-auto whitespace-pre-wrap rounded-xl bg-slate-50 p-3 font-mono text-[11px] leading-relaxed text-slate-800">
+                        {sidRecapText}
+                      </pre>
                     </div>
-                    <pre className="mt-3 max-h-[480px] overflow-y-auto whitespace-pre-wrap rounded-xl bg-slate-50 p-3 font-mono text-[11px] leading-relaxed text-slate-800">
-                      {sidRecapText}
-                    </pre>
                   </div>
                 </div>
               </>
