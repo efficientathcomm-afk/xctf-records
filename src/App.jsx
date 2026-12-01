@@ -3490,15 +3490,157 @@ export default function App() {
 
   const sidRecapText = useMemo(() => {
     if (stagedPostMarks.length === 0) return '';
-    const schoolRecs = stagedPostMarks.filter((m) => m.isSchoolRecord);
-    const freshRecs = stagedPostMarks.filter((m) => m.isFreshmanRecord && !m.isSchoolRecord);
-    const top10s = stagedPostMarks.filter((m) => m.allTimeRank && m.allTimeRank <= 10 && !m.isSchoolRecord);
-    const prs = stagedPostMarks.filter((m) => m.isCareerPR);
-    const sbs = stagedPostMarks.filter((m) => m.isSeasonBest && !m.isCareerPR);
-    const ccQuals = stagedPostMarks.filter((m) => m.meetsCC);
-    const winners = stagedPostMarks.filter((m) => /^1(?:st)?$/i.test(String(m.place || '').trim()));
 
-    const lines = [
+    const parsePlaceNum = (placeStr) => {
+      const m = String(placeStr || '').trim().match(/^(\d+)/);
+      return m ? parseInt(m[1], 10) : null;
+    };
+
+    const formatOrdinal = (n) => {
+      if (!Number.isFinite(n)) return '';
+      const mod100 = n % 100;
+      if (mod100 >= 11 && mod100 <= 13) return `${n}th`;
+      if (n % 10 === 1) return `${n}st`;
+      if (n % 10 === 2) return `${n}nd`;
+      if (n % 10 === 3) return `${n}rd`;
+      return `${n}th`;
+    };
+
+    const formatBadges = (m) => {
+      const tags = [];
+      if (m.isSchoolRecord) tags.push('SCHOOL RECORD');
+      if (m.isFreshmanRecord) tags.push('FRESHMAN RECORD');
+      if (m.allTimeRank && m.allTimeRank <= 10 && !m.isSchoolRecord) {
+        tags.push(`No. ${m.allTimeRank} All-Time`);
+      }
+      if (m.isCareerPR) {
+        tags.push(m.previousBest ? `Career PR (prev. ${m.previousBest})` : 'Career PR');
+      } else if (m.isSeasonBest) {
+        tags.push('Season Best');
+      }
+      if (m.meetsCC) tags.push('CC Qualifier');
+      if (m.isWindAided) tags.push('Wind-Aided');
+      if (m.round && m.round !== 'Finals') tags.push(m.round);
+      return tags;
+    };
+
+    const formatMarkLine = (m) => {
+      const placeNum = parsePlaceNum(m.place);
+      const placeText = placeNum ? formatOrdinal(placeNum) : String(m.place || '').trim();
+      const extraDetails = [];
+      if (m.secondaryDisplay) extraDetails.push(m.secondaryDisplay);
+      if (m.wind) extraDetails.push(`${m.wind}w`);
+      if (placeText) extraDetails.push(placeText);
+      const badges = formatBadges(m);
+      const detailStr = extraDetails.length > 0 ? ` (${extraDetails.join(', ')})` : '';
+      const badgeStr = badges.length > 0 ? ` [${badges.join(' • ')}]` : '';
+      return `${m.eventName}: ${m.markDisplay}${detailStr}${badgeStr}`;
+    };
+
+    const TIERS = [
+      { id: 'SR', title: 'SCHOOL RECORDS', test: (m) => Boolean(m.isSchoolRecord) },
+      { id: 'WIN', title: 'EVENT WINS', test: (m) => parsePlaceNum(m.place) === 1 },
+      {
+        id: 'TOP3',
+        title: 'EVENT TOP-3 FINISHES',
+        test: (m) => {
+          const p = parsePlaceNum(m.place);
+          return p !== null && p >= 2 && p <= 3;
+        }
+      },
+      {
+        id: 'TOP8',
+        title: 'EVENT TOP-8 FINISHES',
+        test: (m) => {
+          const p = parsePlaceNum(m.place);
+          return p !== null && p >= 4 && p <= 8;
+        }
+      },
+      {
+        id: 'TOP10',
+        title: 'ALL-TIME TOP-10 MARKS',
+        test: (m) => Boolean(m.allTimeRank && m.allTimeRank <= 10)
+      },
+      { id: 'PR', title: 'CAREER PERSONAL BESTS (PRs)', test: (m) => Boolean(m.isCareerPR) },
+      {
+        id: 'SB',
+        title: 'SEASON BESTS (SBs)',
+        test: (m) => Boolean(m.isSeasonBest && !m.isCareerPR)
+      },
+      { id: 'CC', title: 'CONFERENCE QUALIFIERS', test: (m) => Boolean(m.meetsCC) }
+    ];
+
+    const getMarkTierIndex = (m) => {
+      const idx = TIERS.findIndex((t) => t.test(m));
+      return idx === -1 ? 999 : idx;
+    };
+
+    const buildGenderRecap = (genderCode, genderHeading) => {
+      const gMarks = stagedPostMarks.filter((m) => m.gender === genderCode);
+      if (gMarks.length === 0) return [];
+
+      // Group all marks for this gender by individual athlete
+      const byAthlete = new Map();
+      gMarks.forEach((m) => {
+        const athKey = m.athleteId || normalizeNameKey(m.name) || m.name;
+        if (!byAthlete.has(athKey)) {
+          byAthlete.set(athKey, { name: m.name, marks: [] });
+        }
+        byAthlete.get(athKey).marks.push(m);
+      });
+
+      // Determine each athlete's highest-priority tier and sort their marks by priority
+      const tierBuckets = TIERS.map((t) => ({ ...t, athletes: [] }));
+
+      byAthlete.forEach((ath) => {
+        const sortedMarks = [...ath.marks].sort((a, b) => {
+          const ta = getMarkTierIndex(a);
+          const tb = getMarkTierIndex(b);
+          if (ta !== tb) return ta - tb;
+          const pa = parsePlaceNum(a.place) ?? 999;
+          const pb = parsePlaceNum(b.place) ?? 999;
+          return pa - pb;
+        });
+
+        const bestTierIdx = getMarkTierIndex(sortedMarks[0]);
+        if (bestTierIdx < TIERS.length) {
+          tierBuckets[bestTierIdx].athletes.push({
+            name: ath.name,
+            sortedMarks
+          });
+        }
+      });
+
+      const activeBuckets = tierBuckets.filter((b) => b.athletes.length > 0);
+      if (activeBuckets.length === 0) return [];
+
+      const out = [
+        `########################################`,
+        `${genderHeading} (${gMarks.length} Marks)`,
+        `########################################`,
+        ``
+      ];
+
+      activeBuckets.forEach((bucket) => {
+        out.push(`===================`);
+        out.push(`${bucket.title}`);
+        out.push(`===================`);
+
+        bucket.athletes.forEach((ath) => {
+          const [leadMark, ...otherMarks] = ath.sortedMarks;
+          out.push(`- ${ath.name} — ${formatMarkLine(leadMark)}`);
+          otherMarks.forEach((om) => {
+            out.push(`    • Also: ${formatMarkLine(om)}`);
+          });
+        });
+
+        out.push(``);
+      });
+
+      return out;
+    };
+
+    const headerLines = [
       `GETTYSBURG TRACK & FIELD — POST-MEET SID RECAP`,
       `Meet: ${postMeetName || stagedPostMarks[0]?.meetName || 'Meet Results'} (${
         postMeetDate || stagedPostMarks[0]?.meetDate || CURRENT_SEASON_YEAR
@@ -3507,78 +3649,10 @@ export default function App() {
       ``
     ];
 
-    if (schoolRecs.length > 0) {
-      lines.push(`SCHOOL RECORDS (${schoolRecs.length}):`);
-      schoolRecs.forEach((m) =>
-        lines.push(
-          `• ${m.name} (${m.gender === 'M' ? "Men's" : "Women's"} ${m.eventName}): ${m.markDisplay}${
-            m.wind ? ` (${m.wind}w)` : ''
-          }`
-        )
-      );
-      lines.push(``);
-    }
+    const womensLines = buildGenderRecap('W', "WOMEN'S HIGHLIGHTS");
+    const mensLines = buildGenderRecap('M', "MEN'S HIGHLIGHTS");
 
-    if (freshRecs.length > 0) {
-      lines.push(`FRESHMAN RECORDS (${freshRecs.length}):`);
-      freshRecs.forEach((m) =>
-        lines.push(
-          `• ${m.name} (${m.gender === 'M' ? "Men's" : "Women's"} ${m.eventName}): ${m.markDisplay}${
-            m.wind ? ` (${m.wind}w)` : ''
-          }`
-        )
-      );
-      lines.push(``);
-    }
-
-    if (top10s.length > 0) {
-      lines.push(`ALL-TIME TOP-10 PROGRAM MARKS (${top10s.length}):`);
-      top10s.forEach((m) =>
-        lines.push(
-          `• #${m.allTimeRank} All-Time — ${m.name} (${m.gender === 'M' ? "Men's" : "Women's"} ${m.eventName}): ${m.markDisplay}`
-        )
-      );
-      lines.push(``);
-    }
-
-    if (winners.length > 0) {
-      lines.push(`EVENT WINNERS (${winners.length}):`);
-      winners.forEach((m) =>
-        lines.push(
-          `• ${m.name} — ${m.gender === 'M' ? "Men's" : "Women's"} ${m.eventName} (${m.markDisplay})`
-        )
-      );
-      lines.push(``);
-    }
-
-    if (prs.length > 0) {
-      lines.push(`CAREER PERSONAL BESTS (${prs.length}):`);
-      prs.forEach((m) =>
-        lines.push(
-          `• ${m.name} — ${m.eventName}: ${m.markDisplay}${m.previousBest ? ` (prev. ${m.previousBest})` : ''}`
-        )
-      );
-      lines.push(``);
-    }
-
-    if (sbs.length > 0) {
-      lines.push(`SEASON BESTS (${sbs.length}):`);
-      sbs.forEach((m) =>
-        lines.push(`• ${m.name} — ${m.gender === 'M' ? "Men's" : "Women's"} ${m.eventName}: ${m.markDisplay}`)
-      );
-      lines.push(``);
-    }
-
-    if (ccQuals.length > 0) {
-      lines.push(`CENTENNIAL CONFERENCE CHAMPIONSHIP QUALIFIERS (${ccQuals.length}):`);
-      ccQuals.forEach((m) =>
-        lines.push(
-          `• ${m.name} — ${m.gender === 'M' ? "Men's" : "Women's"} ${m.eventName} (${m.markDisplay})`
-        )
-      );
-    }
-
-    return lines.join('\n').trim();
+    return [...headerLines, ...womensLines, ...mensLines].join('\n').trim();
   }, [stagedPostMarks, postMeetName, postMeetDate]);
 
   const athleteSearchResults = useMemo(() => {
