@@ -1373,13 +1373,13 @@ export default function App() {
   const [compSeasonFilter, setCompSeasonFilter] = useState('ALL');
   const [compSort, setCompSort] = useState({ key: 'meetDate', dir: 'desc' });
   const [editingCompKey, setEditingCompKey] = useState(null);
-  const [editCompDraft, setEditCompDraft] = useState({ meetName: '', meetDate: '', seasonType: 'OUTDOOR' });
+  const [editCompDraft, setEditCompDraft] = useState({ meetName: '', meetDate: '', seasonType: 'OUTDOOR', aliasesText: '' });
 
   const [eventsTabGender, setEventsTabGender] = useState('M');
   const [eventsTabSeason, setEventsTabSeason] = useState('OUTDOOR');
   const [eventsSort, setEventsSort] = useState({ key: 'default', dir: 'asc' });
   const [editingEventKey, setEditingEventKey] = useState(null);
-  const [editEventDraft, setEditEventDraft] = useState({ name: '', category: '', ccDisplay: '', ccStandard: '' });
+  const [editEventDraft, setEditEventDraft] = useState({ name: '', category: '', ccDisplay: '', ccStandard: '', aliasesText: '' });
 
   const [dbSearch, setDbSearch] = useState('');
   const [dbSeasonFilter, setDbSeasonFilter] = useState('ALL');
@@ -2009,64 +2009,74 @@ export default function App() {
     }
   }
 
-  async function handleDeleteRosterAthlete(athlete) {
-    const remaining = performances.filter((p) => p.athleteId !== athlete.athleteId);
-    setPerformances(remaining);
-    setRosterOverrides((prev) => {
-      const copy = { ...prev };
-      delete copy[athlete.athleteId];
-      return copy;
-    });
-    setCloudStatus('syncing');
-    try {
-      await deleteDoc(doc(db, ROSTER_COLLECTION, athlete.athleteId));
-      if (!isFallbackMode) {
-        await persistMasterChunksToFirebase(remaining, performances);
-      }
-      setCloudStatus('synced');
-    } catch (err) {
-      setCloudStatus('error');
-      setCloudSourceDetail(`Delete Error: ${err.message}`);
-    }
-  }
+  async function handleSaveMasterRosterEdit(athlete) {
+    const trimmedName = String(editRosterDraft.canonicalName || editRosterDraft.name || '').trim();
+    if (!trimmedName) return;
+    const aliasList = String(editRosterDraft.aliasesText || '')
+      .split(/[;\n]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
 
-  async function handleSaveCompetitionEdit(comp) {
-    const nextName = editCompDraft.meetName.trim();
-    if (!nextName) return;
-    const compDocId = `${nextName}|${editCompDraft.meetDate.trim()}|${editCompDraft.seasonType}`.replace(
-      /[\/\\#?[\]]/g,
-      '_'
-    );
-    const matching = performances.filter(
-      (p) =>
-        String(p.meetName || '').trim() === comp.meetName &&
-        String(p.meetDate || '').trim() === comp.meetDate &&
-        String(p.seasonType || '').trim() === comp.seasonType
-    );
+    const nextOverride = {
+      name: trimmedName,
+      gender: editRosterDraft.gender,
+      isActive: Boolean(editRosterDraft.isActive),
+      aliases: aliasList
+    };
+    setRosterOverrides((prev) => ({
+      ...prev,
+      [athlete.athleteId]: nextOverride
+    }));
+
+    const nextNameAliases = { ...nameAliases };
+    // Remove old aliases pointing to this targetAthleteId before writing updated list
+    Object.entries(nextNameAliases).forEach(([k, rule]) => {
+      if (rule?.targetAthleteId === athlete.athleteId) {
+        delete nextNameAliases[k];
+      }
+    });
+    for (const al of aliasList) {
+      const k = normalizeNameKey(al);
+      if (k && k !== normalizeNameKey(trimmedName)) {
+        nextNameAliases[k] = {
+          docId: `NAME_${k.replace(/\s+/g, '_')}`,
+          sourceName: al,
+          targetAthleteId: athlete.athleteId,
+          targetName: trimmedName,
+          gender: editRosterDraft.gender || 'M'
+        };
+      }
+    }
+    setNameAliases(nextNameAliases);
+
     const nextPerformances = performances.map((p) =>
-      matching.some((m) => m.id === p.id)
-        ? {
-            ...p,
-            meetName: nextName,
-            meetDate: editCompDraft.meetDate.trim(),
-            seasonType: editCompDraft.seasonType
-          }
+      p.athleteId === athlete.athleteId
+        ? { ...p, name: trimmedName, gender: editRosterDraft.gender, isActive: nextOverride.isActive }
         : p
     );
     setPerformances(nextPerformances);
-    setEditingCompKey(null);
+    setEditingRosterId(null);
     setCloudStatus('syncing');
     try {
-      await setDoc(
-        doc(db, COMP_COLLECTION, compDocId),
-        {
-          meetName: nextName,
-          meetDate: editCompDraft.meetDate.trim(),
-          seasonType: editCompDraft.seasonType
-        },
-        { merge: true }
-      );
-      if (!isFallbackMode && matching.length > 0) {
+      await setDoc(doc(db, ROSTER_COLLECTION, athlete.athleteId), nextOverride, { merge: true });
+      for (const rule of Object.values(nextNameAliases)) {
+        if (rule.targetAthleteId === athlete.athleteId) {
+          await setDoc(
+            doc(db, ALIASES_COLLECTION, rule.docId),
+            {
+              aliasType: 'NAME',
+              sourceKey: normalizeNameKey(rule.sourceName),
+              sourceName: rule.sourceName,
+              targetAthleteId: rule.targetAthleteId,
+              targetName: rule.targetName,
+              gender: rule.gender,
+              updatedAt: new Date().toISOString()
+            },
+            { merge: true }
+          );
+        }
+      }
+      if (!isFallbackMode) {
         await persistMasterChunksToFirebase(nextPerformances, performances);
       }
       setCloudStatus('synced');
@@ -2126,36 +2136,14 @@ export default function App() {
         baseMap.set(nextRow.id, nextRow);
       });
 
-      // Persist any manual reconciliation selections made on this batch as name aliases
-      for (const [rowId, chosenAthleteId] of Object.entries(aliasOverrides)) {
-        const stagedRow = parsedImportRows.find((r) => r.id === rowId);
-        const chosenAthlete = masterRosterList.find((a) => a.athleteId === chosenAthleteId);
-        if (
-          stagedRow &&
-          chosenAthlete &&
-          normalizeNameKey(stagedRow.name) !== normalizeNameKey(chosenAthlete.name)
-        ) {
-          await handleSaveNameAliasRule(stagedRow.name, chosenAthlete, false);
-        }
-      }
-
       const mergedAll = Array.from(baseMap.values());
+      setSheetsSyncProgress(`Writing ${mergedAll.length.toLocaleString()} total marks to Firestore...`);
+      await persistMasterChunksToFirebase(mergedAll, isFallbackMode ? null : performances);
       setSheetsSyncProgress(
-        `Syncing ${parsedImportRows.length.toLocaleString()} staged row(s) to Firestore...`
-      );
-      const { dirtyChunkCount } = await persistMasterChunksToFirebase(
-        mergedAll,
-        isFallbackMode ? null : performances
-      );
-      setPerformances(mergedAll);
-      setIsFallbackMode(false);
-      setSheetsPasteText('');
-      setPreTfrrsText('');
-      setAliasOverrides({});
-      setSheetsSyncProgress(
-        `✓ Synced ${parsedImportRows.length.toLocaleString()} row(s) across ${dirtyChunkCount} chunk(s) (${mergedAll.length.toLocaleString()} total in DB).`
+        `✓ Synced ${parsedImportRows.length.toLocaleString()} rows to Firestore (${mergedAll.length.toLocaleString()} total marks).`
       );
       setCloudStatus('synced');
+      await fetchFromFirebase();
     } catch (err) {
       setCloudStatus('error');
       setSheetsSyncProgress(`Sync Error: ${err.message}`);
@@ -2164,50 +2152,91 @@ export default function App() {
     }
   }
 
-  // Events & Qualifying Standards Inline Edit / Delete -> Persists to master_events & qual_standards
-  async function handleSaveEventEdit(ev) {
-    const nextName = editEventDraft.name.trim();
+  async function handleSaveCompetitionEdit(comp) {
+    const nextName = editCompDraft.meetName.trim();
     if (!nextName) return;
-    const parsedStd = parseFloat(editEventDraft.ccStandard);
-    const updatedEvent = {
-      ...ev,
-      name: nextName,
-      category: editEventDraft.category || ev.category,
-      ccDisplay: editEventDraft.ccDisplay.trim() || null,
-      ccStandard: Number.isFinite(parsedStd) && parsedStd > 0 ? parsedStd : null
-    };
-    setEventsCatalog((prev) =>
-      prev.map((item) =>
-        item.gender === ev.gender && item.eventId === ev.eventId ? updatedEvent : item
-      )
+    const compDocId = `${nextName}|${editCompDraft.meetDate.trim()}|${editCompDraft.seasonType}`.replace(
+      /[\/\\#?[\]]/g,
+      '_'
     );
-    setEditingEventKey(null);
-    const docId = `${ev.gender}_${ev.eventId}`;
+    const matching = performances.filter(
+      (p) =>
+        String(p.meetName || '').trim() === comp.meetName &&
+        String(p.meetDate || '').trim() === comp.meetDate &&
+        String(p.seasonType || '').trim() === comp.seasonType
+    );
+    const nextPerformances = performances.map((p) =>
+      matching.some((m) => m.id === p.id)
+        ? {
+            ...p,
+            meetName: nextName,
+            meetDate: editCompDraft.meetDate.trim(),
+            seasonType: editCompDraft.seasonType
+          }
+        : p
+    );
+    setPerformances(nextPerformances);
+    setEditingCompKey(null);
     setCloudStatus('syncing');
     try {
       await setDoc(
-        doc(db, EVENTS_COLLECTION, docId),
+        doc(db, COMP_COLLECTION, compDocId),
         {
-          eventId: ev.eventId,
-          gender: ev.gender,
-          season: ev.season,
-          name: updatedEvent.name,
-          category: updatedEvent.category,
-          type: ev.type
+          meetName: nextName,
+          meetDate: editCompDraft.meetDate.trim(),
+          seasonType: editCompDraft.seasonType
         },
         { merge: true }
       );
+      if (!isFallbackMode && matching.length > 0) {
+        await persistMasterChunksToFirebase(nextPerformances, performances);
+      }
+      setCloudStatus('synced');
+    } catch (err) {
+      setCloudStatus('error');
+      setCloudSourceDetail(`Sync Error: ${err.message}`);
+    }
+  }
+
+  async function handleSaveMasterCompetitionEdit(comp) {
+    const nextName = String(editCompDraft.canonicalName || editCompDraft.meetName || '').trim();
+    if (!nextName) return;
+    const nextDate = String(editCompDraft.meetDate || comp.meetDate || '').trim();
+    const nextSeason = editCompDraft.seasonType || comp.seasonType;
+    const aliases = String(editCompDraft.aliasesText || '')
+      .split(/[;\n]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const compDocId = `${nextName}|${nextDate}|${nextSeason}`.replace(/[\/\\#?[\]]/g, '_');
+
+    const matching = performances.filter(
+      (p) =>
+        String(p.meetName || '').trim() === comp.meetName &&
+        String(p.meetDate || '').trim() === comp.meetDate &&
+        String(p.seasonType || '').trim() === comp.seasonType
+    );
+    const nextPerformances = performances.map((p) =>
+      matching.some((m) => m.id === p.id)
+        ? { ...p, meetName: nextName, meetDate: nextDate, seasonType: nextSeason }
+        : p
+    );
+    setPerformances(nextPerformances);
+    setEditingCompKey(null);
+    setCloudStatus('syncing');
+    try {
       await setDoc(
-        doc(db, STANDARDS_COLLECTION, docId),
+        doc(db, COMP_COLLECTION, compDocId),
         {
-          eventId: ev.eventId,
-          gender: ev.gender,
-          season: ev.season,
-          ccDisplay: updatedEvent.ccDisplay,
-          ccStandard: updatedEvent.ccStandard
+          meetName: nextName,
+          meetDate: nextDate,
+          seasonType: nextSeason,
+          aliases
         },
         { merge: true }
       );
+      if (!isFallbackMode && matching.length > 0) {
+        await persistMasterChunksToFirebase(nextPerformances, performances);
+      }
       setCloudStatus('synced');
     } catch (err) {
       setCloudStatus('error');
@@ -3841,7 +3870,6 @@ export default function App() {
                   { id: 'roster', label: 'Master Roster', icon: Users },
                   { id: 'competitions', label: 'Competitions', icon: Flag },
                   { id: 'events', label: 'Events', icon: Layers },
-                  { id: 'aliases', label: 'Aliases', icon: BookOpen },
                   { id: 'committed', label: 'Committed DB', icon: Database }
                 ].map((t) => {
                   const active = historyTab === t.id;
@@ -4168,21 +4196,29 @@ export default function App() {
                           sortConfig={rosterSort}
                           onToggle={(k) => setRosterSort((prev) => toggleSortConfig(prev, k))}
                         />
+                        <th className="px-4 py-2.5">Saved Aliases</th>
                         <th className="px-4 py-2.5 text-right">Actions</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                       {filteredMasterRoster.slice(0, 200).map((a) => {
                         const isEditing = editingRosterId === a.athleteId;
+                        const athAliases = Object.values(nameAliases)
+                          .filter((r) => r?.targetAthleteId === a.athleteId)
+                          .map((r) => r.sourceName);
                         return (
                           <tr key={a.athleteId} className="hover:bg-orange-50/40">
                             <td className="px-4 py-2.5">
                               {isEditing ? (
                                 <input
                                   type="text"
-                                  value={editRosterDraft.name}
+                                  value={editRosterDraft.canonicalName ?? editRosterDraft.name}
                                   onChange={(e) =>
-                                    setEditRosterDraft((d) => ({ ...d, name: e.target.value }))
+                                    setEditRosterDraft((d) => ({
+                                      ...d,
+                                      canonicalName: e.target.value,
+                                      name: e.target.value
+                                    }))
                                   }
                                   className="w-full max-w-xs rounded border border-slate-300 bg-white px-2.5 py-1 text-xs font-bold text-slate-900"
                                 />
@@ -4233,12 +4269,39 @@ export default function App() {
                               </button>
                             </td>
 
+                            <td className="px-4 py-2.5">
+                              {isEditing ? (
+                                <input
+                                  type="text"
+                                  value={editRosterDraft.aliasesText || ''}
+                                  onChange={(e) =>
+                                    setEditRosterDraft((d) => ({ ...d, aliasesText: e.target.value }))
+                                  }
+                                  placeholder="Semicolon-separated aliases..."
+                                  className="w-full max-w-xs rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-800"
+                                />
+                              ) : athAliases.length > 0 ? (
+                                <div className="flex flex-wrap gap-1">
+                                  {athAliases.map((al) => (
+                                    <span
+                                      key={al}
+                                      className="rounded bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700"
+                                    >
+                                      {al}
+                                    </span>
+                                  ))}
+                                </div>
+                              ) : (
+                                <span className="italic text-slate-400">None</span>
+                              )}
+                            </td>
+
                             <td className="px-4 py-2.5 text-right">
                               <div className="inline-flex items-center gap-1">
                                 {isEditing ? (
                                   <>
                                     <button
-                                      onClick={() => handleSaveRosterEdit(a)}
+                                      onClick={() => handleSaveMasterRosterEdit(a)}
                                       className="inline-flex items-center gap-1 rounded bg-emerald-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-emerald-700"
                                     >
                                       <Save className="h-3 w-3" /> Save
@@ -4256,12 +4319,14 @@ export default function App() {
                                       onClick={() => {
                                         setEditingRosterId(a.athleteId);
                                         setEditRosterDraft({
+                                          canonicalName: a.name,
                                           name: a.name,
                                           gender: a.gender,
-                                          isActive: a.isActive
+                                          isActive: a.isActive,
+                                          aliasesText: athAliases.join('; ')
                                         });
                                       }}
-                                      title="Edit athlete"
+                                      title="Edit athlete & aliases"
                                       className="rounded p-1.5 text-slate-500 hover:bg-slate-100 hover:text-[#002F6C]"
                                     >
                                       <Edit3 className="h-3.5 w-3.5" />
@@ -4286,188 +4351,412 @@ export default function App() {
               </div>
             )}
 
-            {/* SUB-TAB 4B: PERSISTENT NAME & EVENT ALIASES + DB PROPAGATION */}
-            {historyTab === 'aliases' && (
-              <div className="space-y-5">
-                <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
-                    <div>
-                      <h3 className="text-sm font-extrabold text-[#002F6C]">
-                        Persistent Name &amp; Event Aliases (master_aliases)
-                      </h3>
-                      <p className="mt-0.5 text-xs text-slate-500">
-                        Saved alias rules automatically resolve future imports and can be committed
-                        throughout the entire database at any time.
-                      </p>
-                    </div>
-
-                    <button
-                      onClick={() => handleApplyAllAliasesAcrossDatabase()}
-                      disabled={applyingAliasesToDb}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#E87722] px-4 py-2 text-xs font-extrabold text-white shadow-xs hover:bg-orange-600 disabled:opacity-40"
-                    >
-                      <RefreshCw
-                        className={`h-3.5 w-3.5 ${applyingAliasesToDb ? 'animate-spin' : ''}`}
-                      />
-                      {applyingAliasesToDb
-                        ? 'Committing to Database...'
-                        : 'Commit Aliases Across Database'}
-                    </button>
+            {/* SUB-TAB 3: COMPETITIONS */}
+            {historyTab === 'competitions' && (
+              <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50/70 p-4">
+                  <div className="relative w-full sm:w-72">
+                    <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
+                    <input
+                      type="text"
+                      value={compSearch}
+                      onChange={(e) => setCompSearch(e.target.value)}
+                      placeholder="Filter competitions by name or date..."
+                      className="w-full rounded-lg border border-slate-300 bg-white py-1.5 pl-8 pr-3 text-xs text-slate-900 focus:border-[#002F6C] focus:outline-none"
+                    />
                   </div>
+                  <div className="inline-flex rounded-lg bg-slate-200/70 p-0.5 text-xs">
+                    {['ALL', 'INDOOR', 'OUTDOOR', 'XC'].map((s) => (
+                      <button
+                        key={s}
+                        onClick={() => setCompSeasonFilter(s)}
+                        className={`rounded-md px-2.5 py-1 font-bold ${
+                          compSeasonFilter === s ? 'bg-[#002F6C] text-white' : 'text-slate-600'
+                        }`}
+                      >
+                        {s}
+                      </button>
+                    ))}
+                  </div>
+                </div>
 
-                  {aliasStatusMsg && (
-                    <div className="mt-3 rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs font-bold text-[#002F6C]">
-                      {aliasStatusMsg}
-                    </div>
-                  )}
-
-                  <div className="mt-5 grid grid-cols-1 gap-5 lg:grid-cols-2">
-                    {/* Name Aliases Card */}
-                    <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4">
-                      <h4 className="text-xs font-extrabold uppercase tracking-wider text-[#002F6C]">
-                        Athlete Name Aliases ({Object.keys(nameAliases).length})
-                      </h4>
-                      <div className="mt-3 flex flex-col gap-2 sm:flex-row">
-                        <input
-                          type="text"
-                          value={newNameAliasSource}
-                          onChange={(e) => setNewNameAliasSource(e.target.value)}
-                          placeholder="Variant / legacy name..."
-                          className="flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase text-slate-500">
+                      <tr>
+                        <SortableHeader
+                          label="Competition"
+                          sortKey="meetName"
+                          sortConfig={compSort}
+                          onToggle={(k) => setCompSort((prev) => toggleSortConfig(prev, k))}
                         />
-                        <select
-                          value={newNameAliasTargetId}
-                          onChange={(e) => setNewNameAliasTargetId(e.target.value)}
-                          className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-800"
-                        >
-                          <option value="">Select canonical athlete...</option>
-                          {masterRosterList.map((a) => (
-                            <option key={a.athleteId} value={a.athleteId}>
-                              {a.name} ({a.gender})
-                            </option>
-                          ))}
-                        </select>
-                        <button
-                          onClick={handleAddNameAliasFromForm}
-                          disabled={!newNameAliasSource.trim() || !newNameAliasTargetId}
-                          className="inline-flex items-center justify-center gap-1 rounded-lg bg-[#002F6C] px-3 py-1.5 text-xs font-bold text-white hover:bg-blue-900 disabled:opacity-40"
-                        >
-                          <Plus className="h-3.5 w-3.5" /> Add
-                        </button>
-                      </div>
-
-                      <div className="mt-3 max-h-64 divide-y divide-slate-200 overflow-y-auto rounded-lg border border-slate-200 bg-white">
-                        {Object.keys(nameAliases).length === 0 ? (
-                          <div className="p-4 text-center text-xs text-slate-400">
-                            No saved athlete name aliases yet.
-                          </div>
-                        ) : (
-                          Object.entries(nameAliases).map(([key, rule]) => (
-                            <div
-                              key={key}
-                              className="flex items-center justify-between gap-2 px-3 py-2 text-xs"
-                            >
-                              <div>
-                                <span className="font-semibold text-slate-700">
-                                  &ldquo;{rule.sourceName}&rdquo;
-                                </span>{' '}
-                                <ArrowRight className="mx-1 inline h-3 w-3 text-[#E87722]" />{' '}
-                                <span className="font-extrabold text-[#002F6C]">
-                                  {rule.targetName}
-                                </span>
-                              </div>
-                              <button
-                                onClick={() => handleDeleteNameAlias(key)}
-                                className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                                title="Delete name alias"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
-                            </div>
-                          ))
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Event Aliases Card */}
-                    <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4">
-                      <h4 className="text-xs font-extrabold uppercase tracking-wider text-[#002F6C]">
-                        Event Name Aliases ({Object.keys(eventAliases).length})
-                      </h4>
-                      <div className="mt-3 flex flex-col gap-2 sm:flex-row">
-                        <select
-                          value={newEventAliasGender}
-                          onChange={(e) => setNewEventAliasGender(e.target.value)}
-                          className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-bold text-slate-800"
-                        >
-                          <option value="M">M</option>
-                          <option value="W">W</option>
-                        </select>
-                        <input
-                          type="text"
-                          value={newEventAliasSource}
-                          onChange={(e) => setNewEventAliasSource(e.target.value)}
-                          placeholder="Raw event label (e.g. 55 Hurdles)..."
-                          className="flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
+                        <SortableHeader
+                          label="Date"
+                          sortKey="meetDate"
+                          sortConfig={compSort}
+                          onToggle={(k) => setCompSort((prev) => toggleSortConfig(prev, k))}
                         />
-                        <select
-                          value={newEventAliasTargetId}
-                          onChange={(e) => setNewEventAliasTargetId(e.target.value)}
-                          className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-800"
-                        >
-                          {eventsCatalog
-                            .filter((ev) => ev.gender === newEventAliasGender)
-                            .map((ev) => (
-                              <option key={`${ev.gender}-${ev.eventId}-${ev.season}`} value={ev.eventId}>
-                                {ev.season.slice(0, 2)} • {ev.name}
-                              </option>
-                            ))}
-                        </select>
-                        <button
-                          onClick={handleAddEventAliasFromForm}
-                          disabled={!newEventAliasSource.trim()}
-                          className="inline-flex items-center justify-center gap-1 rounded-lg bg-[#002F6C] px-3 py-1.5 text-xs font-bold text-white hover:bg-blue-900 disabled:opacity-40"
-                        >
-                          <Plus className="h-3.5 w-3.5" /> Add
-                        </button>
-                      </div>
-
-                      <div className="mt-3 max-h-64 divide-y divide-slate-200 overflow-y-auto rounded-lg border border-slate-200 bg-white">
-                        {Object.keys(eventAliases).length === 0 ? (
-                          <div className="p-4 text-center text-xs text-slate-400">
-                            No saved event name aliases yet.
-                          </div>
-                        ) : (
-                          Object.entries(eventAliases).map(([key, rule]) => (
-                            <div
-                              key={key}
-                              className="flex items-center justify-between gap-2 px-3 py-2 text-xs"
-                            >
-                              <div>
-                                <span className="mr-1.5 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-extrabold text-slate-700">
-                                  {rule.gender}
-                                </span>
-                                <span className="font-semibold text-slate-700">
-                                  &ldquo;{rule.sourceLabel}&rdquo;
-                                </span>{' '}
-                                <ArrowRight className="mx-1 inline h-3 w-3 text-[#E87722]" />{' '}
-                                <span className="font-extrabold text-[#002F6C]">
-                                  {rule.targetEventName}
-                                </span>
+                        <SortableHeader
+                          label="Season"
+                          sortKey="seasonType"
+                          sortConfig={compSort}
+                          onToggle={(k) => setCompSort((prev) => toggleSortConfig(prev, k))}
+                        />
+                        <th className="px-4 py-2.5">Saved Aliases</th>
+                        <th className="px-4 py-2.5 text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {filteredCompetitions.slice(0, 200).map((comp) => {
+                        const isEditing = editingCompKey === comp.key;
+                        return (
+                          <tr key={comp.key} className="hover:bg-slate-50">
+                            <td className="px-4 py-2.5 font-bold text-slate-900">
+                              {isEditing ? (
+                                <input
+                                  type="text"
+                                  value={editCompDraft.canonicalName ?? editCompDraft.meetName}
+                                  onChange={(e) =>
+                                    setEditCompDraft((d) => ({
+                                      ...d,
+                                      canonicalName: e.target.value,
+                                      meetName: e.target.value
+                                    }))
+                                  }
+                                  className="w-full max-w-sm rounded border border-slate-300 bg-white px-2.5 py-1 text-xs font-bold"
+                                />
+                              ) : (
+                                comp.meetName
+                              )}
+                            </td>
+                            <td className="px-4 py-2.5 font-mono text-slate-600">
+                              {isEditing ? (
+                                <input
+                                  type="text"
+                                  value={editCompDraft.meetDate}
+                                  onChange={(e) =>
+                                    setEditCompDraft((d) => ({ ...d, meetDate: e.target.value }))
+                                  }
+                                  className="w-28 rounded border border-slate-300 bg-white px-2 py-1 text-xs"
+                                />
+                              ) : (
+                                comp.meetDate || '—'
+                              )}
+                            </td>
+                            <td className="px-4 py-2.5 font-semibold text-slate-700">
+                              {isEditing ? (
+                                <select
+                                  value={editCompDraft.seasonType}
+                                  onChange={(e) =>
+                                    setEditCompDraft((d) => ({ ...d, seasonType: e.target.value }))
+                                  }
+                                  className="rounded border border-slate-300 bg-white px-2 py-1 text-xs"
+                                >
+                                  <option value="INDOOR">INDOOR</option>
+                                  <option value="OUTDOOR">OUTDOOR</option>
+                                  <option value="XC">XC</option>
+                                </select>
+                              ) : (
+                                comp.seasonType
+                              )}
+                            </td>
+                            <td className="px-4 py-2.5">
+                              {isEditing ? (
+                                <input
+                                  type="text"
+                                  value={editCompDraft.aliasesText || ''}
+                                  onChange={(e) =>
+                                    setEditCompDraft((d) => ({ ...d, aliasesText: e.target.value }))
+                                  }
+                                  placeholder="Semicolon-separated meet aliases..."
+                                  className="w-full max-w-xs rounded border border-slate-300 bg-white px-2 py-1 text-xs"
+                                />
+                              ) : (
+                                <span className="italic text-slate-400">None</span>
+                              )}
+                            </td>
+                            <td className="px-4 py-2.5 text-right">
+                              <div className="inline-flex items-center gap-1">
+                                {isEditing ? (
+                                  <>
+                                    <button
+                                      onClick={() => handleSaveMasterCompetitionEdit(comp)}
+                                      className="inline-flex items-center gap-1 rounded bg-emerald-600 px-2.5 py-1 text-[11px] font-bold text-white"
+                                    >
+                                      <Save className="h-3 w-3" /> Save
+                                    </button>
+                                    <button
+                                      onClick={() => setEditingCompKey(null)}
+                                      className="rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-bold text-slate-600"
+                                    >
+                                      Cancel
+                                    </button>
+                                  </>
+                                ) : (
+                                  <>
+                                    <button
+                                      onClick={() => {
+                                        setEditingCompKey(comp.key);
+                                        setEditCompDraft({
+                                          canonicalName: comp.meetName,
+                                          meetName: comp.meetName,
+                                          meetDate: comp.meetDate,
+                                          seasonType: comp.seasonType,
+                                          aliasesText: ''
+                                        });
+                                      }}
+                                      className="rounded p-1.5 text-slate-500 hover:bg-slate-100 hover:text-[#002F6C]"
+                                    >
+                                      <Edit3 className="h-3.5 w-3.5" />
+                                    </button>
+                                    <button
+                                      onClick={() => handleDeleteCompetition(comp)}
+                                      className="rounded p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                                    >
+                                      <Trash2 className="h-3.5 w-3.5" />
+                                    </button>
+                                  </>
+                                )}
                               </div>
-                              <button
-                                onClick={() => handleDeleteEventAlias(key)}
-                                className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                                title="Delete event alias"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
-                            </div>
-                          ))
-                        )}
-                      </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {/* SUB-TAB 4: EVENTS CATALOG + INLINE EVENT ALIASES */}
+            {historyTab === 'events' && (
+              <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50/70 p-4">
+                  <div className="flex items-center gap-2">
+                    <div className="inline-flex rounded-lg bg-slate-200/70 p-0.5 text-xs">
+                      {[
+                        { id: 'M', label: "Men's" },
+                        { id: 'W', label: "Women's" }
+                      ].map((g) => (
+                        <button
+                          key={g.id}
+                          onClick={() => setEventsTabGender(g.id)}
+                          className={`rounded-md px-2.5 py-1 font-bold ${
+                            eventsTabGender === g.id ? 'bg-[#002F6C] text-white' : 'text-slate-600'
+                          }`}
+                        >
+                          {g.label}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="inline-flex rounded-lg bg-slate-200/70 p-0.5 text-xs">
+                      {['INDOOR', 'OUTDOOR', 'XC'].map((s) => (
+                        <button
+                          key={s}
+                          onClick={() => setEventsTabSeason(s)}
+                          className={`rounded-md px-2.5 py-1 font-bold ${
+                            eventsTabSeason === s ? 'bg-[#E87722] text-white' : 'text-slate-600'
+                          }`}
+                        >
+                          {s}
+                        </button>
+                      ))}
                     </div>
                   </div>
+                </div>
+
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase text-slate-500">
+                      <tr>
+                        <SortableHeader
+                          label="Event"
+                          sortKey="name"
+                          sortConfig={eventsSort}
+                          onToggle={(k) => setEventsSort((prev) => toggleSortConfig(prev, k))}
+                        />
+                        <SortableHeader
+                          label="Group"
+                          sortKey="category"
+                          sortConfig={eventsSort}
+                          onToggle={(k) => setEventsSort((prev) => toggleSortConfig(prev, k))}
+                        />
+                        <SortableHeader
+                          label="CC Std"
+                          sortKey="ccStandard"
+                          sortConfig={eventsSort}
+                          onToggle={(k) => setEventsSort((prev) => toggleSortConfig(prev, k))}
+                        />
+                        <th className="px-4 py-2.5">Saved Aliases</th>
+                        <th className="px-4 py-2.5 text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {sortedMasterEvents.map((ev) => {
+                        const evKey = `${ev.gender}-${ev.eventId}`;
+                        const isEditing = editingEventKey === evKey;
+                        const evAliases = Object.values(eventAliases).filter(
+                          (r) => r?.gender === ev.gender && r?.targetEventId === ev.eventId
+                        );
+                        return (
+                          <tr key={evKey} className="hover:bg-slate-50">
+                            <td className="px-4 py-2.5 font-bold text-slate-900">
+                              {isEditing ? (
+                                <input
+                                  type="text"
+                                  value={editEventDraft.name}
+                                  onChange={(e) =>
+                                    setEditEventDraft((d) => ({ ...d, name: e.target.value }))
+                                  }
+                                  className="w-36 rounded border border-slate-300 bg-white px-2 py-1 text-xs font-bold"
+                                />
+                              ) : (
+                                ev.name
+                              )}
+                            </td>
+                            <td className="px-4 py-2.5 text-slate-600">
+                              {isEditing ? (
+                                <select
+                                  value={editEventDraft.category}
+                                  onChange={(e) =>
+                                    setEditEventDraft((d) => ({ ...d, category: e.target.value }))
+                                  }
+                                  className="rounded border border-slate-300 bg-white px-2 py-1 text-xs"
+                                >
+                                  {EVENT_CATEGORIES.filter((c) => c !== 'ALL').map((c) => (
+                                    <option key={c} value={c}>
+                                      {c}
+                                    </option>
+                                  ))}
+                                </select>
+                              ) : (
+                                ev.category
+                              )}
+                            </td>
+                            <td className="px-4 py-2.5 font-mono font-bold text-[#002F6C]">
+                              {isEditing ? (
+                                <input
+                                  type="text"
+                                  value={editEventDraft.ccDisplay || ''}
+                                  onChange={(e) =>
+                                    setEditEventDraft((d) => ({ ...d, ccDisplay: e.target.value }))
+                                  }
+                                  placeholder="e.g. 11.45"
+                                  className="w-24 rounded border border-slate-300 bg-white px-2 py-1 text-xs"
+                                />
+                              ) : (
+                                ev.ccDisplay || '—'
+                              )}
+                            </td>
+                            <td className="px-4 py-2.5">
+                              {isEditing ? (
+                                <input
+                                  type="text"
+                                  value={editEventDraft.aliasesText || ''}
+                                  onChange={(e) =>
+                                    setEditEventDraft((d) => ({ ...d, aliasesText: e.target.value }))
+                                  }
+                                  placeholder="Semicolon-separated event aliases..."
+                                  className="w-full max-w-xs rounded border border-slate-300 bg-white px-2 py-1 text-xs"
+                                />
+                              ) : evAliases.length > 0 ? (
+                                <div className="flex flex-wrap gap-1">
+                                  {evAliases.map((r) => (
+                                    <span
+                                      key={r.docId || r.sourceLabel}
+                                      className="rounded bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700"
+                                    >
+                                      {r.sourceLabel}
+                                    </span>
+                                  ))}
+                                </div>
+                              ) : (
+                                <span className="italic text-slate-400">Auto-normalized</span>
+                              )}
+                            </td>
+                            <td className="px-4 py-2.5 text-right">
+                              <div className="inline-flex items-center gap-1">
+                                {isEditing ? (
+                                  <>
+                                    <button
+                                      onClick={async () => {
+                                        const addedAliases = String(editEventDraft.aliasesText || '')
+                                          .split(/[;\n]+/)
+                                          .map((s) => s.trim())
+                                          .filter(Boolean);
+                                        for (const al of addedAliases) {
+                                          const sourceKey = normalizeEventAliasKey(al, ev.gender);
+                                          const docId = `EVENT_${ev.gender}_${al
+                                            .toLowerCase()
+                                            .replace(/[^a-z0-9]+/g, '_')
+                                            .replace(/^_|_$/g, '')}`;
+                                          const rule = {
+                                            docId,
+                                            sourceLabel: al,
+                                            gender: ev.gender,
+                                            targetEventId: ev.eventId,
+                                            targetEventName: editEventDraft.name.trim() || ev.name
+                                          };
+                                          setEventAliases((prev) => ({ ...prev, [sourceKey]: rule }));
+                                          await setDoc(
+                                            doc(db, ALIASES_COLLECTION, docId),
+                                            {
+                                              aliasType: 'EVENT',
+                                              sourceKey,
+                                              sourceLabel: rule.sourceLabel,
+                                              gender: rule.gender,
+                                              targetEventId: rule.targetEventId,
+                                              targetEventName: rule.targetEventName,
+                                              updatedAt: new Date().toISOString()
+                                            },
+                                            { merge: true }
+                                          ).catch(() => {});
+                                        }
+                                        await handleSaveEventEdit(ev);
+                                      }}
+                                      className="inline-flex items-center gap-1 rounded bg-emerald-600 px-2.5 py-1 text-[11px] font-bold text-white"
+                                    >
+                                      <Save className="h-3 w-3" /> Save
+                                    </button>
+                                    <button
+                                      onClick={() => setEditingEventKey(null)}
+                                      className="rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-bold text-slate-600"
+                                    >
+                                      Cancel
+                                    </button>
+                                  </>
+                                ) : (
+                                  <>
+                                    <button
+                                      onClick={() => {
+                                        setEditingEventKey(evKey);
+                                        setEditEventDraft({
+                                          name: ev.name,
+                                          category: ev.category,
+                                          ccDisplay: ev.ccDisplay || '',
+                                          ccStandard: ev.ccStandard ? String(ev.ccStandard) : '',
+                                          aliasesText: evAliases.map((r) => r.sourceLabel).join('; ')
+                                        });
+                                      }}
+                                      className="rounded p-1.5 text-slate-500 hover:bg-slate-100 hover:text-[#002F6C]"
+                                    >
+                                      <Edit3 className="h-3.5 w-3.5" />
+                                    </button>
+                                    <button
+                                      onClick={() => handleDeleteEvent(ev)}
+                                      className="rounded p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                                    >
+                                      <Trash2 className="h-3.5 w-3.5" />
+                                    </button>
+                                  </>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
                 </div>
               </div>
             )}
