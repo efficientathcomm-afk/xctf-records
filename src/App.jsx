@@ -596,11 +596,29 @@ function parsePreTfrrsArchivalText(rawText, { gender = 'M', seasonType = 'OUTDOO
       : line.split(/\s{2,}/).map((c) => c.trim());
 
     if (cols.length < 3) return;
-    const rankClean = cols[0].replace(/[^\d]/g, '');
-    const startOffset = rankClean ? 1 : 0;
-    const name = cols[startOffset] || '';
-    const rawMarkToken = cols[startOffset + 1] || '';
-    const rest = cols.slice(startOffset + 2);
+    // Skip header row (e.g., "Time | Name | Date | Location" or "Mark | Name | Year | Meet")
+    if (/^(?:time|mark|distance|points|score|rank|#)$/i.test(cols[0]) && /^name|athlete/i.test(cols[1] || '')) {
+      return;
+    }
+
+    let name = '';
+    let rawMarkToken = '';
+    let rest = [];
+    let rankClean = '';
+
+    // Layout A (gettysburgsports.com): Mark/Time | Name | Date/Year | Location/Meet
+    if (parseMarkValue(cols[0], eventMeta.type) !== null && /[a-zA-Z]{2,}/.test(cols[1] || '')) {
+      rawMarkToken = cols[0];
+      name = cols[1];
+      rest = cols.slice(2);
+    } else {
+      // Layout B: [Optional Rank] | Name | Mark/Time | Date/Year | Location/Meet
+      rankClean = /^\d{1,2}[.)]?$/.test(cols[0]) ? cols[0].replace(/[^\d]/g, '') : '';
+      const startOffset = rankClean ? 1 : 0;
+      name = cols[startOffset] || '';
+      rawMarkToken = cols[startOffset + 1] || '';
+      rest = cols.slice(startOffset + 2);
+    }
 
     if (!name || !rawMarkToken) return;
     const isHandTimed = rawMarkToken.includes('#');
@@ -608,8 +626,11 @@ function parsePreTfrrsArchivalText(rawText, { gender = 'M', seasonType = 'OUTDOO
     const markParsed = parseMarkValue(rawMarkToken, eventMeta.type);
     if (!markParsed) return;
 
-    const yearCol = rest.find((c) => /\b(?:19|20)\d{2}\b/.test(c)) || 'Historical';
-    const meetCol = rest.find((c) => c !== yearCol) || 'Gettysburg Record Book';
+    const cleanRest = rest
+      .map((c) => c.replace(/^\(\s*\)$/, '').replace(/^\((.+)\)$/, '$1').trim())
+      .filter(Boolean);
+    const yearCol = cleanRest.find((c) => /\b(?:19|20)\d{2}\b/.test(c)) || 'Historical';
+    const meetCol = cleanRest.find((c) => c !== yearCol) || 'Gettysburg Record Book';
     const cleanId = `HIST_${normalizeNameKey(name).toUpperCase().replace(/\s+/g, '_')}`;
     const displaySuffix = `${isHandTimed ? '#' : ''}${isConverted ? '^' : ''}`;
 
