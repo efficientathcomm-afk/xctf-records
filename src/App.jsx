@@ -117,7 +117,6 @@ const INITIAL_EVENTS_CATALOG = [
   { eventId: 'IN_1500M', name: '1500m', gender: 'M', season: 'INDOOR', category: 'Specialty / Non-Standard', type: 'TRACK' },
   { eventId: 'IN_MILE', name: 'Mile', gender: 'M', season: 'INDOOR', category: 'Mid-Distance & Distance', type: 'TRACK', ccStandard: 275.22, ccDisplay: '4:35.22', ncaaNote: 'Top 20 DIII List' },
   { eventId: 'IN_3000M', name: '3000m', gender: 'M', season: 'INDOOR', category: 'Mid-Distance & Distance', type: 'TRACK', ccStandard: 543.50, ccDisplay: '9:03.50', ncaaNote: 'Top 20 DIII List' },
-  { eventId: 'IN_2MILE', name: '2 Mile', gender: 'M', season: 'INDOOR', category: 'Specialty / Non-Standard', type: 'TRACK' },
   { eventId: 'IN_5000M', name: '5000m', gender: 'M', season: 'INDOOR', category: 'Mid-Distance & Distance', type: 'TRACK', ccStandard: 963.00, ccDisplay: '16:03.00', ncaaNote: 'Top 20 DIII List' },
   { eventId: 'IN_55H', name: '55m Hurdles', gender: 'M', season: 'INDOOR', category: 'Specialty / Non-Standard', type: 'TRACK' },
   { eventId: 'IN_60H', name: '60m Hurdles', gender: 'M', season: 'INDOOR', category: 'Sprints & Hurdles', type: 'TRACK', ccStandard: 9.35, ccDisplay: '9.35', ncaaNote: 'Top 20 DIII List' },
@@ -583,8 +582,9 @@ function parseMasterTsv(rawTsv) {
 }
 
 // Parse Pre-TFRRS Archival Top-10 tables from gettysburgsports.com (# hand-timed, ^ yard-converted)
+// AND multi-event XC spreadsheets formatted as: Name | Event | Date | Time | Place
 function parsePreTfrrsArchivalText(rawText, { gender = 'M', seasonType = 'OUTDOOR', eventMeta }) {
-  if (!eventMeta) return [];
+  if (!eventMeta && seasonType !== 'XC') return [];
   const lines = String(rawText || '')
     .split(/\r?\n/)
     .map((l) => l.trim())
@@ -597,10 +597,74 @@ function parsePreTfrrsArchivalText(rawText, { gender = 'M', seasonType = 'OUTDOO
       : line.split(/\s{2,}/).map((c) => c.trim());
 
     if (cols.length < 3) return;
-    // Skip header row (e.g., "Time | Name | Date | Location" or "Mark | Name | Year | Meet")
-    if (/^(?:time|mark|distance|points|score|rank|#)$/i.test(cols[0]) && /^name|athlete/i.test(cols[1] || '')) {
+    // Skip header rows (e.g., "Time | Name | Date | Location" or "Name | Event | Date | Time | Place | Distance")
+    if (
+      (/^(?:time|mark|distance|points|score|rank|#)$/i.test(cols[0]) && /^name|athlete/i.test(cols[1] || '')) ||
+      (/^name|athlete/i.test(cols[0]) && /^event|meet|distance/i.test(cols[1] || ''))
+    ) {
       return;
     }
+
+    // Layout C (XC Spreadsheet): Name | Event (Meet Name) | Date | Time | Place | Distance
+    if (
+      seasonType === 'XC' &&
+      cols.length >= 6 &&
+      /[a-zA-Z]{2,}/.test(cols[0]) &&
+      parseMarkValue(cols[3], 'TRACK') !== null &&
+      /(?:\d+(?:\.\d+)?\s*(?:k|km|m|mi|mile)|cross\s*country)/i.test(cols[5])
+    ) {
+      const name = cols[0];
+      const meetName = cols[1] || 'Gettysburg XC Record Book';
+      const rawDate = cols[2] || 'Historical';
+      const rawMarkToken = cols[3];
+      const rawPlace = (cols[4] || '').trim();
+      const rawDistance = cols[5];
+
+      const canonicalEv = canonicalizeImportedEvent('', rawDistance, gender, 'XC');
+      const isHandTimed = rawMarkToken.includes('#');
+      const isConverted = rawMarkToken.includes('^');
+      const markParsed = parseMarkValue(rawMarkToken, 'TRACK');
+      if (!markParsed) return;
+
+      const yearMatch = rawDate.match(/\b(?:19|20)\d{2}\b/);
+      const seasonYr = yearMatch ? yearMatch[0] : 'Historical';
+      const cleanId = `HIST_${normalizeNameKey(name).toUpperCase().replace(/\s+/g, '_')}`;
+      const displaySuffix = `${isHandTimed ? '#' : ''}${isConverted ? '^' : ''}`;
+
+      parsed.push({
+        id: `${cleanId}|${rawDate}|${canonicalEv.eventId}|${markParsed.markDisplay}|${idx}`.replace(
+          /[\/\\#?[\]]/g,
+          '_'
+        ),
+        athleteId: cleanId,
+        name,
+        classYear: '',
+        gender,
+        seasonType: 'XC',
+        seasonLabel: `${seasonYr} Cross Country`,
+        eventId: canonicalEv.eventId,
+        eventName: canonicalEv.eventName,
+        markDisplay: `${markParsed.markDisplay}${displaySuffix}`,
+        secondaryDisplay: '',
+        sortValue: markParsed.sortValue,
+        wind: '',
+        isWindAided: false,
+        isHandTimed,
+        isConverted,
+        round: '',
+        multiParent: '',
+        isMultiSubEvent: false,
+        parentMultiEvent: '',
+        meetName,
+        meetDate: rawDate,
+        place: rawPlace,
+        sourceUrl: 'https://gettysburgsports.com',
+        isActive: false
+      });
+      return;
+    }
+
+    if (!eventMeta) return;
 
     let name = '';
     let rawMarkToken = '';
@@ -652,7 +716,7 @@ function parsePreTfrrsArchivalText(rawText, { gender = 'M', seasonType = 'OUTDOO
       isWindAided: false,
       isHandTimed,
       isConverted,
-      round: 'Finals',
+      round: seasonType === 'XC' ? '' : 'Finals',
       multiParent: '',
       isMultiSubEvent: false,
       parentMultiEvent: '',
