@@ -1426,7 +1426,7 @@ function computeRecordBook({
     return {
       ...row,
       rankNum,
-      rankLabel: hasTie ? `${rankNum}T` : String(rankNum),
+      rankLabel: String(rankNum),
       isTie: hasTie,
       isCurrentSeason: String(row.seasonLabel || row.meetDate || '').includes(currentYear),
       meetsCC,
@@ -7354,105 +7354,123 @@ ${legRowsHtml}
                               <th className="px-4 py-2.5">Rank</th>
                               <th className="px-4 py-2.5">Athlete</th>
                               <th className="px-4 py-2.5">Mark</th>
-                              <th className="px-4 py-2.5">CC Std &Delta;</th>
+                              <th className="px-4 py-2.5">Delta</th>
                               <th className="px-4 py-2.5">Competition &amp; Context</th>
                               <th className="px-4 py-2.5">Date</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-slate-100">
-                            {rows.map((row, idx) => (
-                              <tr
-                                key={`${row.id || idx}`}
-                                className={`transition hover:bg-orange-50/50 ${
-                                  row.isCurrentSeason ? 'bg-blue-50/40' : ''
-                                }`}
-                              >
-                                <td className="px-4 py-2.5 font-mono font-extrabold text-slate-700">
-                                  {row.rankNum === 1 ? (
-                                    <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-[#E87722] text-[11px] font-black text-white">
-                                      {row.rankLabel}
-                                    </span>
-                                  ) : (
-                                    row.rankLabel
-                                  )}
-                                </td>
-                                <td className="px-4 py-2.5">
-                                  <button
-                                    onClick={() => setSelectedAthlete(row)}
-                                    className="font-bold text-[#002F6C] hover:text-[#E87722] hover:underline"
-                                  >
-                                    {row.name}
-                                  </button>
-                                </td>
-                                <td className="px-4 py-2.5 font-mono text-sm font-extrabold text-slate-900">
-                                  {row.markDisplay}
-                                  {row.secondaryDisplay && (
-                                    <span className="ml-1.5 font-sans text-xs font-normal text-slate-500">
-                                      ({row.secondaryDisplay})
-                                    </span>
-                                  )}
-                                </td>
-                                <td className="px-4 py-2.5 font-mono text-[11px]">
-                                  {row.ccDeltaLabel ? (
-                                    <span
-                                      className={`rounded-md px-2 py-0.5 font-bold ${
-                                        row.meetsCC
-                                          ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200'
-                                          : 'bg-slate-100 text-slate-500'
-                                      }`}
-                                    >
-                                      {row.meetsCC ? `✓ ${row.ccDeltaLabel}` : row.ccDeltaLabel}
-                                    </span>
-                                  ) : (
-                                    <span className="text-slate-300">—</span>
-                                  )}
-                                </td>
-                                <td className="px-4 py-2.5 text-slate-700">
-                                  <span className="font-medium">{row.meetName}</span>
-                                  <span className="ml-2 inline-flex flex-wrap items-center gap-1">
-                                    {row.isActive && (
-                                      <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-extrabold text-emerald-800">
-                                        ACTIVE
+                            {rows.map((row, idx) => {
+                              const compKey = `${String(row.meetName || '').trim()}|${String(
+                                row.meetDate || ''
+                              ).trim()}|${String(row.seasonType || 'OUTDOOR').trim()}`;
+                              const resolvedLoc = String(
+                                row.location || compMetadataMap[compKey]?.location || ''
+                              ).trim();
+                              const compDisplay = resolvedLoc
+                                ? `${resolvedLoc} (${row.meetName})`
+                                : row.meetName;
+                              const multiTag =
+                                row.multiParent ||
+                                row.parentMultiEvent?.replace(/^(?:IN|OUT)_/, '') ||
+                                (row.isMultiSubEvent ? 'MULTI' : '');
+
+                              return (
+                                <tr
+                                  key={`${row.id || idx}`}
+                                  className={`transition hover:bg-orange-50/50 ${
+                                    row.isCurrentSeason ? 'bg-blue-50/40' : ''
+                                  }`}
+                                >
+                                  <td className="px-4 py-2.5 font-mono font-extrabold text-slate-700">
+                                    <div className="inline-flex items-center gap-1.5">
+                                      {row.rankNum === 1 ? (
+                                        <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-[#E87722] text-[11px] font-black text-white">
+                                          {row.rankNum}
+                                        </span>
+                                      ) : (
+                                        <span>{row.rankNum}</span>
+                                      )}
+                                      {row.isTie && (
+                                        <span className="rounded bg-rose-100 px-1.5 py-0.5 font-sans text-[10px] font-extrabold text-rose-800">
+                                          TIE
+                                        </span>
+                                      )}
+                                    </div>
+                                  </td>
+                                  <td className="px-4 py-2.5">
+                                    <div className="inline-flex flex-wrap items-center gap-1.5">
+                                      <button
+                                        onClick={() => setSelectedAthlete(row)}
+                                        className="font-bold text-[#002F6C] hover:text-[#E87722] hover:underline"
+                                      >
+                                        {row.name}
+                                      </button>
+                                      {row.isActive && (
+                                        <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-extrabold text-emerald-800">
+                                          ACTIVE
+                                        </span>
+                                      )}
+                                    </div>
+                                  </td>
+                                  <td className="px-4 py-2.5 font-mono text-sm font-extrabold text-slate-900">
+                                    {row.markDisplay}
+                                    {row.secondaryDisplay && (
+                                      <span className="ml-1.5 font-sans text-xs font-normal text-slate-500">
+                                        ({row.secondaryDisplay})
                                       </span>
                                     )}
-                                    {row.isTie && (
-                                      <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-extrabold text-rose-800">
-                                        TIE
-                                      </span>
-                                    )}
-                                    {row.round === 'Prelims' && (
-                                      <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-extrabold text-amber-900">
-                                        P
-                                      </span>
-                                    )}
-                                    {row.round === 'Semifinals' && (
-                                      <span className="rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-extrabold text-sky-900">
-                                        SF
-                                      </span>
-                                    )}
-                                    {(row.multiParent || row.isMultiSubEvent) && (
-                                      <span className="rounded bg-purple-100 px-1.5 py-0.5 text-[10px] font-extrabold text-purple-800">
-                                        {row.multiParent ||
-                                          row.parentMultiEvent?.replace(/^(?:IN|OUT)_/, '') ||
-                                          'MULTI'}
-                                      </span>
-                                    )}
-                                    {row.wind && (
+                                  </td>
+                                  <td className="px-4 py-2.5 font-mono text-[11px]">
+                                    {row.ccDeltaLabel ? (
                                       <span
-                                        className={`rounded px-1.5 py-0.5 text-[10px] font-extrabold ${
-                                          row.isWindAided
-                                            ? 'bg-amber-100 text-amber-800'
-                                            : 'bg-slate-100 text-slate-600'
+                                        className={`rounded-md px-2 py-0.5 font-bold ${
+                                          row.meetsCC
+                                            ? 'bg-sky-100 text-sky-900 ring-1 ring-sky-300'
+                                            : 'bg-cyan-50 text-cyan-800 ring-1 ring-cyan-200'
                                         }`}
                                       >
-                                        {row.wind}w
+                                        {row.meetsCC ? `✓ ${row.ccDeltaLabel}` : row.ccDeltaLabel}
                                       </span>
+                                    ) : (
+                                      <span className="text-slate-300">—</span>
                                     )}
-                                  </span>
-                                </td>
-                                <td className="px-4 py-2.5 text-slate-500">{row.meetDate}</td>
-                              </tr>
-                            ))}
+                                  </td>
+                                  <td className="px-4 py-2.5 text-slate-700">
+                                    <span className="font-medium">{compDisplay}</span>
+                                    <span className="ml-2 inline-flex flex-wrap items-center gap-1">
+                                      {multiTag && (
+                                        <span className="rounded bg-purple-100 px-1.5 py-0.5 text-[10px] font-extrabold text-purple-800">
+                                          {multiTag}
+                                        </span>
+                                      )}
+                                      {row.round === 'Prelims' && (
+                                        <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-extrabold text-amber-900">
+                                          P
+                                        </span>
+                                      )}
+                                      {row.round === 'Semifinals' && (
+                                        <span className="rounded bg-indigo-100 px-1.5 py-0.5 text-[10px] font-extrabold text-indigo-900">
+                                          SF
+                                        </span>
+                                      )}
+                                      {row.wind && (
+                                        <span
+                                          className={`rounded px-1.5 py-0.5 text-[10px] font-extrabold ${
+                                            row.isWindAided
+                                              ? 'bg-orange-200 text-orange-950 ring-1 ring-orange-300'
+                                              : 'bg-orange-100 text-orange-800'
+                                          }`}
+                                        >
+                                          {row.wind}w
+                                        </span>
+                                      )}
+                                    </span>
+                                  </td>
+                                  <td className="px-4 py-2.5 text-slate-500">{row.meetDate}</td>
+                                </tr>
+                              );
+                            })}
                           </tbody>
                         </table>
                       </div>
