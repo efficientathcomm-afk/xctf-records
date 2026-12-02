@@ -7430,7 +7430,7 @@ ${legRowsHtml}
                                             : 'bg-cyan-50 text-cyan-800 ring-1 ring-cyan-200'
                                         }`}
                                       >
-                                        {row.meetsCC ? `✓ ${row.ccDeltaLabel}` : row.ccDeltaLabel}
+                                        {row.ccDeltaLabel}
                                       </span>
                                     ) : (
                                       <span className="text-slate-300">—</span>
@@ -7458,8 +7458,8 @@ ${legRowsHtml}
                                         <span
                                           className={`rounded px-1.5 py-0.5 text-[10px] font-extrabold ${
                                             row.isWindAided
-                                              ? 'bg-orange-200 text-orange-950 ring-1 ring-orange-300'
-                                              : 'bg-orange-100 text-orange-800'
+                                              ? 'bg-orange-100 text-orange-800 ring-1 ring-orange-300'
+                                              : 'bg-slate-100 text-slate-600'
                                           }`}
                                         >
                                           {row.wind}w
