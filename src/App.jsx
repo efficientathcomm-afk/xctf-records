@@ -1594,6 +1594,10 @@ export default function App() {
   const [committingPost, setCommittingPost] = useState(false);
   const [postCommitMessage, setPostCommitMessage] = useState('');
   const [copiedSidRecap, setCopiedSidRecap] = useState(false);
+  const [sidRecapMode, setSidRecapMode] = useState('basic'); // 'basic' | 'enhanced'
+  const [sidEnhancedView, setSidEnhancedView] = useState('preview'); // 'preview' | 'html'
+  const [menTeamScore, setMenTeamScore] = useState('');
+  const [womenTeamScore, setWomenTeamScore] = useState('');
 
   // Global Athlete Search & Modal State
   const [searchQuery, setSearchQuery] = useState('');
@@ -3742,6 +3746,417 @@ export default function App() {
 
     return [...headerLines, ...womensLines, ...mensLines].join('\n').trim();
   }, [stagedPostMarks, postMeetName, postMeetDate]);
+
+  const enhancedSidPackage = useMemo(() => {
+    if (stagedPostMarks.length === 0) return { leadText: '', htmlTables: '', fullHtml: '' };
+
+    const escapeHtml = (str) =>
+      String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+
+    const parsePlaceNum = (placeStr) => {
+      const m = String(placeStr || '').trim().match(/^(\d+)/);
+      return m ? parseInt(m[1], 10) : null;
+    };
+
+    const formatOrdinal = (n) => {
+      if (!Number.isFinite(n)) return '';
+      const mod100 = n % 100;
+      if (mod100 >= 11 && mod100 <= 13) return `${n}th`;
+      if (n % 10 === 1) return `${n}st`;
+      if (n % 10 === 2) return `${n}nd`;
+      if (n % 10 === 3) return `${n}rd`;
+      return `${n}th`;
+    };
+
+    const getPrevRecordInfo = (m, isFreshman = false) => {
+      const meta = eventsCatalog.find(
+        (ev) => ev.gender === m.gender && ev.eventId === m.eventId
+      );
+      const isDesc =
+        meta?.type === 'FIELD' ||
+        meta?.type === 'MULTI' ||
+        m.eventType === 'FIELD' ||
+        m.eventType === 'MULTI';
+      const pool = effectivePerformances
+        .filter((p) => {
+          if (p.gender !== m.gender || p.eventId !== m.eventId || p.isWindAided) return false;
+          if (isFreshman && !/^FR/i.test(String(p.classYear || ''))) return false;
+          return Number.isFinite(Number(p.sortValue)) && Number(p.sortValue) > 0;
+        })
+        .sort((a, b) => (isDesc ? b.sortValue - a.sortValue : a.sortValue - b.sortValue));
+      const prev = pool[0];
+      if (!prev) return null;
+      const yrMatch = String(prev.meetDate || prev.seasonLabel || '').match(/\b(?:19|20)\d{2}\b/);
+      return {
+        name: prev.name,
+        mark: prev.markDisplay,
+        year: yrMatch ? yrMatch[0] : prev.meetDate || ''
+      };
+    };
+
+    // 1. Top Narrative Highlights (Lead Text)
+    const meetTitle = postMeetName || stagedPostMarks[0]?.meetName || 'Meet Results';
+    const meetDateStr = postMeetDate || stagedPostMarks[0]?.meetDate || CURRENT_SEASON_YEAR;
+    const leadLines = [`TOP HIGHLIGHTS — ${meetTitle} (${meetDateStr})`];
+
+    if (womenTeamScore.trim() || menTeamScore.trim()) {
+      const scoreParts = [];
+      if (womenTeamScore.trim()) scoreParts.push(`Women: ${womenTeamScore.trim()}`);
+      if (menTeamScore.trim()) scoreParts.push(`Men: ${menTeamScore.trim()}`);
+      leadLines.push(`Team Standings: ${scoreParts.join(' | ')}`);
+    }
+
+    const schoolRecords = stagedPostMarks.filter((m) => m.isSchoolRecord);
+    if (schoolRecords.length > 0) {
+      leadLines.push('');
+      leadLines.push('SCHOOL RECORDS:');
+      schoolRecords.forEach((m) => {
+        const gLabel = m.gender === 'W' ? "Women's" : "Men's";
+        const pNum = parsePlaceNum(m.place);
+        const placePart = pNum ? ` (${formatOrdinal(pNum)})` : '';
+        const prev = getPrevRecordInfo(m, false);
+        const prevPart = prev
+          ? ` — breaks previous record of ${prev.mark} set by ${prev.name}${
+              prev.year ? ` (${prev.year})` : ''
+            }`
+          : '';
+        leadLines.push(
+          `• ${m.name} — ${gLabel} ${m.eventName}: ${m.markDisplay}${placePart}${prevPart}`
+        );
+      });
+    }
+
+    const freshmanRecords = stagedPostMarks.filter(
+      (m) => m.isFreshmanRecord && !m.isSchoolRecord
+    );
+    if (freshmanRecords.length > 0) {
+      leadLines.push('');
+      leadLines.push('FRESHMAN RECORDS:');
+      freshmanRecords.forEach((m) => {
+        const gLabel = m.gender === 'W' ? "Women's" : "Men's";
+        const prev = getPrevRecordInfo(m, true);
+        const prevPart = prev
+          ? ` — breaks previous FR record of ${prev.mark} by ${prev.name}${
+              prev.year ? ` (${prev.year})` : ''
+            }`
+          : '';
+        leadLines.push(`• ${m.name} — ${gLabel} ${m.eventName}: ${m.markDisplay}${prevPart}`);
+      });
+    }
+
+    const winners = stagedPostMarks.filter(
+      (m) => parsePlaceNum(m.place) === 1 && !m.isMultiSubEvent
+    );
+    if (winners.length > 0) {
+      leadLines.push('');
+      leadLines.push('EVENT WINNERS:');
+      winners.forEach((m) => {
+        const gLabel = m.gender === 'W' ? "Women's" : "Men's";
+        const relayNote = m.relayRunners ? ` (${m.relayRunners})` : '';
+        const extra = [];
+        if (m.allTimeRank && m.allTimeRank <= 10) extra.push(`No. ${m.allTimeRank} All-Time`);
+        if (m.isCareerPR) extra.push('Career PR');
+        else if (m.isSeasonBest) extra.push('Season Best');
+        if (m.meetsCC) extra.push('CC Qualifier');
+        const extraStr = extra.length > 0 ? ` [${extra.join(', ')}]` : '';
+        leadLines.push(
+          `• ${m.name}${relayNote} — ${gLabel} ${m.eventName}: ${m.markDisplay}${extraStr}`
+        );
+      });
+    }
+
+    const top10Standouts = stagedPostMarks.filter(
+      (m) => m.allTimeRank && m.allTimeRank >= 2 && m.allTimeRank <= 10 && parsePlaceNum(m.place) !== 1
+    );
+    if (top10Standouts.length > 0) {
+      leadLines.push('');
+      leadLines.push('ALL-TIME TOP-10 MARKS:');
+      top10Standouts.forEach((m) => {
+        const gLabel = m.gender === 'W' ? "Women's" : "Men's";
+        const pNum = parsePlaceNum(m.place);
+        const placeStr = pNum ? `, ${formatOrdinal(pNum)}` : '';
+        leadLines.push(
+          `• ${m.name} — ${gLabel} ${m.eventName}: ${m.markDisplay} (No. ${m.allTimeRank} All-Time${placeStr})`
+        );
+      });
+    }
+
+    const leadText = leadLines.join('\n').trim();
+
+    // Index prelims for prelim-to-final delta lookup in Finals tables
+    const prelimByAthEvent = new Map();
+    stagedPostMarks.forEach((m) => {
+      if (m.round === 'Prelims' || m.round === 'Semifinals') {
+        const key = `${m.athleteId || normalizeNameKey(m.name)}|${m.eventId}|${m.multiParent || 'OPEN'}`;
+        prelimByAthEvent.set(key, m);
+      }
+    });
+
+    const buildBadgesList = (m, includePrelimDelta = false) => {
+      const badges = [];
+      if (m.isSchoolRecord) badges.push('School Record');
+      if (m.isFreshmanRecord) badges.push('Freshman Record');
+      if (m.allTimeRank && m.allTimeRank <= 10 && !m.isSchoolRecord) {
+        badges.push(`No. ${m.allTimeRank} All-Time`);
+      }
+      if (m.isCareerPR) {
+        badges.push(m.previousBest ? `PR (prev. ${m.previousBest})` : 'PR');
+      } else if (m.isSeasonBest) {
+        badges.push('SB');
+      }
+      if (m.meetsCC) badges.push('CC Qualifier');
+      if (m.isWindAided) badges.push('Wind-Aided');
+
+      if (includePrelimDelta && (!m.round || m.round === 'Finals')) {
+        const pKey = `${m.athleteId || normalizeNameKey(m.name)}|${m.eventId}|${m.multiParent || 'OPEN'}`;
+        const prelim = prelimByAthEvent.get(pKey);
+        if (prelim) {
+          const isDesc =
+            m.eventType === 'FIELD' ||
+            m.eventType === 'MULTI' ||
+            /m$/.test(String(m.markDisplay || ''));
+          const diff = Number((m.sortValue - prelim.sortValue).toFixed(2));
+          const deltaMark =
+            diff === 0
+              ? 'even'
+              : isDesc
+              ? `${diff > 0 ? '+' : ''}${diff.toFixed(2)}m`
+              : `${diff > 0 ? '+' : ''}${diff.toFixed(2)}s`;
+          const pPlace = parsePlaceNum(prelim.place);
+          const fPlace = parsePlaceNum(m.place);
+          const placeDiff =
+            pPlace !== null && fPlace !== null && pPlace !== fPlace
+              ? `, ${pPlace - fPlace > 0 ? `+${pPlace - fPlace}` : pPlace - fPlace} spots`
+              : '';
+          badges.push(
+            `Prelim: ${prelim.markDisplay}${pPlace ? ` (${formatOrdinal(pPlace)})` : ''} • ${deltaMark}${placeDiff}`
+          );
+        }
+      }
+      return badges;
+    };
+
+    // 2. Separate Multi-Event tables vs Standard Event tables (split by Gender & Round)
+    const multiSubMarks = stagedPostMarks.filter((m) => m.isMultiSubEvent);
+    const openMarks = stagedPostMarks.filter((m) => !m.isMultiSubEvent);
+
+    const tableBlocks = [];
+
+    // Standard Event Tables (grouped by Gender -> Event -> Round)
+    const eventGroups = new Map();
+    openMarks.forEach((m) => {
+      const roundLabel = m.round || 'Finals';
+      const gKey = `${m.gender}|${m.eventId}|${roundLabel}`;
+      if (!eventGroups.has(gKey)) {
+        eventGroups.set(gKey, {
+          gender: m.gender,
+          eventId: m.eventId,
+          eventName: m.eventName,
+          round: roundLabel,
+          rows: []
+        });
+      }
+      eventGroups.get(gKey).rows.push(m);
+    });
+
+    const sortedEventGroups = Array.from(eventGroups.values()).sort((a, b) => {
+      if (a.gender !== b.gender) return a.gender === 'W' ? -1 : 1; // Women's first, then Men's
+      const evCmp = a.eventName.localeCompare(b.eventName);
+      if (evCmp !== 0) return evCmp;
+      const rOrder = { Prelims: 1, Semifinals: 2, Finals: 3 };
+      return (rOrder[a.round] || 3) - (rOrder[b.round] || 3);
+    });
+
+    sortedEventGroups.forEach((grp) => {
+      const hasMultipleRounds = sortedEventGroups.some(
+        (other) =>
+          other !== grp && other.gender === grp.gender && other.eventId === grp.eventId
+      );
+      const headerTitle = `${grp.gender === 'W' ? "Women's" : "Men's"} ${grp.eventName}${
+        hasMultipleRounds || grp.round !== 'Finals' ? ` (${grp.round})` : ''
+      }`;
+
+      const sortedRows = [...grp.rows].sort((a, b) => {
+        const pa = parsePlaceNum(a.place) ?? 9999;
+        const pb = parsePlaceNum(b.place) ?? 9999;
+        if (pa !== pb) return pa - pb;
+        return a.name.localeCompare(b.name);
+      });
+
+      const trHtml = sortedRows
+        .map((r, idx) => {
+          const pNum = parsePlaceNum(r.place);
+          const placeDisp = pNum ? formatOrdinal(pNum) : escapeHtml(r.place || '—');
+          const athleteDisp = r.relayRunners
+            ? `<strong>${escapeHtml(r.name)}</strong><br><span style="font-size:11px;color:#475569;">${escapeHtml(
+                r.relayRunners
+              )}</span>`
+            : `<strong>${escapeHtml(r.name)}</strong>`;
+          const markDisp = `${escapeHtml(r.markDisplay)}${
+            r.secondaryDisplay ? ` <span style="color:#64748b;font-size:11px;">(${escapeHtml(r.secondaryDisplay)})</span>` : ''
+          }${r.wind ? ` <span style="color:#64748b;font-size:11px;">(${escapeHtml(r.wind)}w)</span>` : ''}`;
+          const badges = buildBadgesList(r, grp.round === 'Finals');
+          const badgesHtml =
+            badges.length > 0
+              ? badges
+                  .map(
+                    (b) =>
+                      `<span style="display:inline-block;background:#eef2ff;color:#002F6C;border:1px solid #c7d2fe;border-radius:4px;padding:1px 6px;font-size:11px;font-weight:700;margin:1px 3px 1px 0;">${escapeHtml(
+                        b
+                      )}</span>`
+                  )
+                  .join('')
+              : '<span style="color:#94a3b8;">—</span>';
+          const rowBg = idx % 2 === 1 ? 'background:#f8fafc;' : 'background:#ffffff;';
+          return `    <tr style="${rowBg}border-bottom:1px solid #e2e8f0;">
+      <td style="padding:7px 10px;font-weight:700;color:#334155;white-space:nowrap;">${placeDisp}</td>
+      <td style="padding:7px 10px;color:#0f172a;">${athleteDisp}</td>
+      <td style="padding:7px 10px;font-family:monospace;font-weight:700;color:#002F6C;white-space:nowrap;">${markDisp}</td>
+      <td style="padding:7px 10px;">${badgesHtml}</td>
+    </tr>`;
+        })
+        .join('\n');
+
+      tableBlocks.push(`<table style="width:100%;border-collapse:collapse;margin-bottom:16px;font-family:Arial,sans-serif;font-size:13px;border:1px solid #cbd5e1;">
+  <thead>
+    <tr style="background:#002F6C;color:#ffffff;">
+      <th colspan="4" style="padding:9px 12px;text-align:left;font-size:14px;font-weight:800;letter-spacing:0.02em;">${escapeHtml(
+        headerTitle
+      )}</th>
+    </tr>
+    <tr style="background:#1e293b;color:#f8fafc;font-size:11px;text-transform:uppercase;">
+      <th style="padding:6px 10px;text-align:left;width:68px;">Place</th>
+      <th style="padding:6px 10px;text-align:left;">Athlete</th>
+      <th style="padding:6px 10px;text-align:left;width:120px;">Mark</th>
+      <th style="padding:6px 10px;text-align:left;">Notes &amp; Badges</th>
+    </tr>
+  </thead>
+  <tbody>
+${trHtml}
+  </tbody>
+</table>`);
+    });
+
+    // Multi-Event Tables (grouped by Athlete + Multi Type, showing overall score + sub-event breakdown)
+    if (multiSubMarks.length > 0) {
+      const multiByAth = new Map();
+      multiSubMarks.forEach((m) => {
+        const mType = m.multiParent || (m.gender === 'W' ? 'HEP' : 'DEC');
+        const key = `${m.athleteId || normalizeNameKey(m.name)}|${mType}`;
+        if (!multiByAth.has(key)) {
+          multiByAth.set(key, {
+            athleteId: m.athleteId,
+            name: m.name,
+            gender: m.gender,
+            multiType: mType,
+            legs: []
+          });
+        }
+        multiByAth.get(key).legs.push(m);
+      });
+
+      multiByAth.forEach((grp) => {
+        const multiFullName =
+          grp.multiType === 'DEC'
+            ? 'Decathlon'
+            : grp.multiType === 'HEP'
+            ? 'Heptathlon'
+            : 'Pentathlon';
+        const overallMark = openMarks.find(
+          (om) =>
+            (om.athleteId || normalizeNameKey(om.name)) ===
+              (grp.athleteId || normalizeNameKey(grp.name)) &&
+            /decathlon|heptathlon|pentathlon/i.test(om.eventName)
+        );
+        const totalPts = overallMark
+          ? overallMark.markDisplay
+          : String(grp.legs.reduce((sum, leg) => sum + computeMultiSubEventPoints(leg), 0));
+        const overallPlace = overallMark?.place
+          ? formatOrdinal(parsePlaceNum(overallMark.place)) || overallMark.place
+          : '';
+        const headerTitle = `${grp.gender === 'W' ? "Women's" : "Men's"} ${multiFullName} — ${
+          grp.name
+        } (${totalPts} pts${overallPlace ? `, ${overallPlace}` : ''})`;
+
+        const legRowsHtml = grp.legs
+          .map((leg, idx) => {
+            const cleanLegName = leg.eventName.replace(/\s*\((?:DEC|HEP|PENT|Multi)\)\s*/gi, '');
+            const pNum = parsePlaceNum(leg.place);
+            const placeDisp = pNum ? formatOrdinal(pNum) : escapeHtml(leg.place || '—');
+            const pts = computeMultiSubEventPoints(leg);
+            const badges = buildBadgesList(leg, false);
+            if (pts > 0) badges.unshift(`${pts} pts`);
+            const badgesHtml =
+              badges.length > 0
+                ? badges
+                    .map(
+                      (b) =>
+                        `<span style="display:inline-block;background:#f3e8ff;color:#581c87;border:1px solid #d8b4fe;border-radius:4px;padding:1px 6px;font-size:11px;font-weight:700;margin:1px 3px 1px 0;">${escapeHtml(
+                          b
+                        )}</span>`
+                    )
+                    .join('')
+                : '<span style="color:#94a3b8;">—</span>';
+            const rowBg = idx % 2 === 1 ? 'background:#f8fafc;' : 'background:#ffffff;';
+            return `    <tr style="${rowBg}border-bottom:1px solid #e2e8f0;">
+      <td style="padding:7px 10px;font-weight:700;color:#0f172a;">${escapeHtml(cleanLegName)}</td>
+      <td style="padding:7px 10px;font-weight:700;color:#334155;">${placeDisp}</td>
+      <td style="padding:7px 10px;font-family:monospace;font-weight:700;color:#002F6C;">${escapeHtml(
+        leg.markDisplay
+      )}${leg.wind ? ` (${escapeHtml(leg.wind)}w)` : ''}</td>
+      <td style="padding:7px 10px;">${badgesHtml}</td>
+    </tr>`;
+          })
+          .join('\n');
+
+        tableBlocks.push(`<table style="width:100%;border-collapse:collapse;margin-bottom:16px;font-family:Arial,sans-serif;font-size:13px;border:1px solid #cbd5e1;">
+  <thead>
+    <tr style="background:#002F6C;color:#ffffff;">
+      <th colspan="4" style="padding:9px 12px;text-align:left;font-size:14px;font-weight:800;letter-spacing:0.02em;">${escapeHtml(
+        headerTitle
+      )}</th>
+    </tr>
+    <tr style="background:#1e293b;color:#f8fafc;font-size:11px;text-transform:uppercase;">
+      <th style="padding:6px 10px;text-align:left;">Sub-Event</th>
+      <th style="padding:6px 10px;text-align:left;width:68px;">Place</th>
+      <th style="padding:6px 10px;text-align:left;width:120px;">Mark</th>
+      <th style="padding:6px 10px;text-align:left;">Points &amp; Badges</th>
+    </tr>
+  </thead>
+  <tbody>
+${legRowsHtml}
+  </tbody>
+</table>`);
+      });
+    }
+
+    const htmlTables = tableBlocks.join('\n\n');
+    const leadHtmlParagraphs = leadText
+      .split('\n\n')
+      .map(
+        (block) =>
+          `<p style="margin:0 0 12px 0;font-family:Arial,sans-serif;font-size:14px;line-height:1.55;color:#0f172a;">${block
+            .split('\n')
+            .map((l) => escapeHtml(l))
+            .join('<br>')}</p>`
+      )
+      .join('\n');
+
+    const fullHtml = `${leadHtmlParagraphs}\n\n${htmlTables}`.trim();
+    return { leadText, htmlTables, fullHtml };
+  }, [
+    stagedPostMarks,
+    postMeetName,
+    postMeetDate,
+    womenTeamScore,
+    menTeamScore,
+    eventsCatalog,
+    effectivePerformances
+  ]);
 
   const athleteSearchResults = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -7529,34 +7944,151 @@ export default function App() {
 
                   <div className="relative lg:col-span-4">
                     <div className="flex flex-col rounded-2xl border border-slate-200 bg-white p-4 shadow-xs lg:absolute lg:inset-0">
-                      <div className="flex shrink-0 items-center justify-between border-b border-slate-100 pb-2.5">
+                      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
                         <div className="flex items-center gap-1.5">
                           <FileText className="h-4 w-4 text-[#E87722]" />
                           <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-800">
-                            SID Press Release Recap
+                            SID Recap
                           </h3>
                         </div>
-                        <button
-                          onClick={() => {
-                            if (navigator.clipboard && navigator.clipboard.writeText) {
-                              navigator.clipboard.writeText(sidRecapText).catch(() => {});
-                            }
-                            setCopiedSidRecap(true);
-                            setTimeout(() => setCopiedSidRecap(false), 2000);
-                          }}
-                          className="inline-flex items-center gap-1 rounded-lg bg-[#002F6C] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[#E87722]"
-                        >
-                          {copiedSidRecap ? (
-                            <Check className="h-3 w-3" />
-                          ) : (
-                            <Copy className="h-3 w-3" />
-                          )}
-                          {copiedSidRecap ? 'Copied!' : 'Copy Recap'}
-                        </button>
+
+                        <div className="flex items-center gap-1.5">
+                          <div className="inline-flex rounded-lg bg-slate-100 p-0.5 text-[11px]">
+                            <button
+                              type="button"
+                              onClick={() => setSidRecapMode('basic')}
+                              className={`rounded-md px-2 py-0.5 font-bold transition ${
+                                sidRecapMode === 'basic'
+                                  ? 'bg-[#002F6C] text-white shadow-2xs'
+                                  : 'text-slate-600 hover:text-slate-900'
+                              }`}
+                            >
+                              Basic
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setSidRecapMode('enhanced')}
+                              className={`rounded-md px-2 py-0.5 font-bold transition ${
+                                sidRecapMode === 'enhanced'
+                                  ? 'bg-[#E87722] text-white shadow-2xs'
+                                  : 'text-slate-600 hover:text-slate-900'
+                              }`}
+                            >
+                              Enhanced
+                            </button>
+                          </div>
+
+                          <button
+                            onClick={() => {
+                              const payloadToCopy =
+                                sidRecapMode === 'basic'
+                                  ? sidRecapText
+                                  : enhancedSidPackage.fullHtml;
+                              if (navigator.clipboard && navigator.clipboard.writeText) {
+                                navigator.clipboard.writeText(payloadToCopy).catch(() => {});
+                              }
+                              setCopiedSidRecap(true);
+                              setTimeout(() => setCopiedSidRecap(false), 2000);
+                            }}
+                            className="inline-flex items-center gap-1 rounded-lg bg-[#002F6C] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[#E87722]"
+                          >
+                            {copiedSidRecap ? (
+                              <Check className="h-3 w-3" />
+                            ) : (
+                              <Copy className="h-3 w-3" />
+                            )}
+                            {copiedSidRecap
+                              ? 'Copied!'
+                              : sidRecapMode === 'basic'
+                              ? 'Copy Recap'
+                              : 'Copy HTML'}
+                          </button>
+                        </div>
                       </div>
-                      <pre className="mt-3 min-h-[280px] flex-1 overflow-y-auto whitespace-pre-wrap rounded-xl bg-slate-50 p-3 font-mono text-[11px] leading-relaxed text-slate-800">
-                        {sidRecapText}
-                      </pre>
+
+                      {sidRecapMode === 'basic' ? (
+                        <pre className="mt-3 min-h-[280px] flex-1 overflow-y-auto whitespace-pre-wrap rounded-xl bg-slate-50 p-3 font-mono text-[11px] leading-relaxed text-slate-800">
+                          {sidRecapText}
+                        </pre>
+                      ) : (
+                        <div className="mt-2.5 flex min-h-[280px] flex-1 flex-col overflow-hidden">
+                          <div className="mb-2 grid shrink-0 grid-cols-2 gap-1.5">
+                            <input
+                              type="text"
+                              value={womenTeamScore}
+                              onChange={(e) => setWomenTeamScore(e.target.value)}
+                              placeholder="Women's Score (opt: 2nd, 118 pts)"
+                              className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] text-slate-800 placeholder-slate-400 focus:border-[#002F6C] focus:bg-white focus:outline-none"
+                            />
+                            <input
+                              type="text"
+                              value={menTeamScore}
+                              onChange={(e) => setMenTeamScore(e.target.value)}
+                              placeholder="Men's Score (opt: 3rd, 96 pts)"
+                              className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] text-slate-800 placeholder-slate-400 focus:border-[#002F6C] focus:bg-white focus:outline-none"
+                            />
+                          </div>
+
+                          <div className="mb-2 flex shrink-0 items-center justify-between">
+                            <div className="inline-flex rounded-md border border-slate-200 bg-slate-50 p-0.5 text-[10px] font-bold">
+                              <button
+                                type="button"
+                                onClick={() => setSidEnhancedView('preview')}
+                                className={`rounded px-2 py-0.5 ${
+                                  sidEnhancedView === 'preview'
+                                    ? 'bg-white text-[#002F6C] shadow-2xs'
+                                    : 'text-slate-500'
+                                }`}
+                              >
+                                Rendered Preview
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setSidEnhancedView('html')}
+                                className={`rounded px-2 py-0.5 ${
+                                  sidEnhancedView === 'html'
+                                    ? 'bg-white text-[#002F6C] shadow-2xs'
+                                    : 'text-slate-500'
+                                }`}
+                              >
+                                Raw Sidearm HTML
+                              </button>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (navigator.clipboard && navigator.clipboard.writeText) {
+                                  navigator.clipboard
+                                    .writeText(enhancedSidPackage.leadText)
+                                    .catch(() => {});
+                                }
+                                setCopiedSidRecap(true);
+                                setTimeout(() => setCopiedSidRecap(false), 2000);
+                              }}
+                              className="text-[10px] font-extrabold text-[#002F6C] hover:text-[#E87722] hover:underline"
+                            >
+                              Copy Top Highlights Only
+                            </button>
+                          </div>
+
+                          {sidEnhancedView === 'preview' ? (
+                            <div className="flex-1 overflow-y-auto rounded-xl border border-slate-200 bg-white p-3">
+                              <pre className="mb-3 whitespace-pre-wrap rounded-lg bg-slate-50 p-2.5 font-sans text-[11px] leading-relaxed text-slate-800">
+                                {enhancedSidPackage.leadText}
+                              </pre>
+                              <div
+                                dangerouslySetInnerHTML={{
+                                  __html: enhancedSidPackage.htmlTables
+                                }}
+                              />
+                            </div>
+                          ) : (
+                            <pre className="flex-1 overflow-y-auto whitespace-pre-wrap rounded-xl bg-slate-900 p-3 font-mono text-[11px] leading-relaxed text-emerald-300">
+                              {enhancedSidPackage.fullHtml}
+                            </pre>
+                          )}
+                        </div>
+                      )}
                     </div>
                   </div>
                 </div>
