@@ -1598,6 +1598,14 @@ export default function App() {
   const [sidEnhancedView, setSidEnhancedView] = useState('preview'); // 'preview' | 'html'
   const [menTeamScore, setMenTeamScore] = useState('');
   const [womenTeamScore, setWomenTeamScore] = useState('');
+  const [recapBadgeVisibility, setRecapBadgeVisibility] = useState({
+    records: true,
+    top10: true,
+    pr: true,
+    sb: true,
+    cc: true,
+    prelimDelta: true
+  });
 
   // Global Athlete Search & Modal State
   const [searchQuery, setSearchQuery] = useState('');
@@ -3524,17 +3532,22 @@ export default function App() {
 
     const formatBadges = (m) => {
       const tags = [];
-      if (m.isSchoolRecord) tags.push('SCHOOL RECORD');
-      if (m.isFreshmanRecord) tags.push('FRESHMAN RECORD');
-      if (m.allTimeRank && m.allTimeRank <= 10 && !m.isSchoolRecord) {
+      if (recapBadgeVisibility.records && m.isSchoolRecord) tags.push('SCHOOL RECORD');
+      if (recapBadgeVisibility.records && m.isFreshmanRecord) tags.push('FRESHMAN RECORD');
+      if (
+        recapBadgeVisibility.top10 &&
+        m.allTimeRank &&
+        m.allTimeRank <= 10 &&
+        !m.isSchoolRecord
+      ) {
         tags.push(`No. ${m.allTimeRank} All-Time`);
       }
-      if (m.isCareerPR) {
+      if (recapBadgeVisibility.pr && m.isCareerPR) {
         tags.push(m.previousBest ? `Career PR (prev. ${m.previousBest})` : 'Career PR');
-      } else if (m.isSeasonBest) {
+      } else if (recapBadgeVisibility.sb && m.isSeasonBest) {
         tags.push('Season Best');
       }
-      if (m.meetsCC) tags.push('CC Qualifier');
+      if (recapBadgeVisibility.cc && m.meetsCC) tags.push('CC Qualifier');
       if (m.isWindAided) tags.push('Wind-Aided');
       if (m.round && m.round !== 'Finals') tags.push(m.round);
       return tags;
@@ -3555,7 +3568,11 @@ export default function App() {
     };
 
     const TIERS = [
-      { id: 'SR', title: 'SCHOOL RECORDS', test: (m) => Boolean(m.isSchoolRecord) },
+      {
+        id: 'SR',
+        title: 'SCHOOL RECORDS',
+        test: (m) => Boolean(recapBadgeVisibility.records && m.isSchoolRecord)
+      },
       { id: 'WIN', title: 'EVENT WINS', test: (m) => parsePlaceNum(m.place) === 1 },
       {
         id: 'TOP3',
@@ -3576,15 +3593,23 @@ export default function App() {
       {
         id: 'TOP10',
         title: 'ALL-TIME TOP-10 MARKS',
-        test: (m) => Boolean(m.allTimeRank && m.allTimeRank <= 10)
+        test: (m) => Boolean(recapBadgeVisibility.top10 && m.allTimeRank && m.allTimeRank <= 10)
       },
-      { id: 'PR', title: 'CAREER PERSONAL BESTS (PRs)', test: (m) => Boolean(m.isCareerPR) },
+      {
+        id: 'PR',
+        title: 'CAREER PERSONAL BESTS (PRs)',
+        test: (m) => Boolean(recapBadgeVisibility.pr && m.isCareerPR)
+      },
       {
         id: 'SB',
         title: 'SEASON BESTS (SBs)',
-        test: (m) => Boolean(m.isSeasonBest && !m.isCareerPR)
+        test: (m) => Boolean(recapBadgeVisibility.sb && m.isSeasonBest && !m.isCareerPR)
       },
-      { id: 'CC', title: 'CONFERENCE QUALIFIERS', test: (m) => Boolean(m.meetsCC) }
+      {
+        id: 'CC',
+        title: 'CONFERENCE QUALIFIERS',
+        test: (m) => Boolean(recapBadgeVisibility.cc && m.meetsCC)
+      }
     ];
 
     const getMarkTierIndex = (m) => {
@@ -3625,7 +3650,7 @@ export default function App() {
           );
           const finalMark = evMarks.find((x) => !x.round || x.round === 'Finals');
 
-          if (prelimMark && finalMark) {
+          if (prelimMark && finalMark && recapBadgeVisibility.prelimDelta) {
             const isDesc =
               finalMark.eventType === 'FIELD' ||
               finalMark.eventType === 'MULTI' ||
@@ -3745,10 +3770,20 @@ export default function App() {
     const mensLines = buildGenderRecap('M', "MEN'S HIGHLIGHTS");
 
     return [...headerLines, ...womensLines, ...mensLines].join('\n').trim();
-  }, [stagedPostMarks, postMeetName, postMeetDate]);
+  }, [stagedPostMarks, postMeetName, postMeetDate, recapBadgeVisibility]);
 
   const enhancedSidPackage = useMemo(() => {
-    if (stagedPostMarks.length === 0) return { leadText: '', htmlTables: '', fullHtml: '' };
+    if (stagedPostMarks.length === 0) {
+      return {
+        leadText: '',
+        htmlTables: '',
+        fullHtml: '',
+        womensHtml: '',
+        mensHtml: '',
+        hasWomen: false,
+        hasMen: false
+      };
+    }
 
     const escapeHtml = (str) =>
       String(str ?? '')
@@ -3798,94 +3833,8 @@ export default function App() {
       };
     };
 
-    // 1. Top Narrative Highlights (Lead Text)
     const meetTitle = postMeetName || stagedPostMarks[0]?.meetName || 'Meet Results';
     const meetDateStr = postMeetDate || stagedPostMarks[0]?.meetDate || CURRENT_SEASON_YEAR;
-    const leadLines = [`TOP HIGHLIGHTS — ${meetTitle} (${meetDateStr})`];
-
-    if (womenTeamScore.trim() || menTeamScore.trim()) {
-      const scoreParts = [];
-      if (womenTeamScore.trim()) scoreParts.push(`Women: ${womenTeamScore.trim()}`);
-      if (menTeamScore.trim()) scoreParts.push(`Men: ${menTeamScore.trim()}`);
-      leadLines.push(`Team Standings: ${scoreParts.join(' | ')}`);
-    }
-
-    const schoolRecords = stagedPostMarks.filter((m) => m.isSchoolRecord);
-    if (schoolRecords.length > 0) {
-      leadLines.push('');
-      leadLines.push('SCHOOL RECORDS:');
-      schoolRecords.forEach((m) => {
-        const gLabel = m.gender === 'W' ? "Women's" : "Men's";
-        const pNum = parsePlaceNum(m.place);
-        const placePart = pNum ? ` (${formatOrdinal(pNum)})` : '';
-        const prev = getPrevRecordInfo(m, false);
-        const prevPart = prev
-          ? ` — breaks previous record of ${prev.mark} set by ${prev.name}${
-              prev.year ? ` (${prev.year})` : ''
-            }`
-          : '';
-        leadLines.push(
-          `• ${m.name} — ${gLabel} ${m.eventName}: ${m.markDisplay}${placePart}${prevPart}`
-        );
-      });
-    }
-
-    const freshmanRecords = stagedPostMarks.filter(
-      (m) => m.isFreshmanRecord && !m.isSchoolRecord
-    );
-    if (freshmanRecords.length > 0) {
-      leadLines.push('');
-      leadLines.push('FRESHMAN RECORDS:');
-      freshmanRecords.forEach((m) => {
-        const gLabel = m.gender === 'W' ? "Women's" : "Men's";
-        const prev = getPrevRecordInfo(m, true);
-        const prevPart = prev
-          ? ` — breaks previous FR record of ${prev.mark} by ${prev.name}${
-              prev.year ? ` (${prev.year})` : ''
-            }`
-          : '';
-        leadLines.push(`• ${m.name} — ${gLabel} ${m.eventName}: ${m.markDisplay}${prevPart}`);
-      });
-    }
-
-    const winners = stagedPostMarks.filter(
-      (m) => parsePlaceNum(m.place) === 1 && !m.isMultiSubEvent
-    );
-    if (winners.length > 0) {
-      leadLines.push('');
-      leadLines.push('EVENT WINNERS:');
-      winners.forEach((m) => {
-        const gLabel = m.gender === 'W' ? "Women's" : "Men's";
-        const relayNote = m.relayRunners ? ` (${m.relayRunners})` : '';
-        const extra = [];
-        if (m.allTimeRank && m.allTimeRank <= 10) extra.push(`No. ${m.allTimeRank} All-Time`);
-        if (m.isCareerPR) extra.push('Career PR');
-        else if (m.isSeasonBest) extra.push('Season Best');
-        if (m.meetsCC) extra.push('CC Qualifier');
-        const extraStr = extra.length > 0 ? ` [${extra.join(', ')}]` : '';
-        leadLines.push(
-          `• ${m.name}${relayNote} — ${gLabel} ${m.eventName}: ${m.markDisplay}${extraStr}`
-        );
-      });
-    }
-
-    const top10Standouts = stagedPostMarks.filter(
-      (m) => m.allTimeRank && m.allTimeRank >= 2 && m.allTimeRank <= 10 && parsePlaceNum(m.place) !== 1
-    );
-    if (top10Standouts.length > 0) {
-      leadLines.push('');
-      leadLines.push('ALL-TIME TOP-10 MARKS:');
-      top10Standouts.forEach((m) => {
-        const gLabel = m.gender === 'W' ? "Women's" : "Men's";
-        const pNum = parsePlaceNum(m.place);
-        const placeStr = pNum ? `, ${formatOrdinal(pNum)}` : '';
-        leadLines.push(
-          `• ${m.name} — ${gLabel} ${m.eventName}: ${m.markDisplay} (No. ${m.allTimeRank} All-Time${placeStr})`
-        );
-      });
-    }
-
-    const leadText = leadLines.join('\n').trim();
 
     // Index prelims for prelim-to-final delta lookup in Finals tables
     const prelimByAthEvent = new Map();
@@ -3898,20 +3847,29 @@ export default function App() {
 
     const buildBadgesList = (m, includePrelimDelta = false) => {
       const badges = [];
-      if (m.isSchoolRecord) badges.push('School Record');
-      if (m.isFreshmanRecord) badges.push('Freshman Record');
-      if (m.allTimeRank && m.allTimeRank <= 10 && !m.isSchoolRecord) {
+      if (recapBadgeVisibility.records && m.isSchoolRecord) badges.push('School Record');
+      if (recapBadgeVisibility.records && m.isFreshmanRecord) badges.push('Freshman Record');
+      if (
+        recapBadgeVisibility.top10 &&
+        m.allTimeRank &&
+        m.allTimeRank <= 10 &&
+        !m.isSchoolRecord
+      ) {
         badges.push(`No. ${m.allTimeRank} All-Time`);
       }
-      if (m.isCareerPR) {
+      if (recapBadgeVisibility.pr && m.isCareerPR) {
         badges.push(m.previousBest ? `PR (prev. ${m.previousBest})` : 'PR');
-      } else if (m.isSeasonBest) {
+      } else if (recapBadgeVisibility.sb && m.isSeasonBest) {
         badges.push('SB');
       }
-      if (m.meetsCC) badges.push('CC Qualifier');
+      if (recapBadgeVisibility.cc && m.meetsCC) badges.push('CC Qualifier');
       if (m.isWindAided) badges.push('Wind-Aided');
 
-      if (includePrelimDelta && (!m.round || m.round === 'Finals')) {
+      if (
+        recapBadgeVisibility.prelimDelta &&
+        includePrelimDelta &&
+        (!m.round || m.round === 'Finals')
+      ) {
         const pKey = `${m.athleteId || normalizeNameKey(m.name)}|${m.eventId}|${m.multiParent || 'OPEN'}`;
         const prelim = prelimByAthEvent.get(pKey);
         if (prelim) {
@@ -3940,88 +3898,169 @@ export default function App() {
       return badges;
     };
 
-    // 2. Separate Multi-Event tables vs Standard Event tables (split by Gender & Round)
-    const multiSubMarks = stagedPostMarks.filter((m) => m.isMultiSubEvent);
-    const openMarks = stagedPostMarks.filter((m) => !m.isMultiSubEvent);
+    const buildGenderSection = (genderCode) => {
+      const gMarks = stagedPostMarks.filter((m) => m.gender === genderCode);
+      if (gMarks.length === 0) return null;
 
-    const tableBlocks = [];
+      const gLabel = genderCode === 'W' ? "Women's" : "Men's";
+      const gUpper = genderCode === 'W' ? "WOMEN'S" : "MEN'S";
+      const teamScore = genderCode === 'W' ? womenTeamScore.trim() : menTeamScore.trim();
 
-    // Standard Event Tables (grouped by Gender -> Event -> Round)
-    const eventGroups = new Map();
-    openMarks.forEach((m) => {
-      const roundLabel = m.round || 'Finals';
-      const gKey = `${m.gender}|${m.eventId}|${roundLabel}`;
-      if (!eventGroups.has(gKey)) {
-        eventGroups.set(gKey, {
-          gender: m.gender,
-          eventId: m.eventId,
-          eventName: m.eventName,
-          round: roundLabel,
-          rows: []
+      const leadLines = [`${gUpper} RECAP — ${meetTitle} (${meetDateStr})`];
+      if (teamScore) {
+        leadLines.push(`Team Finish: ${teamScore}`);
+      }
+
+      if (recapBadgeVisibility.records) {
+        const schoolRecords = gMarks.filter((m) => m.isSchoolRecord);
+        if (schoolRecords.length > 0) {
+          leadLines.push('');
+          leadLines.push('SCHOOL RECORDS:');
+          schoolRecords.forEach((m) => {
+            const pNum = parsePlaceNum(m.place);
+            const placePart = pNum ? ` (${formatOrdinal(pNum)})` : '';
+            const prev = getPrevRecordInfo(m, false);
+            const prevPart = prev
+              ? ` — breaks previous record of ${prev.mark} set by ${prev.name}${
+                  prev.year ? ` (${prev.year})` : ''
+                }`
+              : '';
+            leadLines.push(`• ${m.name} — ${m.eventName}: ${m.markDisplay}${placePart}${prevPart}`);
+          });
+        }
+
+        const freshmanRecords = gMarks.filter((m) => m.isFreshmanRecord && !m.isSchoolRecord);
+        if (freshmanRecords.length > 0) {
+          leadLines.push('');
+          leadLines.push('FRESHMAN RECORDS:');
+          freshmanRecords.forEach((m) => {
+            const prev = getPrevRecordInfo(m, true);
+            const prevPart = prev
+              ? ` — breaks previous FR record of ${prev.mark} by ${prev.name}${
+                  prev.year ? ` (${prev.year})` : ''
+                }`
+              : '';
+            leadLines.push(`• ${m.name} — ${m.eventName}: ${m.markDisplay}${prevPart}`);
+          });
+        }
+      }
+
+      const winners = gMarks.filter((m) => parsePlaceNum(m.place) === 1 && !m.isMultiSubEvent);
+      if (winners.length > 0) {
+        leadLines.push('');
+        leadLines.push('EVENT WINNERS:');
+        winners.forEach((m) => {
+          const relayNote = m.relayRunners ? ` (${m.relayRunners})` : '';
+          const extra = [];
+          if (recapBadgeVisibility.top10 && m.allTimeRank && m.allTimeRank <= 10) {
+            extra.push(`No. ${m.allTimeRank} All-Time`);
+          }
+          if (recapBadgeVisibility.pr && m.isCareerPR) extra.push('Career PR');
+          else if (recapBadgeVisibility.sb && m.isSeasonBest) extra.push('Season Best');
+          if (recapBadgeVisibility.cc && m.meetsCC) extra.push('CC Qualifier');
+          const extraStr = extra.length > 0 ? ` [${extra.join(', ')}]` : '';
+          leadLines.push(`• ${m.name}${relayNote} — ${m.eventName}: ${m.markDisplay}${extraStr}`);
         });
       }
-      eventGroups.get(gKey).rows.push(m);
-    });
 
-    const sortedEventGroups = Array.from(eventGroups.values()).sort((a, b) => {
-      if (a.gender !== b.gender) return a.gender === 'W' ? -1 : 1; // Women's first, then Men's
-      const evCmp = a.eventName.localeCompare(b.eventName);
-      if (evCmp !== 0) return evCmp;
-      const rOrder = { Prelims: 1, Semifinals: 2, Finals: 3 };
-      return (rOrder[a.round] || 3) - (rOrder[b.round] || 3);
-    });
+      if (recapBadgeVisibility.top10) {
+        const top10Standouts = gMarks.filter(
+          (m) => m.allTimeRank && m.allTimeRank >= 2 && m.allTimeRank <= 10 && parsePlaceNum(m.place) !== 1
+        );
+        if (top10Standouts.length > 0) {
+          leadLines.push('');
+          leadLines.push('ALL-TIME TOP-10 MARKS:');
+          top10Standouts.forEach((m) => {
+            const pNum = parsePlaceNum(m.place);
+            const placeStr = pNum ? `, ${formatOrdinal(pNum)}` : '';
+            leadLines.push(
+              `• ${m.name} — ${m.eventName}: ${m.markDisplay} (No. ${m.allTimeRank} All-Time${placeStr})`
+            );
+          });
+        }
+      }
 
-    sortedEventGroups.forEach((grp) => {
-      const hasMultipleRounds = sortedEventGroups.some(
-        (other) =>
-          other !== grp && other.gender === grp.gender && other.eventId === grp.eventId
-      );
-      const headerTitle = `${grp.gender === 'W' ? "Women's" : "Men's"} ${grp.eventName}${
-        hasMultipleRounds || grp.round !== 'Finals' ? ` (${grp.round})` : ''
-      }`;
+      const gLeadText = leadLines.join('\n').trim();
 
-      const sortedRows = [...grp.rows].sort((a, b) => {
-        const pa = parsePlaceNum(a.place) ?? 9999;
-        const pb = parsePlaceNum(b.place) ?? 9999;
-        if (pa !== pb) return pa - pb;
-        return a.name.localeCompare(b.name);
+      // Build Per-Event HTML Tables for this Gender
+      const multiSubMarks = gMarks.filter((m) => m.isMultiSubEvent);
+      const openMarks = gMarks.filter((m) => !m.isMultiSubEvent);
+      const tableBlocks = [];
+
+      const eventGroups = new Map();
+      openMarks.forEach((m) => {
+        const roundLabel = m.round || 'Finals';
+        const gKey = `${m.eventId}|${roundLabel}`;
+        if (!eventGroups.has(gKey)) {
+          eventGroups.set(gKey, {
+            eventId: m.eventId,
+            eventName: m.eventName,
+            round: roundLabel,
+            rows: []
+          });
+        }
+        eventGroups.get(gKey).rows.push(m);
       });
 
-      const trHtml = sortedRows
-        .map((r, idx) => {
-          const pNum = parsePlaceNum(r.place);
-          const placeDisp = pNum ? formatOrdinal(pNum) : escapeHtml(r.place || '—');
-          const athleteDisp = r.relayRunners
-            ? `<strong>${escapeHtml(r.name)}</strong><br><span style="font-size:11px;color:#475569;">${escapeHtml(
-                r.relayRunners
-              )}</span>`
-            : `<strong>${escapeHtml(r.name)}</strong>`;
-          const markDisp = `${escapeHtml(r.markDisplay)}${
-            r.secondaryDisplay ? ` <span style="color:#64748b;font-size:11px;">(${escapeHtml(r.secondaryDisplay)})</span>` : ''
-          }${r.wind ? ` <span style="color:#64748b;font-size:11px;">(${escapeHtml(r.wind)}w)</span>` : ''}`;
-          const badges = buildBadgesList(r, grp.round === 'Finals');
-          const badgesHtml =
-            badges.length > 0
-              ? badges
-                  .map(
-                    (b) =>
-                      `<span style="display:inline-block;background:#eef2ff;color:#002F6C;border:1px solid #c7d2fe;border-radius:4px;padding:1px 6px;font-size:11px;font-weight:700;margin:1px 3px 1px 0;">${escapeHtml(
-                        b
-                      )}</span>`
-                  )
-                  .join('')
-              : '<span style="color:#94a3b8;">—</span>';
-          const rowBg = idx % 2 === 1 ? 'background:#f8fafc;' : 'background:#ffffff;';
-          return `    <tr style="${rowBg}border-bottom:1px solid #e2e8f0;">
+      const sortedEventGroups = Array.from(eventGroups.values()).sort((a, b) => {
+        const evCmp = a.eventName.localeCompare(b.eventName);
+        if (evCmp !== 0) return evCmp;
+        const rOrder = { Prelims: 1, Semifinals: 2, Finals: 3 };
+        return (rOrder[a.round] || 3) - (rOrder[b.round] || 3);
+      });
+
+      sortedEventGroups.forEach((grp) => {
+        const hasMultipleRounds = sortedEventGroups.some(
+          (other) => other !== grp && other.eventId === grp.eventId
+        );
+        const headerTitle = `${gLabel} ${grp.eventName}${
+          hasMultipleRounds || grp.round !== 'Finals' ? ` (${grp.round})` : ''
+        }`;
+
+        const sortedRows = [...grp.rows].sort((a, b) => {
+          const pa = parsePlaceNum(a.place) ?? 9999;
+          const pb = parsePlaceNum(b.place) ?? 9999;
+          if (pa !== pb) return pa - pb;
+          return a.name.localeCompare(b.name);
+        });
+
+        const trHtml = sortedRows
+          .map((r, idx) => {
+            const pNum = parsePlaceNum(r.place);
+            const placeDisp = pNum ? formatOrdinal(pNum) : escapeHtml(r.place || '—');
+            const athleteDisp = r.relayRunners
+              ? `<strong>${escapeHtml(r.name)}</strong><br><span style="font-size:11px;color:#475569;">${escapeHtml(
+                  r.relayRunners
+                )}</span>`
+              : `<strong>${escapeHtml(r.name)}</strong>`;
+            const markDisp = `${escapeHtml(r.markDisplay)}${
+              r.secondaryDisplay
+                ? ` <span style="color:#64748b;font-size:11px;">(${escapeHtml(r.secondaryDisplay)})</span>`
+                : ''
+            }${r.wind ? ` <span style="color:#64748b;font-size:11px;">(${escapeHtml(r.wind)}w)</span>` : ''}`;
+            const badges = buildBadgesList(r, grp.round === 'Finals');
+            const badgesHtml =
+              badges.length > 0
+                ? badges
+                    .map(
+                      (b) =>
+                        `<span style="display:inline-block;background:#eef2ff;color:#002F6C;border:1px solid #c7d2fe;border-radius:4px;padding:1px 6px;font-size:11px;font-weight:700;margin:1px 3px 1px 0;">${escapeHtml(
+                          b
+                        )}</span>`
+                    )
+                    .join('')
+                : '<span style="color:#94a3b8;">—</span>';
+            const rowBg = idx % 2 === 1 ? 'background:#f8fafc;' : 'background:#ffffff;';
+            return `    <tr style="${rowBg}border-bottom:1px solid #e2e8f0;">
       <td style="padding:7px 10px;font-weight:700;color:#334155;white-space:nowrap;">${placeDisp}</td>
       <td style="padding:7px 10px;color:#0f172a;">${athleteDisp}</td>
       <td style="padding:7px 10px;font-family:monospace;font-weight:700;color:#002F6C;white-space:nowrap;">${markDisp}</td>
       <td style="padding:7px 10px;">${badgesHtml}</td>
     </tr>`;
-        })
-        .join('\n');
+          })
+          .join('\n');
 
-      tableBlocks.push(`<table style="width:100%;border-collapse:collapse;margin-bottom:16px;font-family:Arial,sans-serif;font-size:13px;border:1px solid #cbd5e1;">
+        tableBlocks.push(`<table style="width:100%;border-collapse:collapse;margin-bottom:14px;font-family:Arial,sans-serif;font-size:13px;border:1px solid #cbd5e1;">
   <thead>
     <tr style="background:#002F6C;color:#ffffff;">
       <th colspan="4" style="padding:9px 12px;text-align:left;font-size:14px;font-weight:800;letter-spacing:0.02em;">${escapeHtml(
@@ -4039,70 +4078,68 @@ export default function App() {
 ${trHtml}
   </tbody>
 </table>`);
-    });
-
-    // Multi-Event Tables (grouped by Athlete + Multi Type, showing overall score + sub-event breakdown)
-    if (multiSubMarks.length > 0) {
-      const multiByAth = new Map();
-      multiSubMarks.forEach((m) => {
-        const mType = m.multiParent || (m.gender === 'W' ? 'HEP' : 'DEC');
-        const key = `${m.athleteId || normalizeNameKey(m.name)}|${mType}`;
-        if (!multiByAth.has(key)) {
-          multiByAth.set(key, {
-            athleteId: m.athleteId,
-            name: m.name,
-            gender: m.gender,
-            multiType: mType,
-            legs: []
-          });
-        }
-        multiByAth.get(key).legs.push(m);
       });
 
-      multiByAth.forEach((grp) => {
-        const multiFullName =
-          grp.multiType === 'DEC'
-            ? 'Decathlon'
-            : grp.multiType === 'HEP'
-            ? 'Heptathlon'
-            : 'Pentathlon';
-        const overallMark = openMarks.find(
-          (om) =>
-            (om.athleteId || normalizeNameKey(om.name)) ===
-              (grp.athleteId || normalizeNameKey(grp.name)) &&
-            /decathlon|heptathlon|pentathlon/i.test(om.eventName)
-        );
-        const totalPts = overallMark
-          ? overallMark.markDisplay
-          : String(grp.legs.reduce((sum, leg) => sum + computeMultiSubEventPoints(leg), 0));
-        const overallPlace = overallMark?.place
-          ? formatOrdinal(parsePlaceNum(overallMark.place)) || overallMark.place
-          : '';
-        const headerTitle = `${grp.gender === 'W' ? "Women's" : "Men's"} ${multiFullName} — ${
-          grp.name
-        } (${totalPts} pts${overallPlace ? `, ${overallPlace}` : ''})`;
+      if (multiSubMarks.length > 0) {
+        const multiByAth = new Map();
+        multiSubMarks.forEach((m) => {
+          const mType = m.multiParent || (genderCode === 'W' ? 'HEP' : 'DEC');
+          const key = `${m.athleteId || normalizeNameKey(m.name)}|${mType}`;
+          if (!multiByAth.has(key)) {
+            multiByAth.set(key, {
+              athleteId: m.athleteId,
+              name: m.name,
+              multiType: mType,
+              legs: []
+            });
+          }
+          multiByAth.get(key).legs.push(m);
+        });
 
-        const legRowsHtml = grp.legs
-          .map((leg, idx) => {
-            const cleanLegName = leg.eventName.replace(/\s*\((?:DEC|HEP|PENT|Multi)\)\s*/gi, '');
-            const pNum = parsePlaceNum(leg.place);
-            const placeDisp = pNum ? formatOrdinal(pNum) : escapeHtml(leg.place || '—');
-            const pts = computeMultiSubEventPoints(leg);
-            const badges = buildBadgesList(leg, false);
-            if (pts > 0) badges.unshift(`${pts} pts`);
-            const badgesHtml =
-              badges.length > 0
-                ? badges
-                    .map(
-                      (b) =>
-                        `<span style="display:inline-block;background:#f3e8ff;color:#581c87;border:1px solid #d8b4fe;border-radius:4px;padding:1px 6px;font-size:11px;font-weight:700;margin:1px 3px 1px 0;">${escapeHtml(
-                          b
-                        )}</span>`
-                    )
-                    .join('')
-                : '<span style="color:#94a3b8;">—</span>';
-            const rowBg = idx % 2 === 1 ? 'background:#f8fafc;' : 'background:#ffffff;';
-            return `    <tr style="${rowBg}border-bottom:1px solid #e2e8f0;">
+        multiByAth.forEach((grp) => {
+          const multiFullName =
+            grp.multiType === 'DEC'
+              ? 'Decathlon'
+              : grp.multiType === 'HEP'
+              ? 'Heptathlon'
+              : 'Pentathlon';
+          const overallMark = openMarks.find(
+            (om) =>
+              (om.athleteId || normalizeNameKey(om.name)) ===
+                (grp.athleteId || normalizeNameKey(grp.name)) &&
+              /decathlon|heptathlon|pentathlon/i.test(om.eventName)
+          );
+          const totalPts = overallMark
+            ? overallMark.markDisplay
+            : String(grp.legs.reduce((sum, leg) => sum + computeMultiSubEventPoints(leg), 0));
+          const overallPlace = overallMark?.place
+            ? formatOrdinal(parsePlaceNum(overallMark.place)) || overallMark.place
+            : '';
+          const headerTitle = `${gLabel} ${multiFullName} — ${grp.name} (${totalPts} pts${
+            overallPlace ? `, ${overallPlace}` : ''
+          })`;
+
+          const legRowsHtml = grp.legs
+            .map((leg, idx) => {
+              const cleanLegName = leg.eventName.replace(/\s*\((?:DEC|HEP|PENT|Multi)\)\s*/gi, '');
+              const pNum = parsePlaceNum(leg.place);
+              const placeDisp = pNum ? formatOrdinal(pNum) : escapeHtml(leg.place || '—');
+              const pts = computeMultiSubEventPoints(leg);
+              const badges = buildBadgesList(leg, false);
+              if (pts > 0) badges.unshift(`${pts} pts`);
+              const badgesHtml =
+                badges.length > 0
+                  ? badges
+                      .map(
+                        (b) =>
+                          `<span style="display:inline-block;background:#f3e8ff;color:#581c87;border:1px solid #d8b4fe;border-radius:4px;padding:1px 6px;font-size:11px;font-weight:700;margin:1px 3px 1px 0;">${escapeHtml(
+                            b
+                          )}</span>`
+                      )
+                      .join('')
+                  : '<span style="color:#94a3b8;">—</span>';
+              const rowBg = idx % 2 === 1 ? 'background:#f8fafc;' : 'background:#ffffff;';
+              return `    <tr style="${rowBg}border-bottom:1px solid #e2e8f0;">
       <td style="padding:7px 10px;font-weight:700;color:#0f172a;">${escapeHtml(cleanLegName)}</td>
       <td style="padding:7px 10px;font-weight:700;color:#334155;">${placeDisp}</td>
       <td style="padding:7px 10px;font-family:monospace;font-weight:700;color:#002F6C;">${escapeHtml(
@@ -4110,10 +4147,10 @@ ${trHtml}
       )}${leg.wind ? ` (${escapeHtml(leg.wind)}w)` : ''}</td>
       <td style="padding:7px 10px;">${badgesHtml}</td>
     </tr>`;
-          })
-          .join('\n');
+            })
+            .join('\n');
 
-        tableBlocks.push(`<table style="width:100%;border-collapse:collapse;margin-bottom:16px;font-family:Arial,sans-serif;font-size:13px;border:1px solid #cbd5e1;">
+          tableBlocks.push(`<table style="width:100%;border-collapse:collapse;margin-bottom:14px;font-family:Arial,sans-serif;font-size:13px;border:1px solid #cbd5e1;">
   <thead>
     <tr style="background:#002F6C;color:#ffffff;">
       <th colspan="4" style="padding:9px 12px;text-align:left;font-size:14px;font-weight:800;letter-spacing:0.02em;">${escapeHtml(
@@ -4131,23 +4168,53 @@ ${trHtml}
 ${legRowsHtml}
   </tbody>
 </table>`);
-      });
-    }
+        });
+      }
 
-    const htmlTables = tableBlocks.join('\n\n');
-    const leadHtmlParagraphs = leadText
-      .split('\n\n')
-      .map(
-        (block) =>
-          `<p style="margin:0 0 12px 0;font-family:Arial,sans-serif;font-size:14px;line-height:1.55;color:#0f172a;">${block
-            .split('\n')
-            .map((l) => escapeHtml(l))
-            .join('<br>')}</p>`
-      )
-      .join('\n');
+      const sectionBannerHtml = `<div style="background:#E87722;color:#ffffff;padding:8px 12px;font-family:Arial,sans-serif;font-size:14px;font-weight:900;letter-spacing:0.04em;text-transform:uppercase;margin:16px 0 10px 0;border-radius:4px;">${escapeHtml(
+        `${gUpper} RECAP`
+      )}</div>`;
 
-    const fullHtml = `${leadHtmlParagraphs}\n\n${htmlTables}`.trim();
-    return { leadText, htmlTables, fullHtml };
+      const leadHtmlParagraphs = gLeadText
+        .split('\n\n')
+        .map(
+          (block) =>
+            `<p style="margin:0 0 10px 0;font-family:Arial,sans-serif;font-size:14px;line-height:1.55;color:#0f172a;">${block
+              .split('\n')
+              .map((l) => escapeHtml(l))
+              .join('<br>')}</p>`
+        )
+        .join('\n');
+
+      const tablesHtml = tableBlocks.join('\n\n');
+      const sectionHtml = `${sectionBannerHtml}\n${leadHtmlParagraphs}\n\n${tablesHtml}`.trim();
+
+      return {
+        leadText: gLeadText,
+        tablesHtml,
+        sectionHtml
+      };
+    };
+
+    const womensSec = buildGenderSection('W');
+    const mensSec = buildGenderSection('M');
+
+    const combinedLeadText = [womensSec?.leadText, mensSec?.leadText]
+      .filter(Boolean)
+      .join('\n\n========================================\n\n');
+    const combinedHtml = [womensSec?.sectionHtml, mensSec?.sectionHtml]
+      .filter(Boolean)
+      .join('\n\n<hr style="border:none;border-top:3px solid #002F6C;margin:24px 0;">\n\n');
+
+    return {
+      leadText: combinedLeadText,
+      htmlTables: combinedHtml,
+      fullHtml: combinedHtml,
+      womensHtml: womensSec?.sectionHtml || '',
+      mensHtml: mensSec?.sectionHtml || '',
+      hasWomen: Boolean(womensSec),
+      hasMen: Boolean(mensSec)
+    };
   }, [
     stagedPostMarks,
     postMeetName,
@@ -4155,7 +4222,8 @@ ${legRowsHtml}
     womenTeamScore,
     menTeamScore,
     eventsCatalog,
-    effectivePerformances
+    effectivePerformances,
+    recapBadgeVisibility
   ]);
 
   const athleteSearchResults = useMemo(() => {
@@ -8006,8 +8074,43 @@ ${legRowsHtml}
                         </div>
                       </div>
 
+                      <div className="mt-2 flex shrink-0 flex-wrap items-center gap-1 border-b border-slate-100 pb-2">
+                        <span className="mr-1 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+                          Badges:
+                        </span>
+                        {[
+                          { key: 'records', label: 'SR/FR' },
+                          { key: 'top10', label: 'Top 10' },
+                          { key: 'pr', label: 'PR' },
+                          { key: 'sb', label: 'SB' },
+                          { key: 'cc', label: 'CC' },
+                          { key: 'prelimDelta', label: 'Prelim Δ' }
+                        ].map((bItem) => {
+                          const isOn = recapBadgeVisibility[bItem.key];
+                          return (
+                            <button
+                              key={bItem.key}
+                              type="button"
+                              onClick={() =>
+                                setRecapBadgeVisibility((prev) => ({
+                                  ...prev,
+                                  [bItem.key]: !prev[bItem.key]
+                                }))
+                              }
+                              className={`rounded-md border px-1.5 py-0.5 text-[10px] font-extrabold transition ${
+                                isOn
+                                  ? 'border-blue-300 bg-blue-50 text-[#002F6C]'
+                                  : 'border-slate-200 bg-slate-50 text-slate-400 line-through'
+                              }`}
+                            >
+                              {bItem.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+
                       {sidRecapMode === 'basic' ? (
-                        <pre className="mt-3 min-h-[280px] flex-1 overflow-y-auto whitespace-pre-wrap rounded-xl bg-slate-50 p-3 font-mono text-[11px] leading-relaxed text-slate-800">
+                        <pre className="mt-2.5 min-h-[280px] flex-1 overflow-y-auto whitespace-pre-wrap rounded-xl bg-slate-50 p-3 font-mono text-[11px] leading-relaxed text-slate-800">
                           {sidRecapText}
                         </pre>
                       ) : (
@@ -8029,7 +8132,7 @@ ${legRowsHtml}
                             />
                           </div>
 
-                          <div className="mb-2 flex shrink-0 items-center justify-between">
+                          <div className="mb-2 flex shrink-0 flex-wrap items-center justify-between gap-1">
                             <div className="inline-flex rounded-md border border-slate-200 bg-slate-50 p-0.5 text-[10px] font-bold">
                               <button
                                 type="button"
@@ -8040,7 +8143,7 @@ ${legRowsHtml}
                                     : 'text-slate-500'
                                 }`}
                               >
-                                Rendered Preview
+                                Preview
                               </button>
                               <button
                                 type="button"
@@ -8051,34 +8154,52 @@ ${legRowsHtml}
                                     : 'text-slate-500'
                                 }`}
                               >
-                                Raw Sidearm HTML
+                                Raw HTML
                               </button>
                             </div>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (navigator.clipboard && navigator.clipboard.writeText) {
-                                  navigator.clipboard
-                                    .writeText(enhancedSidPackage.leadText)
-                                    .catch(() => {});
-                                }
-                                setCopiedSidRecap(true);
-                                setTimeout(() => setCopiedSidRecap(false), 2000);
-                              }}
-                              className="text-[10px] font-extrabold text-[#002F6C] hover:text-[#E87722] hover:underline"
-                            >
-                              Copy Top Highlights Only
-                            </button>
+                            <div className="flex items-center gap-2 text-[10px] font-extrabold">
+                              {enhancedSidPackage.hasWomen && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (navigator.clipboard && navigator.clipboard.writeText) {
+                                      navigator.clipboard
+                                        .writeText(enhancedSidPackage.womensHtml)
+                                        .catch(() => {});
+                                    }
+                                    setCopiedSidRecap(true);
+                                    setTimeout(() => setCopiedSidRecap(false), 2000);
+                                  }}
+                                  className="text-[#002F6C] hover:text-[#E87722] hover:underline"
+                                >
+                                  Copy Women&apos;s HTML
+                                </button>
+                              )}
+                              {enhancedSidPackage.hasMen && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (navigator.clipboard && navigator.clipboard.writeText) {
+                                      navigator.clipboard
+                                        .writeText(enhancedSidPackage.mensHtml)
+                                        .catch(() => {});
+                                    }
+                                    setCopiedSidRecap(true);
+                                    setTimeout(() => setCopiedSidRecap(false), 2000);
+                                  }}
+                                  className="text-[#002F6C] hover:text-[#E87722] hover:underline"
+                                >
+                                  Copy Men&apos;s HTML
+                                </button>
+                              )}
+                            </div>
                           </div>
 
                           {sidEnhancedView === 'preview' ? (
                             <div className="flex-1 overflow-y-auto rounded-xl border border-slate-200 bg-white p-3">
-                              <pre className="mb-3 whitespace-pre-wrap rounded-lg bg-slate-50 p-2.5 font-sans text-[11px] leading-relaxed text-slate-800">
-                                {enhancedSidPackage.leadText}
-                              </pre>
                               <div
                                 dangerouslySetInnerHTML={{
-                                  __html: enhancedSidPackage.htmlTables
+                                  __html: enhancedSidPackage.fullHtml
                                 }}
                               />
                             </div>
