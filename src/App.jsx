@@ -1599,7 +1599,8 @@ export default function App() {
   const [menTeamScore, setMenTeamScore] = useState('');
   const [womenTeamScore, setWomenTeamScore] = useState('');
   const [recapBadgeVisibility, setRecapBadgeVisibility] = useState({
-    records: true,
+    schoolRecord: true,
+    freshmanRecord: true,
     top10: true,
     pr: true,
     sb: true,
@@ -3532,8 +3533,8 @@ export default function App() {
 
     const formatBadges = (m) => {
       const tags = [];
-      if (recapBadgeVisibility.records && m.isSchoolRecord) tags.push('SCHOOL RECORD');
-      if (recapBadgeVisibility.records && m.isFreshmanRecord) tags.push('FRESHMAN RECORD');
+      if (recapBadgeVisibility.schoolRecord && m.isSchoolRecord) tags.push('SCHOOL RECORD');
+      if (recapBadgeVisibility.freshmanRecord && m.isFreshmanRecord) tags.push('FRESHMAN RECORD');
       if (
         recapBadgeVisibility.top10 &&
         m.allTimeRank &&
@@ -3571,7 +3572,12 @@ export default function App() {
       {
         id: 'SR',
         title: 'SCHOOL RECORDS',
-        test: (m) => Boolean(recapBadgeVisibility.records && m.isSchoolRecord)
+        test: (m) => Boolean(recapBadgeVisibility.schoolRecord && m.isSchoolRecord)
+      },
+      {
+        id: 'FR',
+        title: 'FRESHMAN RECORDS',
+        test: (m) => Boolean(recapBadgeVisibility.freshmanRecord && m.isFreshmanRecord)
       },
       { id: 'WIN', title: 'EVENT WINS', test: (m) => parsePlaceNum(m.place) === 1 },
       {
@@ -3847,8 +3853,8 @@ export default function App() {
 
     const buildBadgesList = (m, includePrelimDelta = false) => {
       const badges = [];
-      if (recapBadgeVisibility.records && m.isSchoolRecord) badges.push('School Record');
-      if (recapBadgeVisibility.records && m.isFreshmanRecord) badges.push('Freshman Record');
+      if (recapBadgeVisibility.schoolRecord && m.isSchoolRecord) badges.push('School Record');
+      if (recapBadgeVisibility.freshmanRecord && m.isFreshmanRecord) badges.push('Freshman Record');
       if (
         recapBadgeVisibility.top10 &&
         m.allTimeRank &&
@@ -3911,7 +3917,7 @@ export default function App() {
         leadLines.push(`Team Finish: ${teamScore}`);
       }
 
-      if (recapBadgeVisibility.records) {
+      if (recapBadgeVisibility.schoolRecord) {
         const schoolRecords = gMarks.filter((m) => m.isSchoolRecord);
         if (schoolRecords.length > 0) {
           leadLines.push('');
@@ -3928,7 +3934,9 @@ export default function App() {
             leadLines.push(`• ${m.name} — ${m.eventName}: ${m.markDisplay}${placePart}${prevPart}`);
           });
         }
+      }
 
+      if (recapBadgeVisibility.freshmanRecord) {
         const freshmanRecords = gMarks.filter((m) => m.isFreshmanRecord && !m.isSchoolRecord);
         if (freshmanRecords.length > 0) {
           leadLines.push('');
@@ -8079,7 +8087,8 @@ ${legRowsHtml}
                           Badges:
                         </span>
                         {[
-                          { key: 'records', label: 'SR/FR' },
+                          { key: 'schoolRecord', label: 'SR' },
+                          { key: 'freshmanRecord', label: 'FR' },
                           { key: 'top10', label: 'Top 10' },
                           { key: 'pr', label: 'PR' },
                           { key: 'sb', label: 'SB' },
