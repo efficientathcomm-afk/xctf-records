@@ -1481,6 +1481,7 @@ function SortableHeader({ label, sortKey, sortConfig, onToggle, className = '' }
 // ============================================================================
 export default function App() {
   const [authUser, setAuthUser] = useState(null);
+  const [activeSection, setActiveSection] = useState('home'); // 'home' | 'history' | 'records' | 'inmeet' | 'postmeet'
   const [performances, setPerformances] = useState([]);
   const [rosterOverrides, setRosterOverrides] = useState({});
   const [eventsCatalog, setEventsCatalog] = useState(INITIAL_EVENTS_CATALOG);
@@ -1500,12 +1501,9 @@ export default function App() {
   const [cloudStatus, setCloudStatus] = useState('syncing');
   const [cloudSourceDetail, setCloudSourceDetail] = useState('Connecting to xctf-records...');
 
-  // Top-level Navigation ('home' | 'history' | 'records' | 'inmeet' | 'postmeet')
-  const [activeSection, setActiveSection] = useState('home');
-
   // Section 1: Master Data State
-  const [historyTab, setHistoryTab] = useState('import');
-  const [importMode, setImportMode] = useState('sheets');
+  const [historyTab, setHistoryTab] = useState('import'); // 'import' | 'roster' | 'competitions' | 'events' | 'committed'
+  const [importMode, setImportMode] = useState('sheets'); // 'sheets' | 'pretfrrs'
   const [nonTradOnlyImport, setNonTradOnlyImport] = useState(false);
   const [sheetsPasteText, setSheetsPasteText] = useState('');
   const [preTfrrsGender, setPreTfrrsGender] = useState('M');
@@ -1523,17 +1521,51 @@ export default function App() {
   const [rosterSort, setRosterSort] = useState({ key: 'name', dir: 'asc' });
   const [rosterPage, setRosterPage] = useState(1);
   const [editingRosterId, setEditingRosterId] = useState(null);
-  const [editRosterDraft, setEditRosterDraft] = useState({ name: '', gender: 'M', isActive: false });
+  const [editRosterDraft, setEditRosterDraft] = useState({
+    name: '',
+    gender: 'M',
+    isActive: false,
+    aliasesText: ''
+  });
   const [mergingRosterId, setMergingRosterId] = useState(null);
   const [mergeTargetAthleteId, setMergeTargetAthleteId] = useState('');
   const [mergingInProgress, setMergingInProgress] = useState(false);
 
+  // Normalize seasonLabel from date + seasonType (fixes "5/2/2026 Outdoor" -> "2026 Outdoor")
+  function normalizeSeasonLabelFromDate(meetDate, seasonType, fallbackLabel = '') {
+    const yrMatch = String(meetDate || fallbackLabel || '').match(/\b(19\d{2}|20\d{2})\b/);
+    let yr = yrMatch ? parseInt(yrMatch[1], 10) : null;
+    if (!yr) return fallbackLabel || '';
+    const mMatch = String(meetDate || '').match(/^(?:12\/|dec)/i);
+    if (seasonType === 'INDOOR' && mMatch) yr += 1;
+    const suffix =
+      seasonType === 'INDOOR' ? 'Indoor' : seasonType === 'XC' ? 'Cross Country' : 'Outdoor';
+    return `${yr} ${suffix}`;
+  }
+
+  // Derive normalized meet series (strips leading year like "2024 Paul Short Run" -> "Paul Short Run")
+  function deriveMeetSeriesName(rawMeetName) {
+    return String(rawMeetName || '')
+      .replace(/^\b(?:19|20)\d{2}\b\s*[-–:]?\s*/i, '')
+      .replace(/\s+\b(?:19|20)\d{2}\b$/i, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
   const [compSearch, setCompSearch] = useState('');
   const [compSeasonFilter, setCompSeasonFilter] = useState('ALL');
+  const [compMissingLocationOnly, setCompMissingLocationOnly] = useState(false);
   const [compSort, setCompSort] = useState({ key: 'meetDate', dir: 'desc' });
   const [compPage, setCompPage] = useState(1);
   const [editingCompKey, setEditingCompKey] = useState(null);
-  const [editCompDraft, setEditCompDraft] = useState({ meetName: '', meetDate: '', seasonType: 'OUTDOOR', aliasesText: '' });
+  const [editCompDraft, setEditCompDraft] = useState({
+    meetName: '',
+    location: '',
+    meetDate: '',
+    seasonType: 'OUTDOOR',
+    aliasesText: ''
+  });
+  const [compMetadataMap, setCompMetadataMap] = useState({});
 
   const [eventsTabGender, setEventsTabGender] = useState('M');
   const [eventsTabSeason, setEventsTabSeason] = useState('OUTDOOR');
@@ -1561,7 +1593,13 @@ export default function App() {
   const [currentSeasonOnly, setCurrentSeasonOnly] = useState(false);
   const [topLimit, setTopLimit] = useState(10);
   const [copiedHtml, setCopiedHtml] = useState(false);
-  const [recordsViewMode, setRecordsViewMode] = useState('leaderboard'); // 'leaderboard' | 'seasonExport'
+  const [recordsViewMode, setRecordsViewMode] = useState('leaderboard'); // 'leaderboard' | 'courseSeries' | 'seasonExport'
+  const [courseFilterMode, setCourseFilterMode] = useState('LOCATION'); // 'LOCATION' | 'SERIES'
+  const [selectedCourseOrSeries, setSelectedCourseOrSeries] = useState('');
+  const [courseGenderFilter, setCourseGenderFilter] = useState('M');
+  const [courseEventId, setCourseEventId] = useState('XC_8K');
+  const [courseScope, setCourseScope] = useState('PERFORMERS');
+  const [copiedCourseHtml, setCopiedCourseHtml] = useState(false);
   const [selectedExportSeason, setSelectedExportSeason] = useState('');
   const [exportGenderFilter, setExportGenderFilter] = useState('ALL');
   const [copiedSeasonExport, setCopiedSeasonExport] = useState(false);
@@ -1778,6 +1816,20 @@ export default function App() {
         });
       }
       setRosterOverrides(overrides);
+
+      const loadedCompMeta = {};
+      if (compSnap && !compSnap.empty) {
+        compSnap.forEach((d) => {
+          const data = d.data() || {};
+          if (data.meetName) {
+            const k = `${String(data.meetName).trim()}|${String(data.meetDate || '').trim()}|${String(
+              data.seasonType || 'OUTDOOR'
+            ).trim()}`;
+            loadedCompMeta[k] = data;
+          }
+        });
+      }
+      setCompMetadataMap(loadedCompMeta);
 
       const loadedNameAliases = {};
       const loadedEventAliases = {};
@@ -2116,15 +2168,31 @@ export default function App() {
       const seasonType = String(p.seasonType || 'OUTDOOR').trim();
       if (!meetName) return;
       const key = `${meetName}|${meetDate}|${seasonType}`;
+      const meta = compMetadataMap[key] || {};
+      const location = String(p.location || meta.location || '').trim();
       if (!byKey.has(key)) {
-        byKey.set(key, { key, meetName, meetDate, seasonType });
+        byKey.set(key, {
+          key,
+          meetName,
+          location,
+          meetDate,
+          seasonType,
+          markCount: 1,
+          aliases: Array.isArray(meta.aliases) ? meta.aliases : []
+        });
+      } else {
+        const prev = byKey.get(key);
+        prev.markCount += 1;
+        if (!prev.location && location) prev.location = location;
       }
     });
     const list = Array.from(byKey.values()).filter((m) => {
       if (compSeasonFilter !== 'ALL' && m.seasonType !== compSeasonFilter) return false;
+      if (compMissingLocationOnly && m.location) return false;
       if (
         q &&
         !m.meetName.toLowerCase().includes(q) &&
+        !m.location.toLowerCase().includes(q) &&
         !m.meetDate.toLowerCase().includes(q)
       ) {
         return false;
@@ -2142,12 +2210,18 @@ export default function App() {
         }
         return mult * a.meetDate.localeCompare(b.meetDate);
       }
+      if (compSort.key === 'location') {
+        return mult * a.location.localeCompare(b.location);
+      }
       if (compSort.key === 'seasonType') {
         return mult * a.seasonType.localeCompare(b.seasonType);
       }
+      if (compSort.key === 'markCount') {
+        return mult * (a.markCount - b.markCount);
+      }
       return mult * a.meetName.localeCompare(b.meetName);
     });
-  }, [effectivePerformances, compSearch, compSeasonFilter, compSort]);
+  }, [effectivePerformances, compMetadataMap, compSearch, compSeasonFilter, compMissingLocationOnly, compSort]);
 
   const sortedMasterEvents = useMemo(() => {
     const list = eventsCatalog.filter(
@@ -2156,20 +2230,20 @@ export default function App() {
     if (eventsSort.key === 'default') return list;
     const mult = eventsSort.dir === 'asc' ? 1 : -1;
     return [...list].sort((a, b) => {
+      if (eventsSort.key === 'name') {
+        return mult * a.name.localeCompare(b.name);
+      }
       if (eventsSort.key === 'category') {
-        return mult * String(a.category || '').localeCompare(String(b.category || ''));
+        return mult * a.category.localeCompare(b.category);
       }
       if (eventsSort.key === 'ccStandard') {
-        const va = Number(a.ccStandard || 0);
-        const vb = Number(b.ccStandard || 0);
+        const va = Number.isFinite(Number(a.ccStandard)) ? Number(a.ccStandard) : 999999;
+        const vb = Number.isFinite(Number(b.ccStandard)) ? Number(b.ccStandard) : 999999;
         return mult * (va - vb);
       }
-      return mult * String(a.name || '').localeCompare(String(b.name || ''));
+      return 0;
     });
   }, [eventsCatalog, eventsTabGender, eventsTabSeason, eventsSort]);
-
-  // ==========================================================================
-  // SECTION 1 ACTIONS: ROSTER TOGGLE, INLINE CRUD, DUPLICATE SCANNER
   // ==========================================================================
   async function handleToggleRosterActive(athlete) {
     const nextActive = !athlete.isActive;
@@ -2437,33 +2511,74 @@ export default function App() {
   async function handleSaveMasterCompetitionEdit(comp) {
     const nextName = String(editCompDraft.canonicalName || editCompDraft.meetName || '').trim();
     if (!nextName) return;
+    const nextLocation = String(editCompDraft.location ?? comp.location ?? '').trim();
     const nextDate = String(editCompDraft.meetDate || comp.meetDate || '').trim();
     const nextSeason = editCompDraft.seasonType || comp.seasonType;
     const aliases = String(editCompDraft.aliasesText || '')
       .split(/[;\n]+/)
       .map((s) => s.trim())
       .filter(Boolean);
-    const compDocId = `${nextName}|${nextDate}|${nextSeason}`.replace(/[\/\\#?[\]]/g, '_');
+    const oldCompDocId = comp.key.replace(/[\/\\#?[\]]/g, '_');
+    const nextCompKey = `${nextName}|${nextDate}|${nextSeason}`;
+    const compDocId = nextCompKey.replace(/[\/\\#?[\]]/g, '_');
 
-    const matching = performances.filter(
-      (p) =>
-        String(p.meetName || '').trim() === comp.meetName &&
-        String(p.meetDate || '').trim() === comp.meetDate &&
-        String(p.seasonType || '').trim() === comp.seasonType
-    );
-    const nextPerformances = performances.map((p) =>
-      matching.some((m) => m.id === p.id)
-        ? { ...p, meetName: nextName, meetDate: nextDate, seasonType: nextSeason }
-        : p
-    );
+    const aliasLowerSet = new Set([
+      comp.meetName.toLowerCase(),
+      ...aliases.map((a) => a.toLowerCase())
+    ]);
+
+    const matching = performances.filter((p) => {
+      const pMeet = String(p.meetName || '').trim();
+      const pDate = String(p.meetDate || '').trim();
+      const pSeason = String(p.seasonType || '').trim();
+      const exactKeyMatch =
+        pMeet === comp.meetName && pDate === comp.meetDate && pSeason === comp.seasonType;
+      const aliasDateMatch =
+        aliases.length > 0 &&
+        aliasLowerSet.has(pMeet.toLowerCase()) &&
+        pDate === comp.meetDate &&
+        pSeason === comp.seasonType;
+      return exactKeyMatch || aliasDateMatch;
+    });
+
+    const nextPerformances = performances.map((p) => {
+      if (!matching.some((m) => m.id === p.id)) return p;
+      const cleanSeasonLabel = normalizeSeasonLabelFromDate(nextDate, nextSeason, p.seasonLabel);
+      return {
+        ...p,
+        meetName: nextName,
+        location: nextLocation,
+        meetDate: nextDate,
+        seasonType: nextSeason,
+        seasonLabel: cleanSeasonLabel
+      };
+    });
+
+    setCompMetadataMap((prev) => {
+      const updated = { ...prev };
+      if (comp.key !== nextCompKey) delete updated[comp.key];
+      updated[nextCompKey] = {
+        meetName: nextName,
+        location: nextLocation,
+        meetDate: nextDate,
+        seasonType: nextSeason,
+        aliases
+      };
+      return updated;
+    });
+
     setPerformances(nextPerformances);
     setEditingCompKey(null);
     setCloudStatus('syncing');
     try {
+      if (oldCompDocId !== compDocId) {
+        await deleteDoc(doc(db, COMP_COLLECTION, oldCompDocId)).catch(() => {});
+      }
       await setDoc(
         doc(db, COMP_COLLECTION, compDocId),
         {
           meetName: nextName,
+          location: nextLocation,
           meetDate: nextDate,
           seasonType: nextSeason,
           aliases
@@ -2890,16 +3005,24 @@ export default function App() {
         currentYear: CURRENT_SEASON_YEAR,
         limit: topLimit
       }),
-    [effectivePerformances, activeEventMeta, scope, windLegalOnly, currentSeasonOnly, topLimit]
+    [
+      effectivePerformances,
+      activeEventMeta,
+      scope,
+      windLegalOnly,
+      currentSeasonOnly,
+      topLimit
+    ]
   );
 
-  // Available season labels (e.g. "2026 Indoor", "2026 Outdoor", "2025 Cross Country") for Season Bests Export
+  // Available season labels (normalized so "5/2/2026 Outdoor" merges cleanly into "2026 Outdoor")
   const availableSeasonLabels = useMemo(() => {
     const counts = new Map();
     effectivePerformances.forEach((p) => {
-      const lbl = String(p.seasonLabel || '').trim();
-      if (!lbl) return;
-      counts.set(lbl, (counts.get(lbl) || 0) + 1);
+      const rawLbl = String(p.seasonLabel || '').trim();
+      const normLbl = normalizeSeasonLabelFromDate(p.meetDate, p.seasonType, rawLbl) || rawLbl;
+      if (!normLbl) return;
+      counts.set(normLbl, (counts.get(normLbl) || 0) + 1);
     });
     const seasonRank = (lbl) => {
       const yrMatch = lbl.match(/\b(19\d{2}|20\d{2})\b/);
@@ -2924,7 +3047,10 @@ export default function App() {
     eventsCatalog.forEach((ev) => eventMetaMap.set(`${ev.gender}|${ev.eventId}`, ev));
 
     const seasonMarks = effectivePerformances.filter((p) => {
-      if (String(p.seasonLabel || '').trim() !== targetSeason) return false;
+      const normLbl =
+        normalizeSeasonLabelFromDate(p.meetDate, p.seasonType, p.seasonLabel) ||
+        String(p.seasonLabel || '').trim();
+      if (normLbl !== targetSeason) return false;
       if (exportGenderFilter !== 'ALL' && p.gender !== exportGenderFilter) return false;
       if (windLegalOnly && p.isWindAided) return false;
       return Number.isFinite(Number(p.sortValue)) && Number(p.sortValue) > 0;
@@ -3017,10 +3143,175 @@ export default function App() {
     URL.revokeObjectURL(url);
   }
 
+  // Course / Meet-Series Top-20 Lists (e.g. XC Course Top 20 or Centennial Conference Top 20)
+  const availableCoursesAndSeries = useMemo(() => {
+    const locationCounts = new Map();
+    const seriesCounts = new Map();
+
+    effectivePerformances.forEach((p) => {
+      const compKey = `${String(p.meetName || '').trim()}|${String(p.meetDate || '').trim()}|${String(
+        p.seasonType || 'OUTDOOR'
+      ).trim()}`;
+      const loc = String(p.location || compMetadataMap[compKey]?.location || '').trim();
+      if (loc) {
+        locationCounts.set(loc, (locationCounts.get(loc) || 0) + 1);
+      }
+      const series = deriveMeetSeriesName(p.meetName);
+      if (series) {
+        seriesCounts.set(series, (seriesCounts.get(series) || 0) + 1);
+      }
+    });
+
+    const locations = Array.from(locationCounts.entries())
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .map(([name, count]) => ({ name, count }));
+
+    const seriesList = Array.from(seriesCounts.entries())
+      .filter(([, count]) => count >= 2)
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .map(([name, count]) => ({ name, count }));
+
+    return { locations, seriesList };
+  }, [effectivePerformances, compMetadataMap]);
+
+  useEffect(() => {
+    const options =
+      courseFilterMode === 'LOCATION'
+        ? availableCoursesAndSeries.locations
+        : availableCoursesAndSeries.seriesList;
+    if (options.length > 0 && !options.some((o) => o.name === selectedCourseOrSeries)) {
+      setSelectedCourseOrSeries(options[0].name);
+    } else if (options.length === 0 && selectedCourseOrSeries !== '') {
+      setSelectedCourseOrSeries('');
+    }
+  }, [courseFilterMode, availableCoursesAndSeries, selectedCourseOrSeries]);
+
+  const courseSeriesEventOptions = useMemo(() => {
+    if (!selectedCourseOrSeries) {
+      return eventsCatalog.filter((ev) => ev.gender === courseGenderFilter);
+    }
+    const matchingPerfEventIds = new Set();
+    effectivePerformances.forEach((p) => {
+      if (p.gender !== courseGenderFilter) return;
+      const compKey = `${String(p.meetName || '').trim()}|${String(p.meetDate || '').trim()}|${String(
+        p.seasonType || 'OUTDOOR'
+      ).trim()}`;
+      const loc = String(p.location || compMetadataMap[compKey]?.location || '').trim();
+      const series = deriveMeetSeriesName(p.meetName);
+      const matchesTarget =
+        courseFilterMode === 'LOCATION'
+          ? loc === selectedCourseOrSeries
+          : series === selectedCourseOrSeries;
+      if (matchesTarget && p.eventId) {
+        matchingPerfEventIds.add(p.eventId);
+      }
+    });
+
+    const filtered = eventsCatalog.filter(
+      (ev) => ev.gender === courseGenderFilter && matchingPerfEventIds.has(ev.eventId)
+    );
+    return filtered.length > 0
+      ? filtered
+      : eventsCatalog.filter((ev) => ev.gender === courseGenderFilter);
+  }, [
+    selectedCourseOrSeries,
+    courseFilterMode,
+    courseGenderFilter,
+    effectivePerformances,
+    compMetadataMap,
+    eventsCatalog
+  ]);
+
+  useEffect(() => {
+    if (
+      courseSeriesEventOptions.length > 0 &&
+      !courseSeriesEventOptions.some((ev) => ev.eventId === courseEventId)
+    ) {
+      const preferredXc = courseSeriesEventOptions.find((ev) =>
+        courseGenderFilter === 'W' ? ev.eventId === 'XC_6K' : ev.eventId === 'XC_8K'
+      );
+      setCourseEventId(preferredXc ? preferredXc.eventId : courseSeriesEventOptions[0].eventId);
+    }
+  }, [courseSeriesEventOptions, courseEventId, courseGenderFilter]);
+
+  const courseSeriesTop20 = useMemo(() => {
+    if (!selectedCourseOrSeries) return { rows: [], eventMeta: null, totalPoolCount: 0 };
+    const eventMeta =
+      eventsCatalog.find(
+        (ev) => ev.gender === courseGenderFilter && ev.eventId === courseEventId
+      ) || courseSeriesEventOptions[0];
+    if (!eventMeta) return { rows: [], eventMeta: null, totalPoolCount: 0 };
+
+    const matchingPool = effectivePerformances.filter((p) => {
+      const compKey = `${String(p.meetName || '').trim()}|${String(p.meetDate || '').trim()}|${String(
+        p.seasonType || 'OUTDOOR'
+      ).trim()}`;
+      const loc = String(p.location || compMetadataMap[compKey]?.location || '').trim();
+      const series = deriveMeetSeriesName(p.meetName);
+      const matchesTarget =
+        courseFilterMode === 'LOCATION'
+          ? loc === selectedCourseOrSeries
+          : series === selectedCourseOrSeries;
+      return matchesTarget;
+    });
+
+    const book = computeRecordBook({
+      performances: matchingPool,
+      eventMeta,
+      scope: courseScope,
+      windLegalOnly,
+      currentSeasonOnly: false,
+      currentYear: CURRENT_SEASON_YEAR,
+      limit: 20
+    });
+
+    return {
+      rows: book.rows,
+      eventMeta,
+      totalPoolCount: matchingPool.filter(
+        (p) => p.gender === courseGenderFilter && p.eventId === eventMeta.eventId
+      ).length
+    };
+  }, [
+    selectedCourseOrSeries,
+    courseFilterMode,
+    courseGenderFilter,
+    courseEventId,
+    courseSeriesEventOptions,
+    courseScope,
+    windLegalOnly,
+    effectivePerformances,
+    compMetadataMap,
+    eventsCatalog
+  ]);
+
+  function handleCopyCourseSeriesHtml() {
+    if (courseSeriesTop20.rows.length === 0) return;
+    const title = `${courseGenderFilter === 'M' ? "Men's" : "Women's"} ${
+      courseSeriesTop20.eventMeta?.name || ''
+    } — ${selectedCourseOrSeries} All-Time Top ${courseSeriesTop20.rows.length}`;
+    const htmlRows = courseSeriesTop20.rows
+      .map(
+        (r) =>
+          `<tr><td>${r.rankLabel}</td><td>${r.name}</td><td>${r.markDisplay}${
+            r.secondaryDisplay ? ` (${r.secondaryDisplay})` : ''
+          }</td><td>${r.meetName}</td><td>${r.meetDate}</td></tr>`
+      )
+      .join('\n');
+    const snippet = `<h3>${title}</h3>\n<table>\n<thead><tr><th>Rank</th><th>Athlete</th><th>Mark</th><th>Meet</th><th>Date</th></tr></thead>\n<tbody>\n${htmlRows}\n</tbody>\n</table>`;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(snippet).catch(() => {});
+    }
+    setCopiedCourseHtml(true);
+    setTimeout(() => setCopiedCourseHtml(false), 2000);
+  }
+
   function handleCopySidearmHtml() {
-    const top10 = rows.slice(0, 10);
-    const title = `${gender === 'M' ? "Men's" : "Women's"} ${season} ${activeEventMeta?.name || ''} — All-Time Top 10`;
-    const htmlRows = top10
+    if (rows.length === 0) return;
+    const title = `${gender === 'M' ? "Men's" : "Women's"} ${season} ${
+      activeEventMeta?.name || ''
+    } — All-Time Top ${rows.length}`;
+    const htmlRows = rows
       .map(
         (r) =>
           `<tr><td>${r.rankLabel}</td><td>${r.name}</td><td>${r.markDisplay}${
@@ -5414,7 +5705,7 @@ ${legRowsHtml}
             {historyTab === 'competitions' && (
               <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50/70 p-4">
-                  <div className="relative w-full sm:w-72">
+                  <div className="relative w-full sm:w-80">
                     <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
                     <input
                       type="text"
@@ -5423,25 +5714,40 @@ ${legRowsHtml}
                         setCompSearch(e.target.value);
                         setCompPage(1);
                       }}
-                      placeholder="Filter competitions by name or date..."
+                      placeholder="Filter by meet name, course/location, or date..."
                       className="w-full rounded-lg border border-slate-300 bg-white py-1.5 pl-8 pr-3 text-xs text-slate-900 focus:border-[#002F6C] focus:outline-none"
                     />
                   </div>
-                  <div className="inline-flex rounded-lg bg-slate-200/70 p-0.5 text-xs">
-                    {['ALL', 'INDOOR', 'OUTDOOR', 'XC'].map((s) => (
-                      <button
-                        key={s}
-                        onClick={() => {
-                          setCompSeasonFilter(s);
-                          setCompPage(1);
-                        }}
-                        className={`rounded-md px-2.5 py-1 font-bold ${
-                          compSeasonFilter === s ? 'bg-[#002F6C] text-white' : 'text-slate-600'
-                        }`}
-                      >
-                        {s}
-                      </button>
-                    ))}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="inline-flex rounded-lg bg-slate-200/70 p-0.5 text-xs">
+                      {['ALL', 'INDOOR', 'OUTDOOR', 'XC'].map((s) => (
+                        <button
+                          key={s}
+                          onClick={() => {
+                            setCompSeasonFilter(s);
+                            setCompPage(1);
+                          }}
+                          className={`rounded-md px-2.5 py-1 font-bold ${
+                            compSeasonFilter === s ? 'bg-[#002F6C] text-white' : 'text-slate-600'
+                          }`}
+                        >
+                          {s}
+                        </button>
+                      ))}
+                    </div>
+                    <button
+                      onClick={() => {
+                        setCompMissingLocationOnly((v) => !v);
+                        setCompPage(1);
+                      }}
+                      className={`rounded-lg border px-3 py-1.5 text-xs font-bold ${
+                        compMissingLocationOnly
+                          ? 'border-amber-400 bg-amber-100 text-amber-900'
+                          : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50'
+                      }`}
+                    >
+                      Missing Location
+                    </button>
                   </div>
                 </div>
 
@@ -5452,6 +5758,15 @@ ${legRowsHtml}
                         <SortableHeader
                           label="Competition"
                           sortKey="meetName"
+                          sortConfig={compSort}
+                          onToggle={(k) => {
+                            setCompSort((prev) => toggleSortConfig(prev, k));
+                            setCompPage(1);
+                          }}
+                        />
+                        <SortableHeader
+                          label="Location / Course"
+                          sortKey="location"
                           sortConfig={compSort}
                           onToggle={(k) => {
                             setCompSort((prev) => toggleSortConfig(prev, k));
@@ -5470,6 +5785,15 @@ ${legRowsHtml}
                         <SortableHeader
                           label="Season"
                           sortKey="seasonType"
+                          sortConfig={compSort}
+                          onToggle={(k) => {
+                            setCompSort((prev) => toggleSortConfig(prev, k));
+                            setCompPage(1);
+                          }}
+                        />
+                        <SortableHeader
+                          label="Marks"
+                          sortKey="markCount"
                           sortConfig={compSort}
                           onToggle={(k) => {
                             setCompSort((prev) => toggleSortConfig(prev, k));
@@ -5503,6 +5827,25 @@ ${legRowsHtml}
                                 comp.meetName
                               )}
                             </td>
+                            <td className="px-4 py-2.5">
+                              {isEditing ? (
+                                <input
+                                  type="text"
+                                  value={editCompDraft.location ?? ''}
+                                  onChange={(e) =>
+                                    setEditCompDraft((d) => ({ ...d, location: e.target.value }))
+                                  }
+                                  placeholder="e.g., Big Spring HS / Goodman Campus"
+                                  className="w-48 rounded border border-slate-300 bg-white px-2 py-1 text-xs font-semibold text-slate-800"
+                                />
+                              ) : comp.location ? (
+                                <span className="inline-flex items-center rounded-md bg-cyan-50 px-2 py-0.5 text-[11px] font-bold text-cyan-900 ring-1 ring-cyan-200/80">
+                                  {comp.location}
+                                </span>
+                              ) : (
+                                <span className="italic text-slate-400">Unassigned</span>
+                              )}
+                            </td>
                             <td className="px-4 py-2.5 font-mono text-slate-600">
                               {isEditing ? (
                                 <input
@@ -5534,6 +5877,9 @@ ${legRowsHtml}
                                 comp.seasonType
                               )}
                             </td>
+                            <td className="px-4 py-2.5 font-mono text-[11px] font-bold text-slate-500">
+                              {comp.markCount}
+                            </td>
                             <td className="px-4 py-2.5">
                               {isEditing ? (
                                 <input
@@ -5545,6 +5891,17 @@ ${legRowsHtml}
                                   placeholder="Semicolon-separated meet aliases..."
                                   className="w-full max-w-xs rounded border border-slate-300 bg-white px-2 py-1 text-xs"
                                 />
+                              ) : comp.aliases && comp.aliases.length > 0 ? (
+                                <div className="flex flex-wrap gap-1">
+                                  {comp.aliases.map((al) => (
+                                    <span
+                                      key={al}
+                                      className="rounded bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700"
+                                    >
+                                      {al}
+                                    </span>
+                                  ))}
+                                </div>
                               ) : (
                                 <span className="italic text-slate-400">None</span>
                               )}
@@ -5574,11 +5931,13 @@ ${legRowsHtml}
                                         setEditCompDraft({
                                           canonicalName: comp.meetName,
                                           meetName: comp.meetName,
+                                          location: comp.location || '',
                                           meetDate: comp.meetDate,
                                           seasonType: comp.seasonType,
-                                          aliasesText: ''
+                                          aliasesText: (comp.aliases || []).join('; ')
                                         });
                                       }}
+                                      title="Normalize meet name, add course/location, & cascade to DB"
                                       className="rounded p-1.5 text-slate-500 hover:bg-slate-100 hover:text-[#002F6C]"
                                     >
                                       <Edit3 className="h-3.5 w-3.5" />
@@ -6417,6 +6776,16 @@ ${legRowsHtml}
                     All-Time Top 10
                   </button>
                   <button
+                    onClick={() => setRecordsViewMode('courseSeries')}
+                    className={`rounded-md px-3 py-1.5 text-xs font-extrabold transition ${
+                      recordsViewMode === 'courseSeries'
+                        ? 'bg-slate-900 text-white shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Course / Series Top 20
+                  </button>
+                  <button
                     onClick={() => setRecordsViewMode('seasonExport')}
                     className={`rounded-md px-3 py-1.5 text-xs font-extrabold transition ${
                       recordsViewMode === 'seasonExport'
@@ -6472,6 +6841,84 @@ ${legRowsHtml}
                       ))}
                     </div>
                   </>
+                ) : recordsViewMode === 'courseSeries' ? (
+                  <>
+                    <div className="inline-flex rounded-lg bg-slate-100 p-1">
+                      {[
+                        { id: 'LOCATION', label: 'By Course / Venue' },
+                        { id: 'SERIES', label: 'By Meet Series' }
+                      ].map((mode) => (
+                        <button
+                          key={mode.id}
+                          onClick={() => setCourseFilterMode(mode.id)}
+                          className={`rounded-md px-3 py-1.5 text-xs font-bold transition ${
+                            courseFilterMode === mode.id
+                              ? 'bg-[#E87722] text-white shadow-xs'
+                              : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          {mode.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <select
+                      value={selectedCourseOrSeries}
+                      onChange={(e) => setSelectedCourseOrSeries(e.target.value)}
+                      className="max-w-xs rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-extrabold text-[#002F6C] focus:border-[#002F6C] focus:bg-white focus:outline-none"
+                    >
+                      {(courseFilterMode === 'LOCATION'
+                        ? availableCoursesAndSeries.locations
+                        : availableCoursesAndSeries.seriesList
+                      ).length === 0 ? (
+                        <option value="">
+                          {courseFilterMode === 'LOCATION'
+                            ? 'No locations saved yet (add in Master Data → Competitions)'
+                            : 'No meet series available'}
+                        </option>
+                      ) : (
+                        (courseFilterMode === 'LOCATION'
+                          ? availableCoursesAndSeries.locations
+                          : availableCoursesAndSeries.seriesList
+                        ).map((item) => (
+                          <option key={item.name} value={item.name}>
+                            {item.name} ({item.count})
+                          </option>
+                        ))
+                      )}
+                    </select>
+
+                    <div className="inline-flex rounded-lg bg-slate-100 p-1">
+                      {[
+                        { id: 'M', label: "Men's" },
+                        { id: 'W', label: "Women's" }
+                      ].map((g) => (
+                        <button
+                          key={g.id}
+                          onClick={() => setCourseGenderFilter(g.id)}
+                          className={`rounded-md px-3 py-1.5 text-xs font-bold transition ${
+                            courseGenderFilter === g.id
+                              ? 'bg-[#002F6C] text-white shadow-xs'
+                              : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          {g.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <select
+                      value={courseEventId}
+                      onChange={(e) => setCourseEventId(e.target.value)}
+                      className="rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-800 focus:border-[#002F6C] focus:bg-white focus:outline-none"
+                    >
+                      {courseSeriesEventOptions.map((ev) => (
+                        <option key={`${ev.season}-${ev.eventId}`} value={ev.eventId}>
+                          {ev.season} • {ev.name}
+                        </option>
+                      ))}
+                    </select>
+                  </>
                 ) : (
                   <>
                     <select
@@ -6510,24 +6957,32 @@ ${legRowsHtml}
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
-                {recordsViewMode === 'leaderboard' && (
+                {(recordsViewMode === 'leaderboard' || recordsViewMode === 'courseSeries') && (
                   <div className="inline-flex rounded-lg bg-slate-100 p-1">
                     {[
                       { id: 'PERFORMERS', label: 'Top Performers' },
                       { id: 'PERFORMANCES', label: 'Top Performances' }
-                    ].map((sc) => (
-                      <button
-                        key={sc.id}
-                        onClick={() => setScope(sc.id)}
-                        className={`rounded-md px-3 py-1.5 text-xs font-bold transition ${
-                          scope === sc.id
-                            ? 'bg-white text-[#002F6C] shadow-xs'
-                            : 'text-slate-600 hover:text-slate-900'
-                        }`}
-                      >
-                        {sc.label}
-                      </button>
-                    ))}
+                    ].map((sc) => {
+                      const activeSc =
+                        recordsViewMode === 'leaderboard' ? scope === sc.id : courseScope === sc.id;
+                      return (
+                        <button
+                          key={sc.id}
+                          onClick={() =>
+                            recordsViewMode === 'leaderboard'
+                              ? setScope(sc.id)
+                              : setCourseScope(sc.id)
+                          }
+                          className={`rounded-md px-3 py-1.5 text-xs font-bold transition ${
+                            activeSc
+                              ? 'bg-white text-[#002F6C] shadow-xs'
+                              : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          {sc.label}
+                        </button>
+                      );
+                    })}
                   </div>
                 )}
 
@@ -6559,16 +7014,132 @@ ${legRowsHtml}
               </div>
             </div>
 
-            {recordsViewMode === 'seasonExport' ? (
+            {recordsViewMode === 'courseSeries' ? (
               <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50/80 px-5 py-3.5">
                   <div>
                     <h3 className="text-sm font-extrabold text-[#002F6C]">
-                      Athlete-by-Athlete Season Bests — {selectedExportSeason}
+                      {selectedCourseOrSeries
+                        ? `${courseGenderFilter === 'M' ? "Men's" : "Women's"} ${
+                            courseSeriesTop20.eventMeta?.name || ''
+                          } — ${selectedCourseOrSeries} Top 20`
+                        : 'Course / Meet Series Top 20'}
+                    </h3>
+                    <p className="text-[11px] text-slate-500">
+                      {selectedCourseOrSeries
+                        ? `${courseSeriesTop20.totalPoolCount} total Gettysburg marks on file for this ${
+                            courseFilterMode === 'LOCATION' ? 'course / venue' : 'meet series'
+                          }`
+                        : 'Assign locations to competitions in Section 1 → Competitions to build XC course leaderboards'}
+                    </p>
+                  </div>
+
+                  {courseSeriesTop20.rows.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleCopyCourseSeriesHtml}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 shadow-2xs hover:bg-slate-50"
+                    >
+                      {copiedCourseHtml ? (
+                        <Check className="h-3.5 w-3.5 text-emerald-600" />
+                      ) : (
+                        <Copy className="h-3.5 w-3.5 text-[#002F6C]" />
+                      )}
+                      {copiedCourseHtml ? 'Copied HTML!' : 'Copy Sidearm Top 20 HTML'}
+                    </button>
+                  )}
+                </div>
+
+                {courseSeriesTop20.rows.length === 0 ? (
+                  <div className="p-10 text-center text-xs text-slate-500">
+                    {courseFilterMode === 'LOCATION' && availableCoursesAndSeries.locations.length === 0 ? (
+                      <span>
+                        No course or venue locations have been assigned yet. Go to{' '}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActiveSection('history');
+                            setHistoryTab('competitions');
+                          }}
+                          className="font-extrabold text-[#002F6C] underline hover:text-[#E87722]"
+                        >
+                          Section 1 → Competitions
+                        </button>{' '}
+                        to tag meets with a Location / Course (e.g., <em>Big Spring HS</em>,{' '}
+                        <em>Goodman Campus</em>).
+                      </span>
+                    ) : (
+                      'No marks found for this event at the selected course or meet series.'
+                    )}
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                        <tr>
+                          <th className="px-4 py-2.5">Rank</th>
+                          <th className="px-4 py-2.5">Athlete</th>
+                          <th className="px-4 py-2.5">Mark</th>
+                          <th className="px-4 py-2.5">Competition</th>
+                          <th className="px-4 py-2.5">Date</th>
+                          <th className="px-4 py-2.5">Place</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {courseSeriesTop20.rows.map((row, idx) => (
+                          <tr
+                            key={`${row.id || idx}`}
+                            className="transition hover:bg-orange-50/50"
+                          >
+                            <td className="px-4 py-2.5 font-mono font-extrabold text-slate-700">
+                              {row.rankNum === 1 ? (
+                                <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-[#E87722] text-[11px] font-black text-white">
+                                  {row.rankLabel}
+                                </span>
+                              ) : (
+                                row.rankLabel
+                              )}
+                            </td>
+                            <td className="px-4 py-2.5">
+                              <button
+                                onClick={() => setSelectedAthlete(row)}
+                                className="font-bold text-[#002F6C] hover:text-[#E87722] hover:underline"
+                              >
+                                {row.name}
+                              </button>
+                            </td>
+                            <td className="px-4 py-2.5 font-mono text-sm font-extrabold text-slate-900">
+                              {row.markDisplay}
+                              {row.secondaryDisplay && (
+                                <span className="ml-1.5 font-sans text-xs font-normal text-slate-500">
+                                  ({row.secondaryDisplay})
+                                </span>
+                              )}
+                            </td>
+                            <td className="px-4 py-2.5 font-medium text-slate-700">
+                              {row.meetName}
+                            </td>
+                            <td className="px-4 py-2.5 text-slate-500">{row.meetDate}</td>
+                            <td className="px-4 py-2.5 font-mono text-slate-600">
+                              {row.place || '—'}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            ) : recordsViewMode === 'seasonExport' ? (
+              <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50/80 px-5 py-3.5">
+                  <div>
+                    <h3 className="text-sm font-extrabold text-[#002F6C]">
+                      {selectedExportSeason || 'Season'} — Athlete-by-Athlete Season Bests
                     </h3>
                     <p className="text-[11px] text-slate-500">
                       {seasonBestsExportData.athleteCount} athletes •{' '}
-                      {seasonBestsExportData.eventMarkCount} event season bests (sorted by last name)
+                      {seasonBestsExportData.eventMarkCount} event season bests
                     </p>
                   </div>
 
@@ -6576,6 +7147,7 @@ ${legRowsHtml}
                     <button
                       type="button"
                       onClick={() => {
+                        if (!seasonBestsExportData.text) return;
                         if (navigator.clipboard && navigator.clipboard.writeText) {
                           navigator.clipboard.writeText(seasonBestsExportData.text).catch(() => {});
                         }
@@ -6583,21 +7155,20 @@ ${legRowsHtml}
                         setTimeout(() => setCopiedSeasonExport(false), 2000);
                       }}
                       disabled={!seasonBestsExportData.text}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-800 shadow-2xs hover:bg-slate-50 disabled:opacity-40"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 shadow-2xs hover:bg-slate-50 disabled:opacity-40"
                     >
                       {copiedSeasonExport ? (
                         <Check className="h-3.5 w-3.5 text-emerald-600" />
                       ) : (
                         <Copy className="h-3.5 w-3.5 text-[#002F6C]" />
                       )}
-                      {copiedSeasonExport ? 'Copied!' : 'Copy All Text'}
+                      {copiedSeasonExport ? 'Copied Text!' : 'Copy All Text'}
                     </button>
-
                     <button
                       type="button"
                       onClick={handleDownloadSeasonBestsTxt}
                       disabled={!seasonBestsExportData.text}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#E87722] px-3.5 py-1.5 text-xs font-extrabold text-white shadow-2xs hover:bg-orange-600 disabled:opacity-40"
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#002F6C] px-3 py-1.5 text-xs font-bold text-white shadow-2xs hover:bg-blue-900 disabled:opacity-40"
                     >
                       <FileText className="h-3.5 w-3.5" />
                       Download .TXT
@@ -6605,334 +7176,290 @@ ${legRowsHtml}
                   </div>
                 </div>
 
-                {seasonBestsExportData.text ? (
-                  <pre className="max-h-[600px] overflow-y-auto whitespace-pre-wrap bg-slate-50 p-5 font-mono text-xs leading-relaxed text-slate-800">
-                    {seasonBestsExportData.text}
-                  </pre>
-                ) : (
-                  <div className="p-10 text-center text-xs text-slate-500">
-                    No marks found for {selectedExportSeason} under the current filters.
-                  </div>
-                )}
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-              <aside className="lg:col-span-3">
-                <div className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xs">
-                  <label className="mb-1.5 block text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
-                    Event Group
-                  </label>
-                  <select
-                    value={category}
-                    onChange={(e) => setCategory(e.target.value)}
-                    className="w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-bold text-slate-800 focus:border-[#002F6C] focus:outline-none"
-                  >
-                    {EVENT_CATEGORIES.map((cat) => (
-                      <option key={cat} value={cat}>
-                        {cat}
-                      </option>
-                    ))}
-                  </select>
-
-                  <div className="mt-3 max-h-[540px] space-y-1 overflow-y-auto pr-1">
-                    {filteredEvents.map((ev) => {
-                      const isSelected = ev.eventId === eventId;
-                      const count = markCountByEventId.get(ev.eventId) || 0;
-                      return (
-                        <button
-                          key={ev.eventId}
-                          onClick={() => setEventId(ev.eventId)}
-                          className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-xs transition ${
-                            isSelected
-                              ? 'bg-[#002F6C] font-bold text-white shadow-xs'
-                              : 'font-medium text-slate-700 hover:bg-slate-100'
-                          }`}
-                        >
-                          <span className="truncate">
-                            {ev.name}
-                            {ev.category === 'Specialty / Non-Standard' && (
-                              <span
-                                className={`ml-1.5 rounded px-1 py-0.5 text-[9px] font-bold uppercase ${
-                                  isSelected
-                                    ? 'bg-white/20 text-orange-200'
-                                    : 'bg-orange-100 text-orange-800'
-                                }`}
-                              >
-                                Spec
-                              </span>
-                            )}
-                          </span>
-                          <span
-                            className={`ml-2 rounded-full px-1.5 py-0.5 font-mono text-[10px] ${
-                              isSelected
-                                ? 'bg-[#E87722] text-white'
-                                : count > 0
-                                ? 'bg-slate-100 text-slate-600'
-                                : 'text-slate-300'
-                            }`}
-                          >
-                            {count}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              </aside>
-
-              <section className="space-y-4 lg:col-span-9">
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                  <div className="rounded-2xl border border-slate-200 border-t-4 border-t-[#002F6C] bg-white p-4 shadow-xs">
-                    <div className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-[#002F6C]">
-                      <Trophy className="h-3.5 w-3.5 text-[#E87722]" /> School Record
-                    </div>
-                    {schoolRecord ? (
-                      <>
-                        <div className="mt-1.5 flex items-baseline gap-2">
-                          <span className="font-mono text-2xl font-black text-slate-900">
-                            {schoolRecord.markDisplay}
-                          </span>
-                          {schoolRecord.secondaryDisplay && (
-                            <span className="text-xs font-medium text-slate-500">
-                              ({schoolRecord.secondaryDisplay})
-                            </span>
-                          )}
-                        </div>
-                        <div className="mt-1 text-xs text-slate-600">
-                          <button
-                            onClick={() => setSelectedAthlete(schoolRecord)}
-                            className="font-bold text-[#002F6C] underline decoration-orange-400 hover:text-[#E87722]"
-                          >
-                            {schoolRecord.name}
-                          </button>{' '}
-                          • {schoolRecord.meetDate}
-                        </div>
-                      </>
-                    ) : (
-                      <div className="mt-2 text-xs text-slate-400">No wind-legal record on file</div>
-                    )}
-                  </div>
-
-                  <div className="rounded-2xl border border-slate-200 border-t-4 border-t-[#E87722] bg-white p-4 shadow-xs">
-                    <div className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-[#E87722]">
-                      <UserCheck className="h-3.5 w-3.5" /> Freshman Record (FR-1)
-                    </div>
-                    {freshmanRecord ? (
-                      <>
-                        <div className="mt-1.5 flex items-baseline gap-2">
-                          <span className="font-mono text-2xl font-black text-slate-900">
-                            {freshmanRecord.markDisplay}
-                          </span>
-                          {freshmanRecord.secondaryDisplay && (
-                            <span className="text-xs font-medium text-slate-500">
-                              ({freshmanRecord.secondaryDisplay})
-                            </span>
-                          )}
-                        </div>
-                        <div className="mt-1 text-xs text-slate-600">
-                          <button
-                            onClick={() => setSelectedAthlete(freshmanRecord)}
-                            className="font-bold text-[#002F6C] underline decoration-orange-400 hover:text-[#E87722]"
-                          >
-                            {freshmanRecord.name}
-                          </button>{' '}
-                          • {freshmanRecord.meetDate}
-                        </div>
-                      </>
-                    ) : (
-                      <div className="mt-2 text-xs text-slate-400">No FR-1 mark recorded yet</div>
-                    )}
-                  </div>
-
-                  <div className="rounded-2xl border border-slate-200 border-t-4 border-t-emerald-600 bg-white p-4 shadow-xs">
-                    <div className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-emerald-700">
-                      <Medal className="h-3.5 w-3.5" /> Centennial Std
-                    </div>
-                    {activeEventMeta?.ccDisplay ? (
-                      <>
-                        <div className="mt-1.5 flex items-baseline gap-2">
-                          <span className="font-mono text-2xl font-black text-slate-900">
-                            {activeEventMeta.ccDisplay}
-                          </span>
-                          <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-700 ring-1 ring-emerald-200">
-                            {ccQualifiersCount} {scope === 'PERFORMERS' ? 'Athletes' : 'Marks'}
-                          </span>
-                        </div>
-                        <div className="mt-1 text-xs text-slate-500">
-                          {activeEventMeta.ncaaNote || 'Centennial Championship Auto Standard'}
-                        </div>
-                      </>
-                    ) : (
-                      <div className="mt-2 text-xs text-slate-400">
-                        No automatic CC qualifying mark (Relay / Specialty / XC)
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50/70 px-4 py-3">
-                    <div>
-                      <h2 className="text-sm font-extrabold text-[#002F6C]">
-                        {gender === 'M' ? "Men's" : "Women's"} {season} {activeEventMeta?.name} —{' '}
-                        {scope === 'PERFORMERS' ? 'All-Time Top Performers' : 'All-Time Top Performances'}
-                      </h2>
-                      <p className="text-[11px] text-slate-500">
-                        Click any athlete to inspect career personal bests and complete competition log
-                      </p>
-                    </div>
-
-                    <div className="flex items-center gap-2">
-                      <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-[11px]">
-                        {[10, 25].map((n) => (
-                          <button
-                            key={n}
-                            onClick={() => setTopLimit(n)}
-                            className={`rounded-md px-2 py-1 font-bold ${
-                              topLimit === n
-                                ? 'bg-[#002F6C] text-white'
-                                : 'text-slate-600 hover:text-slate-900'
-                            }`}
-                          >
-                            Top {n}
-                          </button>
-                        ))}
-                      </div>
-
-                      {rows.length > 0 && (
-                        <button
-                          onClick={handleCopySidearmHtml}
-                          className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-700 shadow-2xs hover:bg-slate-50"
-                        >
-                          {copiedHtml ? (
-                            <Check className="h-3.5 w-3.5 text-emerald-600" />
-                          ) : (
-                            <Copy className="h-3.5 w-3.5 text-[#002F6C]" />
-                          )}
-                          {copiedHtml ? 'Copied HTML!' : 'Copy Sidearm Top 10 HTML'}
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  {rows.length === 0 ? (
-                    <div className="p-10 text-center text-xs text-slate-500">
-                      No marks found for this filter combination.
-                    </div>
+                <div className="p-4">
+                  {seasonBestsExportData.text ? (
+                    <pre className="max-h-[540px] overflow-y-auto whitespace-pre-wrap rounded-xl border border-slate-200 bg-slate-50 p-4 font-mono text-xs leading-relaxed text-slate-800">
+                      {seasonBestsExportData.text}
+                    </pre>
                   ) : (
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-left text-xs">
-                        <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                          <tr>
-                            <th className="px-4 py-2.5">Rank</th>
-                            <th className="px-4 py-2.5">Athlete</th>
-                            <th className="px-4 py-2.5">Mark</th>
-                            <th className="px-4 py-2.5">CC Std &Delta;</th>
-                            <th className="px-4 py-2.5">Competition &amp; Context</th>
-                            <th className="px-4 py-2.5">Date</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-100">
-                          {rows.map((row, idx) => (
-                            <tr
-                              key={`${row.id || idx}`}
-                              className={`transition hover:bg-orange-50/50 ${
-                                row.isCurrentSeason ? 'bg-blue-50/40' : ''
-                              }`}
-                            >
-                              <td className="px-4 py-2.5 font-mono font-extrabold text-slate-700">
-                                {row.rankNum === 1 ? (
-                                  <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-[#E87722] text-[11px] font-black text-white">
-                                    {row.rankLabel}
-                                  </span>
-                                ) : (
-                                  row.rankLabel
-                                )}
-                              </td>
-                              <td className="px-4 py-2.5">
-                                <button
-                                  onClick={() => setSelectedAthlete(row)}
-                                  className="font-bold text-[#002F6C] hover:text-[#E87722] hover:underline"
-                                >
-                                  {row.name}
-                                </button>
-                              </td>
-                              <td className="px-4 py-2.5 font-mono text-sm font-extrabold text-slate-900">
-                                {row.markDisplay}
-                                {row.secondaryDisplay && (
-                                  <span className="ml-1.5 font-sans text-xs font-normal text-slate-500">
-                                    ({row.secondaryDisplay})
-                                  </span>
-                                )}
-                              </td>
-                              <td className="px-4 py-2.5 font-mono text-[11px]">
-                                {row.ccDeltaLabel ? (
-                                  <span
-                                    className={`rounded-md px-2 py-0.5 font-bold ${
-                                      row.meetsCC
-                                        ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200'
-                                        : 'bg-slate-100 text-slate-500'
-                                    }`}
-                                  >
-                                    {row.meetsCC ? `✓ ${row.ccDeltaLabel}` : row.ccDeltaLabel}
-                                  </span>
-                                ) : (
-                                  <span className="text-slate-300">—</span>
-                                )}
-                              </td>
-                              <td className="px-4 py-2.5 text-slate-700">
-                                <span className="font-medium">{row.meetName}</span>
-                                <span className="ml-2 inline-flex flex-wrap items-center gap-1">
-                                  {row.isActive && (
-                                    <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-extrabold text-emerald-800">
-                                      ACTIVE
-                                    </span>
-                                  )}
-                                  {row.isTie && (
-                                    <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-extrabold text-rose-800">
-                                      TIE
-                                    </span>
-                                  )}
-                                  {row.round === 'Prelims' && (
-                                    <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-extrabold text-amber-900">
-                                      P
-                                    </span>
-                                  )}
-                                  {row.round === 'Semifinals' && (
-                                    <span className="rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-extrabold text-sky-900">
-                                      SF
-                                    </span>
-                                  )}
-                                  {(row.multiParent || row.isMultiSubEvent) && (
-                                    <span className="rounded bg-purple-100 px-1.5 py-0.5 text-[10px] font-extrabold text-purple-800">
-                                      {row.multiParent ||
-                                        row.parentMultiEvent?.replace(/^(?:IN|OUT)_/, '') ||
-                                        'MULTI'}
-                                    </span>
-                                  )}
-                                  {row.wind && (
-                                    <span
-                                      className={`rounded px-1.5 py-0.5 text-[10px] font-extrabold ${
-                                        row.isWindAided
-                                          ? 'bg-amber-100 text-amber-800'
-                                          : 'bg-slate-100 text-slate-600'
-                                      }`}
-                                    >
-                                      {row.wind}w
-                                    </span>
-                                  )}
-                                </span>
-                              </td>
-                              <td className="px-4 py-2.5 text-slate-500">{row.meetDate}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
+                    <div className="py-10 text-center text-xs text-slate-500">
+                      No season bests found for the selected season and gender filter.
                     </div>
                   )}
                 </div>
-              </section>
-            </div>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+                <aside className="space-y-3 lg:col-span-3">
+                  <div className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xs">
+                    <label className="mb-1.5 block text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
+                      Event Group
+                    </label>
+                    <select
+                      value={category}
+                      onChange={(e) => setCategory(e.target.value)}
+                      className="w-full rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-xs font-bold text-slate-800"
+                    >
+                      {EVENT_CATEGORIES.map((c) => (
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
+                      ))}
+                    </select>
+
+                    <div className="mt-3 max-h-[460px] space-y-1 overflow-y-auto pr-1">
+                      {filteredEvents.map((ev) => {
+                        const active = ev.eventId === activeEventMeta?.eventId;
+                        const cnt = markCountByEventId.get(ev.eventId) || 0;
+                        return (
+                          <button
+                            key={ev.eventId}
+                            onClick={() => setEventId(ev.eventId)}
+                            className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs font-bold transition ${
+                              active
+                                ? 'bg-[#002F6C] text-white'
+                                : 'text-slate-700 hover:bg-slate-100'
+                            }`}
+                          >
+                            <span className="truncate">{ev.name}</span>
+                            <span
+                              className={`ml-2 rounded px-1.5 py-0.5 font-mono text-[10px] ${
+                                active
+                                  ? 'bg-white/20 text-white'
+                                  : 'bg-slate-100 text-slate-500'
+                              }`}
+                            >
+                              {cnt}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </aside>
+
+                <section className="space-y-4 lg:col-span-9">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                    <div className="rounded-2xl border border-amber-200 bg-gradient-to-br from-amber-50 to-orange-50/60 p-4 shadow-2xs">
+                      <div className="text-[10px] font-extrabold uppercase tracking-wider text-amber-800">
+                        School Record
+                      </div>
+                      {schoolRecord ? (
+                        <>
+                          <div className="mt-1 font-mono text-xl font-black text-[#002F6C]">
+                            {schoolRecord.markDisplay}
+                          </div>
+                          <div className="text-xs font-bold text-slate-800">
+                            {schoolRecord.name}
+                          </div>
+                          <div className="text-[11px] text-slate-500">
+                            {schoolRecord.meetName} • {schoolRecord.meetDate}
+                          </div>
+                        </>
+                      ) : (
+                        <div className="mt-2 text-xs text-slate-400">No mark on file</div>
+                      )}
+                    </div>
+
+                    <div className="rounded-2xl border border-sky-200 bg-sky-50/50 p-4 shadow-2xs">
+                      <div className="text-[10px] font-extrabold uppercase tracking-wider text-sky-800">
+                        Freshman Record
+                      </div>
+                      {freshmanRecord ? (
+                        <>
+                          <div className="mt-1 font-mono text-xl font-black text-[#002F6C]">
+                            {freshmanRecord.markDisplay}
+                          </div>
+                          <div className="text-xs font-bold text-slate-800">
+                            {freshmanRecord.name}
+                          </div>
+                          <div className="text-[11px] text-slate-500">
+                            {freshmanRecord.meetName} • {freshmanRecord.meetDate}
+                          </div>
+                        </>
+                      ) : (
+                        <div className="mt-2 text-xs text-slate-400">No FR mark on file</div>
+                      )}
+                    </div>
+
+                    <div className="rounded-2xl border border-emerald-200 bg-emerald-50/50 p-4 shadow-2xs">
+                      <div className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-800">
+                        CC Qualifying Standard
+                      </div>
+                      <div className="mt-1 font-mono text-xl font-black text-emerald-900">
+                        {activeEventMeta?.ccDisplay || '—'}
+                      </div>
+                      <div className="text-xs font-bold text-slate-700">
+                        {activeEventMeta?.ccStandard
+                          ? `${ccQualifiersCount} qualifying marks in list`
+                          : 'No standard for this event'}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50/80 px-4 py-3">
+                      <div>
+                        <h2 className="text-sm font-extrabold text-[#002F6C]">
+                          {gender === 'M' ? "Men's" : "Women's"} {season} {activeEventMeta?.name} —{' '}
+                          {scope === 'PERFORMERS' ? 'All-Time Top Performers' : 'All-Time Top Performances'}
+                        </h2>
+                        <p className="text-[11px] text-slate-500">
+                          Click any athlete to inspect career personal bests and complete competition log
+                        </p>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-[11px]">
+                          {[10, 25].map((n) => (
+                            <button
+                              key={n}
+                              onClick={() => setTopLimit(n)}
+                              className={`rounded-md px-2 py-1 font-bold ${
+                                topLimit === n
+                                  ? 'bg-[#002F6C] text-white'
+                                  : 'text-slate-600 hover:text-slate-900'
+                              }`}
+                            >
+                              Top {n}
+                            </button>
+                          ))}
+                        </div>
+
+                        {rows.length > 0 && (
+                          <button
+                            onClick={handleCopySidearmHtml}
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-700 shadow-2xs hover:bg-slate-50"
+                          >
+                            {copiedHtml ? (
+                              <Check className="h-3.5 w-3.5 text-emerald-600" />
+                            ) : (
+                              <Copy className="h-3.5 w-3.5 text-[#002F6C]" />
+                            )}
+                            {copiedHtml ? 'Copied HTML!' : 'Copy Sidearm Top 10 HTML'}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {rows.length === 0 ? (
+                      <div className="p-10 text-center text-xs text-slate-500">
+                        No marks found for this filter combination.
+                      </div>
+                    ) : (
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left text-xs">
+                          <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                            <tr>
+                              <th className="px-4 py-2.5">Rank</th>
+                              <th className="px-4 py-2.5">Athlete</th>
+                              <th className="px-4 py-2.5">Mark</th>
+                              <th className="px-4 py-2.5">CC Std &Delta;</th>
+                              <th className="px-4 py-2.5">Competition &amp; Context</th>
+                              <th className="px-4 py-2.5">Date</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100">
+                            {rows.map((row, idx) => (
+                              <tr
+                                key={`${row.id || idx}`}
+                                className={`transition hover:bg-orange-50/50 ${
+                                  row.isCurrentSeason ? 'bg-blue-50/40' : ''
+                                }`}
+                              >
+                                <td className="px-4 py-2.5 font-mono font-extrabold text-slate-700">
+                                  {row.rankNum === 1 ? (
+                                    <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-[#E87722] text-[11px] font-black text-white">
+                                      {row.rankLabel}
+                                    </span>
+                                  ) : (
+                                    row.rankLabel
+                                  )}
+                                </td>
+                                <td className="px-4 py-2.5">
+                                  <button
+                                    onClick={() => setSelectedAthlete(row)}
+                                    className="font-bold text-[#002F6C] hover:text-[#E87722] hover:underline"
+                                  >
+                                    {row.name}
+                                  </button>
+                                </td>
+                                <td className="px-4 py-2.5 font-mono text-sm font-extrabold text-slate-900">
+                                  {row.markDisplay}
+                                  {row.secondaryDisplay && (
+                                    <span className="ml-1.5 font-sans text-xs font-normal text-slate-500">
+                                      ({row.secondaryDisplay})
+                                    </span>
+                                  )}
+                                </td>
+                                <td className="px-4 py-2.5 font-mono text-[11px]">
+                                  {row.ccDeltaLabel ? (
+                                    <span
+                                      className={`rounded-md px-2 py-0.5 font-bold ${
+                                        row.meetsCC
+                                          ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200'
+                                          : 'bg-slate-100 text-slate-500'
+                                      }`}
+                                    >
+                                      {row.meetsCC ? `✓ ${row.ccDeltaLabel}` : row.ccDeltaLabel}
+                                    </span>
+                                  ) : (
+                                    <span className="text-slate-300">—</span>
+                                  )}
+                                </td>
+                                <td className="px-4 py-2.5 text-slate-700">
+                                  <span className="font-medium">{row.meetName}</span>
+                                  <span className="ml-2 inline-flex flex-wrap items-center gap-1">
+                                    {row.isActive && (
+                                      <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-extrabold text-emerald-800">
+                                        ACTIVE
+                                      </span>
+                                    )}
+                                    {row.isTie && (
+                                      <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-extrabold text-rose-800">
+                                        TIE
+                                      </span>
+                                    )}
+                                    {row.round === 'Prelims' && (
+                                      <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-extrabold text-amber-900">
+                                        P
+                                      </span>
+                                    )}
+                                    {row.round === 'Semifinals' && (
+                                      <span className="rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-extrabold text-sky-900">
+                                        SF
+                                      </span>
+                                    )}
+                                    {(row.multiParent || row.isMultiSubEvent) && (
+                                      <span className="rounded bg-purple-100 px-1.5 py-0.5 text-[10px] font-extrabold text-purple-800">
+                                        {row.multiParent ||
+                                          row.parentMultiEvent?.replace(/^(?:IN|OUT)_/, '') ||
+                                          'MULTI'}
+                                      </span>
+                                    )}
+                                    {row.wind && (
+                                      <span
+                                        className={`rounded px-1.5 py-0.5 text-[10px] font-extrabold ${
+                                          row.isWindAided
+                                            ? 'bg-amber-100 text-amber-800'
+                                            : 'bg-slate-100 text-slate-600'
+                                        }`}
+                                      >
+                                        {row.wind}w
+                                      </span>
+                                    )}
+                                  </span>
+                                </td>
+                                <td className="px-4 py-2.5 text-slate-500">{row.meetDate}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+                </section>
+              </div>
             )}
           </div>
         )}
