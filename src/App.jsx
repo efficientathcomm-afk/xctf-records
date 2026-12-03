@@ -1695,6 +1695,7 @@ export default function App() {
 
   const [standardsGender, setStandardsGender] = useState('M');
   const [standardsSeason, setStandardsSeason] = useState('OUTDOOR');
+  const [standardsTargetYear, setStandardsTargetYear] = useState('');
   const [showAllStandardEvents, setShowAllStandardEvents] = useState(false);
   const [standardsSort, setStandardsSort] = useState({ key: 'default', dir: 'asc' });
   const [editingStandardKey, setEditingStandardKey] = useState(null);
@@ -3775,7 +3776,33 @@ export default function App() {
     };
   }, [deckSearchQuery, effectivePerformances, eventsCatalog]);
 
+  const availableStandardsYears = useMemo(() => {
+    const yrs = new Set();
+    effectivePerformances.forEach((p) => {
+      if (p.seasonType !== standardsSeason) return;
+      const normLbl = normalizeSeasonLabelFromDate(p.meetDate, p.seasonType, p.seasonLabel);
+      const m = String(normLbl || '').match(/\b(19\d{2}|20\d{2})\b/);
+      if (m) yrs.add(m[1]);
+    });
+    const sorted = Array.from(yrs).sort((a, b) => Number(b) - Number(a));
+    return sorted.length > 0 ? sorted : [CURRENT_SEASON_YEAR];
+  }, [effectivePerformances, standardsSeason]);
+
+  useEffect(() => {
+    if (
+      availableStandardsYears.length > 0 &&
+      (!standardsTargetYear || !availableStandardsYears.includes(standardsTargetYear))
+    ) {
+      setStandardsTargetYear(availableStandardsYears[0]);
+    }
+  }, [availableStandardsYears, standardsTargetYear]);
+
   const standardsMatrixRows = useMemo(() => {
+    const activeYr = standardsTargetYear || availableStandardsYears[0] || CURRENT_SEASON_YEAR;
+    const expectedSeasonLabel = `${activeYr} ${
+      standardsSeason === 'INDOOR' ? 'Indoor' : 'Outdoor'
+    }`;
+
     const base = eventsCatalog
       .filter(
         (ev) =>
@@ -3787,15 +3814,15 @@ export default function App() {
         const hasStandard = Number.isFinite(Number(ev.ccStandard)) && Number(ev.ccStandard) > 0;
         const isDesc = ev.type === 'FIELD' || ev.type === 'MULTI';
         const currentSeasonMarks = effectivePerformances
-          .filter(
-            (p) =>
-              p.gender === ev.gender &&
-              p.eventId === ev.eventId &&
-              !p.isWindAided &&
-              String(p.seasonLabel || p.meetDate || '').includes(CURRENT_SEASON_YEAR) &&
-              Number.isFinite(Number(p.sortValue)) &&
-              Number(p.sortValue) > 0
-          )
+          .filter((p) => {
+            if (p.gender !== ev.gender || p.eventId !== ev.eventId || p.isWindAided) return false;
+            if (p.seasonType !== standardsSeason) return false;
+            const normSeason =
+              normalizeSeasonLabelFromDate(p.meetDate, p.seasonType, p.seasonLabel) ||
+              String(p.seasonLabel || '').trim();
+            if (normSeason !== expectedSeasonLabel) return false;
+            return Number.isFinite(Number(p.sortValue)) && Number(p.sortValue) > 0;
+          })
           .sort((a, b) => (isDesc ? b.sortValue - a.sortValue : a.sortValue - b.sortValue));
 
         const leader = currentSeasonMarks[0] || null;
@@ -3862,6 +3889,8 @@ export default function App() {
     eventsCatalog,
     standardsGender,
     standardsSeason,
+    standardsTargetYear,
+    availableStandardsYears,
     showAllStandardEvents,
     effectivePerformances,
     standardsSort
@@ -8076,6 +8105,17 @@ ${legRowsHtml}
                         </button>
                       ))}
                     </div>
+                    <select
+                      value={standardsTargetYear || availableStandardsYears[0] || CURRENT_SEASON_YEAR}
+                      onChange={(e) => setStandardsTargetYear(e.target.value)}
+                      className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-extrabold text-[#002F6C] focus:border-[#002F6C] focus:outline-none"
+                    >
+                      {availableStandardsYears.map((yr) => (
+                        <option key={yr} value={yr}>
+                          {yr} {standardsSeason === 'INDOOR' ? 'Indoor' : 'Outdoor'}
+                        </option>
+                      ))}
+                    </select>
                   </div>
 
                   <button
@@ -8108,7 +8148,7 @@ ${legRowsHtml}
                           onToggle={(k) => setStandardsSort((prev) => toggleSortConfig(prev, k))}
                         />
                         <SortableHeader
-                          label={`${CURRENT_SEASON_YEAR} Team Leader`}
+                          label="Season Leader"
                           sortKey="leader"
                           sortConfig={standardsSort}
                           onToggle={(k) => setStandardsSort((prev) => toggleSortConfig(prev, k))}
@@ -8162,7 +8202,9 @@ ${legRowsHtml}
                                   </span>
                                 </span>
                               ) : (
-                                <span className="italic text-slate-400">No {CURRENT_SEASON_YEAR} mark</span>
+                                <span className="italic text-slate-400">
+                                  No {standardsTargetYear || CURRENT_SEASON_YEAR} mark
+                                </span>
                               )}
                             </td>
                             <td className="px-4 py-2.5 font-mono">
@@ -8174,7 +8216,7 @@ ${legRowsHtml}
                                       : 'bg-amber-50 text-amber-900'
                                   }`}
                                 >
-                                  {ev.leaderMeets ? `✓ ${ev.gapLabel}` : ev.gapLabel}
+                                  {ev.gapLabel}
                                 </span>
                               ) : (
                                 '—'
