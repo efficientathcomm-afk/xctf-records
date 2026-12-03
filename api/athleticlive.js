@@ -303,9 +303,44 @@ export default async function handler(req, res) {
       ...(Array.isArray(teamSource.e) ? teamSource.e : []),
       ...(Array.isArray(teamSource.entries) ? teamSource.entries : []),
       ...(Array.isArray(teamSource.ets) ? teamSource.ets : []),
-      ...(Array.isArray(teamSource.hs) ? teamSource.hs : [])
+      ...(Array.isArray(teamSource.hs) ? teamSource.hs : []),
+      ...(Array.isArray(teamSource.re) ? teamSource.re : []),
+      ...(Array.isArray(teamSource.rt_entries) ? teamSource.rt_entries : [])
     ];
     teamEntryCandidates.forEach((entryRow) => pushUpcomingEntry(entryRow));
+
+    // 3c. Parse pre-heat start lists nested inside `teamSource.ats` (Team Athletes & their entered events)
+    const teamAthletesArr = Array.isArray(teamSource.ats)
+      ? teamSource.ats
+      : teamSource.ats && typeof teamSource.ats === 'object'
+      ? Object.values(teamSource.ats)
+      : [];
+
+    teamAthletesArr.forEach((ath) => {
+      if (!ath || typeof ath !== 'object') return;
+      const athEntries = [
+        ...(Array.isArray(ath.e) ? ath.e : []),
+        ...(Array.isArray(ath.entries) ? ath.entries : []),
+        ...(Array.isArray(ath.evs) ? ath.evs : []),
+        ...(Array.isArray(ath.r) ? ath.r : [])
+      ];
+      athEntries.forEach((ent) => {
+        if (!ent || typeof ent !== 'object') return;
+        const markStr = ent.m !== undefined && ent.m !== null ? String(ent.m).trim() : '';
+        if (markStr && markStr !== '--' && !/^(?:DNS|DNF|DQ|NH|FOUL|ND|FS)$/i.test(markStr)) {
+          return;
+        }
+        pushUpcomingEntry({
+          ...ent,
+          a: ent.a || {
+            n: ath.n || (ath.fn && ath.l ? `${ath.fn} ${ath.l}` : ''),
+            fn: ath.fn,
+            l: ath.l,
+            y: ath.y
+          }
+        });
+      });
+    });
 
     // 4. Parse detailed relay results AND uncompeted relay entries from `teamSource.rts`
     const rtsRaw = Array.isArray(teamSource.rts)
@@ -439,13 +474,41 @@ export default async function handler(req, res) {
           .trim();
         const round = String(evMeta.runm || evSrc.runm || 'Finals').trim();
 
+        // Also unpack flighted/heated arrays (`fls` / `flights` / `hts` / `heats`) on event_detail
+        const flightHeatRows = [];
+        const nestedGroups = [
+          ...(Array.isArray(evSrc.fls) ? evSrc.fls : []),
+          ...(Array.isArray(evSrc.flights) ? evSrc.flights : []),
+          ...(Array.isArray(evSrc.hts) ? evSrc.hts : []),
+          ...(Array.isArray(evSrc.heats) ? evSrc.heats : [])
+        ];
+        nestedGroups.forEach((grp) => {
+          if (!grp || typeof grp !== 'object') return;
+          const grpNum = grp.n ?? grp.num ?? grp.f ?? grp.h ?? '';
+          const members = [
+            ...(Array.isArray(grp.e) ? grp.e : []),
+            ...(Array.isArray(grp.entries) ? grp.entries : []),
+            ...(Array.isArray(grp.r) ? grp.r : []),
+            ...(Array.isArray(grp.ats) ? grp.ats : [])
+          ];
+          members.forEach((mRow) => {
+            if (mRow && typeof mRow === 'object') {
+              flightHeatRows.push({
+                ...mRow,
+                fl: mRow.fl ?? grpNum
+              });
+            }
+          });
+        });
+
         const candidateRows = [
           ...(Array.isArray(evSrc.r) ? evSrc.r : []),
           ...(Array.isArray(evSrc.rts) ? evSrc.rts : []),
           ...(Array.isArray(evSrc.results) ? evSrc.results : []),
           ...(Array.isArray(evSrc.e) ? evSrc.e : []),
           ...(Array.isArray(evSrc.entries) ? evSrc.entries : []),
-          ...(Array.isArray(evSrc.hs) ? evSrc.hs : [])
+          ...(Array.isArray(evSrc.hs) ? evSrc.hs : []),
+          ...flightHeatRows
         ];
 
         candidateRows.forEach((row) => {
@@ -509,7 +572,8 @@ export default async function handler(req, res) {
       rawTeamPayload: {
         results: out.results,
         entries: out.entries,
-        rtsSample: rtsRaw.slice(0, 2)
+        rtsSample: rtsRaw.slice(0, 2),
+        debugTeamKeys: Object.keys(teamSource)
       }
     });
   } catch (err) {
