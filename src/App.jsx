@@ -7295,56 +7295,78 @@ ${legRowsHtml}
                 </div>
               </div>
             ) : (
-              <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-                <aside className="space-y-3 lg:col-span-3">
-                  <div className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xs">
-                    <label className="mb-1.5 block text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
-                      Event Group
-                    </label>
-                    <select
-                      value={category}
-                      onChange={(e) => setCategory(e.target.value)}
-                      className="w-full rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-xs font-bold text-slate-800"
-                    >
-                      {EVENT_CATEGORIES.map((c) => (
-                        <option key={c} value={c}>
-                          {c}
-                        </option>
-                      ))}
-                    </select>
+              <div className="space-y-4">
+                <div className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xs">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <div className="flex items-center gap-2">
+                      <label className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
+                        Event Group
+                      </label>
+                      <select
+                        value={category}
+                        onChange={(e) => setCategory(e.target.value)}
+                        className="rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-xs font-bold text-slate-800"
+                      >
+                        {EVENT_CATEGORIES.map((c) => (
+                          <option key={c} value={c}>
+                            {c}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
 
-                    <div className="mt-3 max-h-[460px] space-y-1 overflow-y-auto pr-1">
-                      {filteredEvents.map((ev) => {
-                        const active = ev.eventId === activeEventMeta?.eventId;
-                        const cnt = markCountByEventId.get(ev.eventId) || 0;
-                        return (
-                          <button
-                            key={ev.eventId}
-                            onClick={() => setEventId(ev.eventId)}
-                            className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs font-bold transition ${
-                              active
-                                ? 'bg-[#002F6C] text-white'
-                                : 'text-slate-700 hover:bg-slate-100'
-                            }`}
-                          >
-                            <span className="truncate">{ev.name}</span>
-                            <span
-                              className={`ml-2 rounded px-1.5 py-0.5 font-mono text-[10px] ${
-                                active
-                                  ? 'bg-white/20 text-white'
-                                  : 'bg-slate-100 text-slate-500'
-                              }`}
-                            >
-                              {cnt}
-                            </span>
-                          </button>
-                        );
-                      })}
+                    <div className="flex items-center gap-2">
+                      <label className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
+                        Event
+                      </label>
+                      <select
+                        value={activeEventMeta?.eventId || ''}
+                        onChange={(e) => setEventId(e.target.value)}
+                        className="rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-extrabold text-[#002F6C]"
+                      >
+                        {filteredEvents.map((ev) => {
+                          const cnt = markCountByEventId.get(ev.eventId) || 0;
+                          return (
+                            <option key={ev.eventId} value={ev.eventId}>
+                              {ev.name} ({cnt})
+                            </option>
+                          );
+                        })}
+                      </select>
                     </div>
                   </div>
-                </aside>
 
-                <section className="space-y-4 lg:col-span-9">
+                  <div className="mt-3 flex flex-wrap gap-1.5 border-t border-slate-100 pt-2.5">
+                    {filteredEvents.map((ev) => {
+                      const active = ev.eventId === activeEventMeta?.eventId;
+                      const cnt = markCountByEventId.get(ev.eventId) || 0;
+                      return (
+                        <button
+                          key={ev.eventId}
+                          onClick={() => setEventId(ev.eventId)}
+                          className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-bold transition ${
+                            active
+                              ? 'bg-[#002F6C] text-white shadow-2xs'
+                              : 'bg-slate-50 text-slate-700 hover:bg-slate-100'
+                          }`}
+                        >
+                          <span>{ev.name}</span>
+                          <span
+                            className={`rounded px-1.5 py-0.5 font-mono text-[10px] ${
+                              active
+                                ? 'bg-white/20 text-white'
+                                : 'bg-slate-200/70 text-slate-500'
+                            }`}
+                          >
+                            {cnt}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <section className="space-y-4">
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                     <div className="rounded-2xl border border-amber-200 bg-gradient-to-br from-amber-50 to-orange-50/60 p-4 shadow-2xs">
                       <div className="text-[10px] font-extrabold uppercase tracking-wider text-amber-800">
@@ -7395,6 +7417,11 @@ ${legRowsHtml}
                       <div className="mt-1 font-mono text-xl font-black text-emerald-900">
                         {activeEventMeta?.ccDisplay || '—'}
                       </div>
+                      {!activeEventMeta?.ccStandard && (
+                        <div className="text-xs font-bold text-slate-700">
+                          No standard for this event
+                        </div>
+                      )}
                     </div>
                   </div>
 
