@@ -60,7 +60,9 @@ export default async function handler(req, res) {
       isIndoor: false,
       teamName: team,
       results: [],
-      seen: new Set()
+      entries: [],
+      seen: new Set(),
+      seenEntries: new Set()
     };
 
     // 1. Fetch meet_detail from data.athletic.live to resolve meet metadata & Gettysburg's teamId
@@ -102,7 +104,7 @@ export default async function handler(req, res) {
         teamFound: false,
         teamId: null,
         teamName: team,
-        rawTeamPayload: { results: [] }
+        rawTeamPayload: { results: [], entries: [] }
       });
     }
 
@@ -134,12 +136,92 @@ export default async function handler(req, res) {
       if (/\bindoor\b/i.test(out.meetName)) out.isIndoor = true;
     }
 
-    // 3. Parse completed individual & multi-event results from `teamSource.r`
+    const formatRunnerNames = (arr) => {
+      if (!Array.isArray(arr) || arr.length === 0) return '';
+      return arr
+        .map((runner) => {
+          if (typeof runner === 'string') return runner.trim();
+          if (!runner || typeof runner !== 'object') return '';
+          const nested = runner.a || runner.athlete || runner;
+          if (nested.sn) return String(nested.sn).trim();
+          if (nested.fn && nested.l) {
+            return `${String(nested.fn).trim()[0]}. ${String(nested.l).trim()}`;
+          }
+          return String(nested.n || nested.name || '').trim();
+        })
+        .filter(Boolean)
+        .join(', ');
+    };
+
+    // Helper to extract a pre-meet entry / heat-sheet row when no result mark exists yet
+    const pushUpcomingEntry = (row, fallbackEvMeta = null) => {
+      if (!row || typeof row !== 'object') return;
+      const evObj = row.ev || row.rv || fallbackEvMeta || {};
+      const rawEvName = String(evObj.n || evObj.sn || row.en || row.v || '').trim();
+      if (!rawEvName) return;
+
+      const gender = String(evObj.gl || row.g || rawEvName).trim();
+      const round = String(evObj.runm || row.rn || 'Finals').trim();
+      const athObj = row.a || row.athlete || {};
+      const athleteRaw =
+        athObj.n ||
+        (athObj.fn && athObj.l ? `${athObj.fn} ${athObj.l}` : '') ||
+        row.an ||
+        row.n ||
+        '';
+      const isRelay = /4x|relay|dmr|medley/i.test(rawEvName);
+      const squadCode = row.rd || row.sq || row.squad || '';
+      const squadSuffix = squadCode ? ` '${squadCode}'` : '';
+      const finalAthlete =
+        athleteRaw && !/gettysburg/i.test(String(athleteRaw))
+          ? String(athleteRaw).trim()
+          : isRelay
+          ? `Gettysburg Relay${squadSuffix}`
+          : '';
+      if (!finalAthlete) return;
+
+      const relayRunners = isRelay
+        ? formatRunnerNames(
+            row.rm || row.ats || row.athletes || row.runners || row.legs || row.lgs || row.a || []
+          ) ||
+          (typeof row.rnm === 'string' ? row.rnm.trim() : '') ||
+          (typeof row.rnms === 'string' ? row.rnms.trim() : '')
+        : '';
+
+      const seedMark = String(
+        row.sm || row.seed || row.seed_mark || row.em || row.entry_mark || ''
+      ).trim();
+      const heat = row.h ?? row.ht ?? row.fl ?? row.flight ?? row.sec ?? '';
+      const lane = row.ln ?? row.lane ?? row.pos ?? row.ord ?? '';
+
+      const entryKey = `${rawEvName}|${gender}|${finalAthlete}|${round}|${squadCode}`;
+      if (out.seenEntries.has(entryKey)) return;
+      out.seenEntries.add(entryKey);
+
+      out.entries.push({
+        event_name: rawEvName,
+        gender,
+        round,
+        athlete_name: finalAthlete,
+        relay_runners: relayRunners,
+        year: String(athObj.y || row.y || '').trim(),
+        seed_mark: seedMark,
+        heat: heat !== undefined && heat !== null ? String(heat).trim() : '',
+        lane: lane !== undefined && lane !== null ? String(lane).trim() : '',
+        status: 'entry'
+      });
+    };
+
+    // 3. Parse completed results AND uncompeted entries from `teamSource.r`
     if (Array.isArray(teamSource.r)) {
       teamSource.r.forEach((row) => {
         if (!row || typeof row !== 'object') return;
         const markStr = row.m !== undefined && row.m !== null ? String(row.m).trim() : '';
-        if (!markStr || /^(?:DNS|DNF|DQ|NH|FOUL|ND|FS|--)$/i.test(markStr)) return;
+        if (!markStr || markStr === '--') {
+          pushUpcomingEntry(row);
+          return;
+        }
+        if (/^(?:DNS|DNF|DQ|NH|FOUL|ND|FS)$/i.test(markStr)) return;
 
         const evObj = row.ev || {};
         const eventName = String(evObj.n || evObj.sn || row.en || '').trim();
@@ -216,24 +298,16 @@ export default async function handler(req, res) {
       });
     }
 
-    // 4. Parse detailed relay results with runner legs & places directly from `teamSource.rts`
-    const formatRunnerNames = (arr) => {
-      if (!Array.isArray(arr) || arr.length === 0) return '';
-      return arr
-        .map((runner) => {
-          if (typeof runner === 'string') return runner.trim();
-          if (!runner || typeof runner !== 'object') return '';
-          const nested = runner.a || runner.athlete || runner;
-          if (nested.sn) return String(nested.sn).trim();
-          if (nested.fn && nested.l) {
-            return `${String(nested.fn).trim()[0]}. ${String(nested.l).trim()}`;
-          }
-          return String(nested.n || nested.name || '').trim();
-        })
-        .filter(Boolean)
-        .join(', ');
-    };
+    // 3b. Parse dedicated pre-meet entry arrays on teamSource (`e`, `entries`, `ets`, `hs`)
+    const teamEntryCandidates = [
+      ...(Array.isArray(teamSource.e) ? teamSource.e : []),
+      ...(Array.isArray(teamSource.entries) ? teamSource.entries : []),
+      ...(Array.isArray(teamSource.ets) ? teamSource.ets : []),
+      ...(Array.isArray(teamSource.hs) ? teamSource.hs : [])
+    ];
+    teamEntryCandidates.forEach((entryRow) => pushUpcomingEntry(entryRow));
 
+    // 4. Parse detailed relay results AND uncompeted relay entries from `teamSource.rts`
     const rtsRaw = Array.isArray(teamSource.rts)
       ? teamSource.rts
       : teamSource.rts && typeof teamSource.rts === 'object'
@@ -243,7 +317,11 @@ export default async function handler(req, res) {
     rtsRaw.forEach((row) => {
       if (!row || typeof row !== 'object') return;
       const markStr = row.m !== undefined && row.m !== null ? String(row.m).trim() : '';
-      if (!markStr || /^(?:DNS|DNF|DQ|NH|FOUL|ND|FS|--)$/i.test(markStr)) return;
+      if (!markStr || markStr === '--') {
+        pushUpcomingEntry(row);
+        return;
+      }
+      if (/^(?:DNS|DNF|DQ|NH|FOUL|ND|FS)$/i.test(markStr)) return;
 
       const evObj = row.rv || row.ev || {};
       const rawEvName = String(evObj.n || evObj.sn || row.en || row.v || '').trim();
@@ -313,8 +391,9 @@ export default async function handler(req, res) {
       });
     });
 
-    // 5. Also check meetSource events (`evs` / `events`) for relay event IDs (`event_detail/_doc/{evId}`)
-    const relayEventIds = new Set();
+    // 5. Check meetSource events (`evs` / `events`) for relays (and all events when pre-meet entries are empty)
+    const eventIdsToInspect = new Set();
+    const shouldFetchAllEventsForPreMeet = out.results.length === 0 && out.entries.length === 0;
     if (meetSource) {
       const evList = meetSource.evs || meetSource.events || meetSource.e || [];
       if (Array.isArray(evList)) {
@@ -325,14 +404,16 @@ export default async function handler(req, res) {
             String(ev.peg || '').toLowerCase() === 'relay' ||
             /4x|relay|dmr|medley/i.test(evName);
           const evId = ev.i || ev.id;
-          if (isRel && evId) relayEventIds.add(String(evId));
+          if (evId && (isRel || shouldFetchAllEventsForPreMeet)) {
+            eventIdsToInspect.add(String(evId));
+          }
         });
       }
     }
 
-    if (relayEventIds.size > 0) {
+    if (eventIdsToInspect.size > 0) {
       const evDocs = await Promise.all(
-        Array.from(relayEventIds).map((evId) =>
+        Array.from(eventIdsToInspect).map((evId) =>
           fetchJsonDoc(`https://data.athletic.live/event_detail/_doc/${evId}`)
         )
       );
@@ -361,7 +442,10 @@ export default async function handler(req, res) {
         const candidateRows = [
           ...(Array.isArray(evSrc.r) ? evSrc.r : []),
           ...(Array.isArray(evSrc.rts) ? evSrc.rts : []),
-          ...(Array.isArray(evSrc.results) ? evSrc.results : [])
+          ...(Array.isArray(evSrc.results) ? evSrc.results : []),
+          ...(Array.isArray(evSrc.e) ? evSrc.e : []),
+          ...(Array.isArray(evSrc.entries) ? evSrc.entries : []),
+          ...(Array.isArray(evSrc.hs) ? evSrc.hs : [])
         ];
 
         candidateRows.forEach((row) => {
@@ -374,7 +458,11 @@ export default async function handler(req, res) {
           if (!tIdMatch && !teamRegex.test(tName)) return;
 
           const markStr = row.m !== undefined && row.m !== null ? String(row.m).trim() : '';
-          if (!markStr || /^(?:DNS|DNF|DQ|NH|FOUL|ND|FS|--)$/i.test(markStr)) return;
+          if (!markStr || markStr === '--') {
+            pushUpcomingEntry(row, { n: `${gender} ${cleanEventName}`, gl: gender, runm: round });
+            return;
+          }
+          if (/^(?:DNS|DNF|DQ|NH|FOUL|ND|FS)$/i.test(markStr)) return;
 
           const placeStr =
             row.p !== undefined && row.p !== null
@@ -420,6 +508,7 @@ export default async function handler(req, res) {
       teamName: out.teamName,
       rawTeamPayload: {
         results: out.results,
+        entries: out.entries,
         rtsSample: rtsRaw.slice(0, 2)
       }
     });
