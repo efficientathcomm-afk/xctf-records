@@ -7395,11 +7395,6 @@ ${legRowsHtml}
                       <div className="mt-1 font-mono text-xl font-black text-emerald-900">
                         {activeEventMeta?.ccDisplay || '—'}
                       </div>
-                      <div className="text-xs font-bold text-slate-700">
-                        {activeEventMeta?.ccStandard
-                          ? `${ccQualifiersCount} qualifying marks in list`
-                          : 'No standard for this event'}
-                      </div>
                     </div>
                   </div>
 
