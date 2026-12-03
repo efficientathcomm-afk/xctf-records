@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Gettysburg Track &amp; Field / XC — Athlete Bio Records</title>
+  <!--
+    HOSTED SIDEARM BIO IFRAME PAGE (public/bio.html)
+    Paste this 1-line iframe into Sidearm Player Bio (Source / HTML Mode):
+
+    <iframe src="https://YOUR-APP-DOMAIN.vercel.app/bio.html?athlete=Stefano+Orlando" title="Career Personal & Season Bests" style="width:100%;height:340px;border:none;overflow:hidden;" loading="lazy"></iframe>
+  -->
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+      background: transparent;
+      color: #0f172a;
+      padding: 2px;
+    }
+    .card {
+      border: 1px solid #cbd5e1;
+      border-radius: 10px;
+      overflow: hidden;
+      background: #ffffff;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
+    }
+    .card-header {
+      background: #002F6C;
+      color: #ffffff;
+      padding: 11px 16px;
+      border-bottom: 3px solid #E87722;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .card-title {
+      font-size: 13px;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+    .card-status {
+      font-size: 11px;
+      color: #cbd5e1;
+      font-weight: 600;
+    }
+    .card-body {
+      padding: 0;
+      font-size: 13px;
+      color: #334155;
+    }
+    .msg-box {
+      padding: 16px;
+      font-size: 13px;
+      color: #475569;
+    }
+    .table-wrap {
+      overflow-x: auto;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+      text-align: left;
+    }
+    thead tr {
+      background: #f1f5f9;
+      border-bottom: 2px solid #cbd5e1;
+      color: #334155;
+      font-size: 11px;
+      text-transform: uppercase;
+    }
+    th {
+      padding: 8px 12px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    tbody tr {
+      border-bottom: 1px solid #e2e8f0;
+    }
+    tbody tr:nth-child(even) {
+      background: #f8fafc;
+    }
+    tbody tr:last-child {
+      border-bottom: none;
+    }
+    td {
+      padding: 8px 12px;
+      vertical-align: middle;
+    }
+    .season-pill {
+      font-weight: 700;
+      color: #64748b;
+      font-size: 11px;
+      white-space: nowrap;
+    }
+    .event-name {
+      font-weight: 700;
+      color: #0f172a;
+      white-space: nowrap;
+    }
+    .pr-mark {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-weight: 800;
+      color: #002F6C;
+      font-size: 14px;
+      white-space: nowrap;
+    }
+    .wind-note {
+      font-family: sans-serif;
+      font-size: 11px;
+      color: #64748b;
+      font-weight: 400;
+    }
+    .meet-cell {
+      color: #475569;
+      font-size: 12px;
+    }
+    .sb-badge {
+      display: inline-block;
+      background: #eff6ff;
+      color: #002F6C;
+      border: 1px solid #bfdbfe;
+      border-radius: 4px;
+      padding: 1px 6px;
+      font-size: 11px;
+      margin: 1px 4px 1px 0;
+      white-space: nowrap;
+    }
+  </style>
+</head>
+<body>
+  <div class="card" id="widget-card">
+    <div class="card-header">
+      <span class="card-title">Career Personal &amp; Season Bests</span>
+      <span class="card-status" id="bio-status">Loading verified marks...</span>
+    </div>
+    <div class="card-body" id="bio-body">
+      <div class="msg-box">Fetching records from Gettysburg Track &amp; Field database...</div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      var PROJECT_ID = 'xctf-records';
+      var BODY_EL = document.getElementById('bio-body');
+      var STATUS_EL = document.getElementById('bio-status');
+
+      var params = new URLSearchParams(window.location.search);
+      var targetName = (params.get('athlete') || params.get('name') || '').trim();
+      var targetId = (params.get('id') || params.get('athleteId') || '').trim();
+
+      function normName(s) {
+        return String(s || '')
+          .toLowerCase()
+          .replace(/[^a-z\s]/g, '')
+          .replace(/\s+/g, ' ')
+          .trim();
+      }
+
+      function esc(s) {
+        return String(s || '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      // Notify parent Sidearm page of exact content height if listener is present
+      function notifyParentHeight() {
+        try {
+          var h = document.getElementById('widget-card').offsetHeight + 8;
+          window.parent.postMessage({ type: 'GBURG_BIO_HEIGHT', height: h }, '*');
+        } catch (_) {}
+      }
+
+      if (!targetName && !targetId) {
+        STATUS_EL.textContent = 'Missing athlete parameter';
+        BODY_EL.innerHTML =
+          '<div class="msg-box">Append <code>?athlete=Stefano+Orlando</code> to the iframe URL.</div>';
+        return;
+      }
+
+      function decodeFsVal(v) {
+        if (!v || typeof v !== 'object') return null;
+        if ('stringValue' in v) return v.stringValue;
+        if ('integerValue' in v) return Number(v.integerValue);
+        if ('doubleValue' in v) return Number(v.doubleValue);
+        if ('booleanValue' in v) return Boolean(v.booleanValue);
+        if ('nullValue' in v) return null;
+        if ('arrayValue' in v) {
+          return Array.isArray(v.arrayValue.values) ? v.arrayValue.values.map(decodeFsVal) : [];
+        }
+        if ('mapValue' in v) {
+          var out = {};
+          var fields = v.mapValue.fields || {};
+          Object.keys(fields).forEach(function (k) {
+            out[k] = decodeFsVal(fields[k]);
+          });
+          return out;
+        }
+        return null;
+      }
+
+      function isFieldOrMulti(rec) {
+        var evId = String(rec.eventId || '').toUpperCase();
+        return (
+          /_(HJ|PV|LJ|TJ|SP|DT|HT|JT|WT|DEC|HEP|PENT)$/.test(evId) ||
+          /m$/.test(String(rec.markDisplay || '')) ||
+          /pts/i.test(String(rec.secondaryDisplay || ''))
+        );
+      }
+
+      var url =
+        'https://firestore.googleapis.com/v1/projects/' +
+        PROJECT_ID +
+        '/databases/(default)/documents/performances_chunks?pageSize=100';
+
+      fetch(url)
+        .then(function (res) {
+          if (!res.ok) {
+            throw new Error('HTTP ' + res.status + ' — ensure public read access on performances_chunks');
+          }
+          return res.json();
+        })
+        .then(function (data) {
+          var docs = Array.isArray(data.documents) ? data.documents : [];
+          var targetNorm = normName(targetName);
+          var matches = [];
+
+          docs.forEach(function (d) {
+            var decoded = decodeFsVal({ mapValue: { fields: d.fields || {} } });
+            var recs = decoded && Array.isArray(decoded.records) ? decoded.records : [];
+            recs.forEach(function (r) {
+              if (!r || !(Number(r.sortValue) > 0)) return;
+              var idMatch = targetId && String(r.athleteId || '') === targetId;
+              var nameMatch = targetNorm && normName(r.name) === targetNorm;
+              if (idMatch || nameMatch) {
+                matches.push(r);
+              }
+            });
+          });
+
+          if (matches.length === 0) {
+            STATUS_EL.textContent = '0 marks found';
+            BODY_EL.innerHTML =
+              '<div class="msg-box">No verified performances found for <strong>' +
+              esc(targetName || targetId) +
+              '</strong>.</div>';
+            notifyParentHeight();
+            return;
+          }
+
+          var resolvedDisplayName = matches[0].name || targetName;
+          var groups = {};
+
+          matches.forEach(function (m) {
+            var isMultiLeg = Boolean(m.isMultiSubEvent || m.multiParent);
+            var key =
+              (m.seasonType || 'OUTDOOR') +
+              '|' +
+              (m.eventId || m.eventName) +
+              '|' +
+              (isMultiLeg ? 'MULTI' : 'OPEN');
+            var desc = isFieldOrMulti(m);
+
+            if (!groups[key]) {
+              groups[key] = {
+                seasonType: m.seasonType || 'OUTDOOR',
+                eventName: m.eventName || m.eventId,
+                desc: desc,
+                careerBest: m,
+                bySeason: {}
+              };
+            } else {
+              var prevPr = groups[key].careerBest;
+              if (desc ? m.sortValue > prevPr.sortValue : m.sortValue < prevPr.sortValue) {
+                groups[key].careerBest = m;
+              }
+            }
+
+            var sLabel = String(m.seasonLabel || '').trim();
+            if (sLabel) {
+              if (!groups[key].bySeason[sLabel]) {
+                groups[key].bySeason[sLabel] = m;
+              } else {
+                var prevSb = groups[key].bySeason[sLabel];
+                if (desc ? m.sortValue > prevSb.sortValue : m.sortValue < prevSb.sortValue) {
+                  groups[key].bySeason[sLabel] = m;
+                }
+              }
+            }
+          });
+
+          var seasonOrder = { INDOOR: 1, OUTDOOR: 2, XC: 3 };
+          var rows = Object.keys(groups)
+            .map(function (k) {
+              return groups[k];
+            })
+            .sort(function (a, b) {
+              var sa = seasonOrder[a.seasonType] || 9;
+              var sb = seasonOrder[b.seasonType] || 9;
+              if (sa !== sb) return sa - sb;
+              return String(a.eventName).localeCompare(String(b.eventName));
+            });
+
+          STATUS_EL.textContent =
+            esc(resolvedDisplayName) + ' • ' + matches.length + ' Verified Marks';
+
+          var html = '<div class="table-wrap"><table><thead><tr>';
+          html += '<th>Season</th>';
+          html += '<th>Event</th>';
+          html += '<th>Career PR</th>';
+          html += '<th>Meet &amp; Date</th>';
+          html += '<th>Season Bests</th>';
+          html += '</tr></thead><tbody>';
+
+          rows.forEach(function (g) {
+            var pr = g.careerBest;
+            var sbKeys = Object.keys(g.bySeason).sort().reverse();
+            var sbHtml = sbKeys
+              .map(function (sk) {
+                var item = g.bySeason[sk];
+                var shortSeason = sk.replace(/\s+(?:Indoor|Outdoor|Cross Country)/i, '');
+                return (
+                  '<span class="sb-badge"><strong>' +
+                  esc(shortSeason) +
+                  ':</strong> ' +
+                  esc(item.markDisplay) +
+                  '</span>'
+                );
+              })
+              .join('');
+
+            html += '<tr>';
+            html += '<td class="season-pill">' + esc(g.seasonType) + '</td>';
+            html += '<td class="event-name">' + esc(g.eventName) + '</td>';
+            html +=
+              '<td class="pr-mark">' +
+              esc(pr.markDisplay) +
+              (pr.wind ? ' <span class="wind-note">(' + esc(pr.wind) + 'w)</span>' : '') +
+              '</td>';
+            html +=
+              '<td class="meet-cell">' +
+              esc(pr.meetName || '') +
+              (pr.meetDate ? ' (' + esc(pr.meetDate) + ')' : '') +
+              '</td>';
+            html += '<td>' + (sbHtml || '—') + '</td>';
+            html += '</tr>';
+          });
+
+          html += '</tbody></table></div>';
+          BODY_EL.innerHTML = html;
+          notifyParentHeight();
+        })
+        .catch(function (err) {
+          STATUS_EL.textContent = 'Connection check needed';
+          BODY_EL.innerHTML =
+            '<div class="msg-box" style="color:#b91c1c;">Could not load live marks (' +
+            esc(err.message) +
+            ').</div>';
+          notifyParentHeight();
+        });
+    })();
+  </script>
+</body>
+</html>
