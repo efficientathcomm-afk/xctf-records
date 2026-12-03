@@ -1398,7 +1398,75 @@ function computeRecordBook({
   const freshmanRecord = officialPool.find((p) => /^FR/i.test(String(p.classYear || ''))) || null;
 
   let rankedSource = pool;
-  if (scope === 'PERFORMERS' && !eventMeta.isRelay) {
+  if (eventMeta.isRelay) {
+    // Group identical relay marks so individual TFRRS leg rows + combined squad rows collapse into 1 relay entry
+    const byRelayMark = new Map();
+    for (const row of pool) {
+      const markKey = `${Number(row.sortValue).toFixed(3)}|${row.round || 'FINAL'}`;
+      if (!byRelayMark.has(markKey)) byRelayMark.set(markKey, []);
+      byRelayMark.get(markKey).push(row);
+    }
+
+    const consolidatedRelays = [];
+    byRelayMark.forEach((group) => {
+      // Prefer a combined squad row (e.g., "Tyler Trout, Gianluca Leblanc, ...") if one exists
+      const combinedRow =
+        group.find((r) => String(r.name || '').includes(',')) ||
+        group.find((r) => /^HIST_|^STAGE_|^TFRRS_RELAY/i.test(String(r.athleteId || '')));
+
+      if (combinedRow) {
+        // Also collect any runner names from individual rows if combinedRow only says "Gettysburg Relay"
+        const indivNames = Array.from(
+          new Set(
+            group
+              .filter((r) => !String(r.name || '').includes(',') && !/^Gettysburg/i.test(r.name))
+              .map((r) => r.name)
+          )
+        );
+        const resolvedName =
+          /^Gettysburg/i.test(combinedRow.name) && indivNames.length > 0
+            ? indivNames.join(', ')
+            : combinedRow.name;
+        const anyActive = group.some((r) => r.isActive);
+        consolidatedRelays.push({
+          ...combinedRow,
+          name: resolvedName,
+          isActive: anyActive
+        });
+      } else {
+        // Only individual TFRRS leg rows exist: merge all unique runner names onto the first row
+        const uniqueRunners = Array.from(new Set(group.map((r) => r.name).filter(Boolean)));
+        const anyActive = group.some((r) => r.isActive);
+        consolidatedRelays.push({
+          ...group[0],
+          name: uniqueRunners.join(', '),
+          isActive: anyActive
+        });
+      }
+    });
+
+    consolidatedRelays.sort((a, b) => a.sortValue - b.sortValue);
+
+    if (scope === 'PERFORMERS') {
+      const seenQuartets = new Set();
+      rankedSource = [];
+      for (const row of consolidatedRelays) {
+        const quartetKey = String(row.name || '')
+          .split(',')
+          .map((s) => normalizeNameKey(s))
+          .filter(Boolean)
+          .sort()
+          .join('|');
+        const dedupId = quartetKey || row.athleteId || row.name;
+        if (!seenQuartets.has(dedupId)) {
+          seenQuartets.add(dedupId);
+          rankedSource.push(row);
+        }
+      }
+    } else {
+      rankedSource = consolidatedRelays;
+    }
+  } else if (scope === 'PERFORMERS') {
     const seenAthletes = new Set();
     rankedSource = [];
     for (const row of pool) {
