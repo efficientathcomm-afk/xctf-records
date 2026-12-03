@@ -3432,24 +3432,41 @@ export default function App() {
       );
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Proxy error');
-      if (!data.teamFound) {
-        setLiveError(`Gettysburg was not found on ${data.meetName || 'this meet'}.`);
+
+      const rawEntries = [];
+      const payload = data.rawTeamPayload || {};
+      if (Array.isArray(payload.results)) {
+        payload.results.forEach((r) => rawEntries.push(r));
+      }
+      if (Array.isArray(payload.entries)) {
+        payload.entries.forEach((r) => rawEntries.push({ ...r, is_entry_only: true }));
+      }
+      if (Array.isArray(payload.heat_sheets)) {
+        payload.heat_sheets.forEach((r) => rawEntries.push({ ...r, is_entry_only: true }));
+      }
+      if (Array.isArray(payload.start_lists)) {
+        payload.start_lists.forEach((r) => rawEntries.push({ ...r, is_entry_only: true }));
+      }
+      if (Array.isArray(data.entries)) {
+        data.entries.forEach((r) => rawEntries.push({ ...r, is_entry_only: true }));
+      }
+      if (Array.isArray(payload.events)) {
+        payload.events.forEach((ev) => {
+          (ev.results || []).forEach((r) => rawEntries.push({ ...r, event: ev }));
+          (ev.entries || ev.heat_sheets || []).forEach((r) =>
+            rawEntries.push({ ...r, event: ev, is_entry_only: true })
+          );
+        });
+      }
+
+      if (!data.teamFound && rawEntries.length === 0) {
+        setLiveError(`Gettysburg was not found on ${data.meetName || 'this meet'} (no results or entries returned).`);
         setLiveRawMarks([]);
         setLiveUpcomingEntries([]);
         return;
       }
       setLiveMeetTitle(data.meetName || 'AthleticLIVE Meet');
       setLiveSeasonType(data.isIndoor ? 'INDOOR' : 'OUTDOOR');
-
-      const rawEntries = [];
-      const payload = data.rawTeamPayload || {};
-      if (Array.isArray(payload.results)) {
-        payload.results.forEach((r) => rawEntries.push(r));
-      } else if (Array.isArray(payload.events)) {
-        payload.events.forEach((ev) => {
-          (ev.results || ev.entries || []).forEach((r) => rawEntries.push({ ...r, event: ev }));
-        });
-      }
 
       const prefix = data.isIndoor ? 'IN' : 'OUT';
       const normalized = [];
