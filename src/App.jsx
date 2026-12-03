@@ -1493,11 +1493,22 @@ function computeRecordBook({
     let meetsCC = false;
     let ccDeltaLabel = null;
     if (eventMeta.ccStandard) {
-      const diff = Number((row.sortValue - eventMeta.ccStandard).toFixed(2));
       meetsCC = isDesc ? row.sortValue >= eventMeta.ccStandard : row.sortValue <= eventMeta.ccStandard;
-      ccDeltaLabel = isDesc
-        ? `${diff >= 0 ? '+' : ''}${diff.toFixed(2)}m`
-        : `${diff <= 0 ? '' : '+'}${diff.toFixed(2)}s`;
+    }
+
+    let srDeltaLabel = null;
+    if (schoolRecord && Number.isFinite(Number(schoolRecord.sortValue))) {
+      const diffFromSr = Number((row.sortValue - schoolRecord.sortValue).toFixed(2));
+      if (rankNum === 1 && diffFromSr === 0 && !row.isWindAided) {
+        srDeltaLabel = 'SR';
+      } else if (eventMeta.type === 'MULTI') {
+        const ptsDiff = Math.round(row.sortValue - schoolRecord.sortValue);
+        srDeltaLabel = `${ptsDiff > 0 ? '+' : ''}${ptsDiff} pts`;
+      } else if (isDesc) {
+        srDeltaLabel = `${diffFromSr > 0 ? '+' : ''}${diffFromSr.toFixed(2)}m`;
+      } else {
+        srDeltaLabel = `${diffFromSr > 0 ? '+' : ''}${diffFromSr.toFixed(2)}s`;
+      }
     }
 
     return {
@@ -1507,7 +1518,8 @@ function computeRecordBook({
       isTie: hasTie,
       isCurrentSeason: String(row.seasonLabel || row.meetDate || '').includes(currentYear),
       meetsCC,
-      ccDeltaLabel
+      ccDeltaLabel,
+      srDeltaLabel
     };
   });
 
@@ -7550,15 +7562,15 @@ ${legRowsHtml}
                                     )}
                                   </td>
                                   <td className="px-4 py-2.5 font-mono text-[11px]">
-                                    {row.ccDeltaLabel ? (
+                                    {row.srDeltaLabel ? (
                                       <span
                                         className={`rounded-md px-2 py-0.5 font-bold ${
-                                          row.meetsCC
+                                          row.srDeltaLabel === 'SR'
                                             ? 'bg-sky-100 text-sky-900 ring-1 ring-sky-300'
                                             : 'bg-cyan-50 text-cyan-800 ring-1 ring-cyan-200'
                                         }`}
                                       >
-                                        {row.ccDeltaLabel}
+                                        {row.srDeltaLabel}
                                       </span>
                                     ) : (
                                       <span className="text-slate-300">—</span>
