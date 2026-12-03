@@ -1702,6 +1702,8 @@ export default function App() {
   const [liveSeasonType, setLiveSeasonType] = useState('OUTDOOR');
   const [liveSmartPaste, setLiveSmartPaste] = useState('');
   const [liveRawMarks, setLiveRawMarks] = useState([]);
+  const [liveUpcomingEntries, setLiveUpcomingEntries] = useState([]);
+  const [showStillToCompete, setShowStillToCompete] = useState(true);
   const [groupLiveRounds, setGroupLiveRounds] = useState(true);
   const [deckSearchQuery, setDeckSearchQuery] = useState('');
 
@@ -3433,6 +3435,7 @@ export default function App() {
       if (!data.teamFound) {
         setLiveError(`Gettysburg was not found on ${data.meetName || 'this meet'}.`);
         setLiveRawMarks([]);
+        setLiveUpcomingEntries([]);
         return;
       }
       setLiveMeetTitle(data.meetName || 'AthleticLIVE Meet');
@@ -3450,6 +3453,7 @@ export default function App() {
 
       const prefix = data.isIndoor ? 'IN' : 'OUT';
       const normalized = [];
+      const upcomingList = [];
       rawEntries.forEach((entry, idx) => {
         const evObj = entry.event || {};
         const rawEvName = String(evObj.name || entry.event_name || '');
@@ -3465,11 +3469,7 @@ export default function App() {
           : rawEvName;
         const matchedEv = SMART_EVENT_PATTERNS.find((p) => p.re.test(cleanedEvForMatch));
         if (!matchedEv) return;
-        const parsed = parseMarkValue(
-          entry.mark || entry.time || entry.distance || entry.result,
-          matchedEv.type
-        );
-        if (!parsed) return;
+
         const athleteName = matchedEv.isRelay
           ? String(entry.athlete_name || 'Gettysburg Relay').trim()
           : String(entry.athlete_name || `${entry.first_name || ''} ${entry.last_name || ''}`.trim());
@@ -3477,7 +3477,6 @@ export default function App() {
           ? String(entry.relay_runners || '').trim()
           : '';
         const matchedAth = rosterByName.get(normalizeNameKey(athleteName));
-        const windVal = entry.wind !== undefined && entry.wind !== null ? String(entry.wind) : '';
         const evId = `${prefix}_${matchedEv.code}`;
         const parentMulti =
           entry.parent_multi ||
@@ -3494,6 +3493,48 @@ export default function App() {
           : /prelim|trial/i.test(`${rawEvName} ${evObj.round || entry.round || ''}`)
           ? 'Prelims'
           : 'Finals';
+
+        const rawCompletedToken = String(entry.mark || entry.time || entry.distance || '').trim();
+        const rawFallbackResult = String(entry.result || '').trim();
+        const isExplicitUpcoming =
+          entry.is_entry_only === true ||
+          /^(?:entry|seed|scheduled|heat_sheet|start_list)$/i.test(String(entry.status || '')) ||
+          (!rawCompletedToken && !entry.place && !rawFallbackResult);
+
+        const parsed = isExplicitUpcoming
+          ? null
+          : parseMarkValue(rawCompletedToken || rawFallbackResult, matchedEv.type);
+
+        if (!parsed) {
+          const rawStatusCode = (rawCompletedToken || rawFallbackResult).toUpperCase();
+          if (/^(?:DNS|DNF|DQ|NH|FOUL|ND|FS)$/i.test(rawStatusCode)) return;
+
+          const seedMark = String(
+            entry.seed_mark || entry.seed_time || entry.seed || entry.entry_mark || ''
+          ).trim();
+          const heatVal = entry.heat || entry.flight || entry.section || '';
+          const laneVal = entry.lane || entry.position || entry.order || '';
+          const heatLaneParts = [];
+          if (heatVal) heatLaneParts.push(`Ht/Fl ${heatVal}`);
+          if (laneVal) heatLaneParts.push(`Ln/Pos ${laneVal}`);
+
+          upcomingList.push({
+            id: `UPCOMING_${data.meetId}_${evId}_${idx}`,
+            athleteId: matchedAth?.athleteId || `UPCOMING_${normalizeNameKey(athleteName)}`,
+            name: matchedAth?.name || athleteName,
+            relayRunners,
+            gender: g,
+            eventId: evId,
+            eventName: shortMulti ? `${matchedEv.name} (${shortMulti})` : matchedEv.name,
+            roundLabel: roundStr,
+            seedMark,
+            heatLaneLabel: heatLaneParts.join(' • '),
+            scheduledTime: String(evObj.start_time || entry.start_time || '').trim()
+          });
+          return;
+        }
+
+        const windVal = entry.wind !== undefined && entry.wind !== null ? String(entry.wind) : '';
 
         normalized.push({
           id: `LIVE_${data.meetId}_${evId}_${idx}`,
@@ -3534,6 +3575,7 @@ export default function App() {
       });
 
       setLiveRawMarks(normalized);
+      setLiveUpcomingEntries(upcomingList);
       if (data.meetName) setPostMeetName(data.meetName);
       if (data.meetDate) setPostMeetDate(data.meetDate);
     } catch (err) {
@@ -3570,47 +3612,89 @@ export default function App() {
     [liveRawMarks, effectivePerformances, eventsCatalog]
   );
 
+  const enrichedUpcomingEntries = useMemo(() => {
+    if (liveUpcomingEntries.length === 0) return [];
+    const completedKeys = new Set(
+      liveRawMarks.map(
+        (m) =>
+          `${m.athleteId || normalizeNameKey(m.name)}|${m.gender}|${m.eventId}|${
+            m.roundLabel || 'Finals'
+          }`
+      )
+    );
+
+    return liveUpcomingEntries
+      .filter((u) => {
+        const key = `${u.athleteId || normalizeNameKey(u.name)}|${u.gender}|${u.eventId}|${
+          u.roundLabel || 'Finals'
+        }`;
+        return !completedKeys.has(key);
+      })
+      .map((u) => {
+        const meta = eventsCatalog.find(
+          (ev) => ev.gender === u.gender && ev.eventId === u.eventId
+        );
+        const isDesc = meta?.type === 'FIELD' || meta?.type === 'MULTI';
+        const athMarks = effectivePerformances
+          .filter(
+            (p) =>
+              p.gender === u.gender &&
+              p.eventId === u.eventId &&
+              (p.athleteId === u.athleteId ||
+                normalizeNameKey(p.name) === normalizeNameKey(u.name)) &&
+              Number.isFinite(Number(p.sortValue)) &&
+              Number(p.sortValue) > 0
+          )
+          .sort((a, b) => (isDesc ? b.sortValue - a.sortValue : a.sortValue - b.sortValue));
+
+        return {
+          ...u,
+          careerPR: athMarks[0]?.markDisplay || null,
+          ccStandardDisplay: meta?.ccDisplay || null
+        };
+      });
+  }, [liveUpcomingEntries, liveRawMarks, eventsCatalog, effectivePerformances]);
+
   const liveMultiProgressions = useMemo(() => {
     const byMultiAthlete = new Map();
     evaluatedLiveMarks.forEach((m) => {
-      if (!m.isMultiSubEvent) return;
+      if (!m.isMultiSubEvent && !m.multiParent) return;
       const multiCode =
         m.parentMultiEvent ||
-        (m.seasonType === 'INDOOR' ? 'IN_PENT' : m.gender === 'M' ? 'OUT_DEC' : 'OUT_HEP');
-      const multiLabel =
-        multiCode === 'OUT_DEC'
-          ? 'Decathlon'
-          : multiCode === 'OUT_HEP'
-          ? 'Heptathlon'
-          : 'Pentathlon';
-      const expectedTotalEvents = multiCode === 'OUT_DEC' ? 10 : multiCode === 'OUT_HEP' ? 7 : 5;
+        (m.multiParent === 'DEC'
+          ? 'OUT_DEC'
+          : m.multiParent === 'PENT'
+          ? 'IN_PENT'
+          : m.seasonType === 'INDOOR'
+          ? 'IN_HEP'
+          : 'OUT_HEP');
       const key = `${m.athleteId || normalizeNameKey(m.name)}|${multiCode}`;
-
       if (!byMultiAthlete.has(key)) {
         byMultiAthlete.set(key, {
           key,
           athleteId: m.athleteId,
           name: m.name,
           gender: m.gender,
-          classYear: m.classYear,
           multiCode,
-          multiLabel,
-          expectedTotalEvents,
+          multiLabel:
+            multiCode === 'OUT_DEC'
+              ? 'Decathlon'
+              : multiCode === 'IN_PENT'
+              ? 'Pentathlon'
+              : 'Heptathlon',
+          expectedTotalEvents:
+            multiCode === 'OUT_DEC' ? 10 : multiCode === 'IN_PENT' ? 5 : 7,
           subEvents: []
         });
       }
-
-      const pts = computeMultiSubEventPoints(m);
-      const group = byMultiAthlete.get(key);
-      if (!group.subEvents.some((se) => se.eventId === m.eventId)) {
-        group.subEvents.push({
+      const grp = byMultiAthlete.get(key);
+      if (!grp.subEvents.some((se) => se.eventId === m.eventId)) {
+        grp.subEvents.push({
           id: m.id,
           eventId: m.eventId,
-          shortName: m.eventName.replace(/\s*\((?:Multi|DEC|HEP|PENT)\)\s*/i, ''),
+          shortName: m.eventName.replace(/\s*\((?:DEC|HEP|PENT|Multi)\)\s*/gi, ''),
           markDisplay: m.markDisplay,
-          wind: m.wind,
-          place: m.place,
-          points: pts
+          points: computeMultiSubEventPoints(m)
         });
       }
     });
@@ -7747,14 +7831,22 @@ ${legRowsHtml}
 
                     <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
                       <span className="text-[11px] font-semibold text-slate-500">
-                        {evaluatedLiveMarks.length} live Gettysburg marks active
+                        {evaluatedLiveMarks.length} completed
+                        {enrichedUpcomingEntries.length > 0
+                          ? ` • ${enrichedUpcomingEntries.length} still to compete (${
+                              evaluatedLiveMarks.length + enrichedUpcomingEntries.length
+                            } total entries)`
+                          : ' live Gettysburg marks active'}
                       </span>
                       <div className="flex items-center gap-2">
-                        {evaluatedLiveMarks.length > 0 && (
+                        {(evaluatedLiveMarks.length > 0 || enrichedUpcomingEntries.length > 0) && (
                           <>
                             <button
                               type="button"
-                              onClick={() => setLiveRawMarks([])}
+                              onClick={() => {
+                                setLiveRawMarks([]);
+                                setLiveUpcomingEntries([]);
+                              }}
                               className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-bold text-slate-600 hover:bg-slate-50"
                             >
                               Clear
@@ -7886,6 +7978,84 @@ ${legRowsHtml}
                         </div>
                       ))}
                     </div>
+                  </div>
+                )}
+
+                {enrichedUpcomingEntries.length > 0 && (
+                  <div className="overflow-hidden rounded-2xl border border-sky-200 bg-sky-50/40 shadow-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-sky-200/80 bg-sky-100/60 px-4 py-3">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="text-xs font-extrabold uppercase tracking-wider text-sky-950">
+                          Still to Compete / Heat Sheets ({enrichedUpcomingEntries.length} Left)
+                        </h3>
+                        <span className="rounded-full bg-white px-2.5 py-0.5 font-mono text-[11px] font-extrabold text-[#002F6C] ring-1 ring-sky-300">
+                          {evaluatedLiveMarks.length} /{' '}
+                          {evaluatedLiveMarks.length + enrichedUpcomingEntries.length} Completed
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setShowStillToCompete((v) => !v)}
+                        className="rounded-lg border border-sky-300 bg-white px-2.5 py-1 text-[11px] font-bold text-sky-900 hover:bg-sky-50"
+                      >
+                        {showStillToCompete ? 'Collapse List' : 'Expand List'}
+                      </button>
+                    </div>
+
+                    {showStillToCompete && (
+                      <div className="overflow-x-auto bg-white">
+                        <table className="w-full text-left text-xs">
+                          <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase text-slate-500">
+                            <tr>
+                              <th className="px-3 py-2">Event</th>
+                              <th className="px-3 py-2">Athlete</th>
+                              <th className="px-3 py-2">Round / Heat</th>
+                              <th className="px-3 py-2">Seed Mark</th>
+                              <th className="px-3 py-2">Career PR</th>
+                              <th className="px-3 py-2">CC Std</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100">
+                            {enrichedUpcomingEntries.map((u) => (
+                              <tr key={u.id} className="hover:bg-sky-50/40">
+                                <td className="px-3 py-2 font-bold text-slate-900">
+                                  {u.gender === 'M' ? 'M' : 'W'} {u.eventName}
+                                </td>
+                                <td className="px-3 py-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => setSelectedAthlete(u)}
+                                    className="font-bold text-[#002F6C] hover:underline"
+                                  >
+                                    {u.name}
+                                  </button>
+                                  {u.relayRunners && (
+                                    <div className="text-[11px] text-slate-500">{u.relayRunners}</div>
+                                  )}
+                                </td>
+                                <td className="px-3 py-2 text-[11px] text-slate-600">
+                                  <span className="font-semibold">{u.roundLabel || 'Finals'}</span>
+                                  {u.heatLaneLabel && (
+                                    <span className="ml-1.5 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-700">
+                                      {u.heatLaneLabel}
+                                    </span>
+                                  )}
+                                </td>
+                                <td className="px-3 py-2 font-mono font-bold text-slate-700">
+                                  {u.seedMark || 'NT / NM'}
+                                </td>
+                                <td className="px-3 py-2 font-mono font-extrabold text-[#002F6C]">
+                                  {u.careerPR || '—'}
+                                </td>
+                                <td className="px-3 py-2 font-mono text-slate-600">
+                                  {u.ccStandardDisplay || '—'}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
                   </div>
                 )}
 
