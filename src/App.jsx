@@ -1247,7 +1247,10 @@ function evaluateMarksAgainstHistory(incomingMarks, historicalPerformances, even
         (p) =>
           (p.athleteId || p.name) !== (m.athleteId || m.name) && isBetter(p.sortValue, m.sortValue)
       ).length;
-      if (betterCount < 10) allTimeRank = betterCount + 1;
+      const tenthMarkVal = topPerformers[9]?.sortValue;
+      const tiedForTenth =
+        tenthMarkVal !== undefined && Number(m.sortValue) === Number(tenthMarkVal);
+      if (betterCount < 10 || tiedForTenth) allTimeRank = betterCount + 1;
       if (allTimeRank === 1) isSchoolRecord = true;
 
       if (/^FR/i.test(String(m.classYear || ''))) {
@@ -1407,10 +1410,16 @@ function computeRecordBook({
     }
   }
 
-  const sliced = rankedSource.slice(0, limit);
+  // Include anyone tied at the cutoff rank (e.g., multiple athletes tied at #10)
+  const cutoffValue = rankedSource[limit - 1]?.sortValue;
+  const sliced =
+    cutoffValue === undefined
+      ? rankedSource
+      : rankedSource.filter((r, idx) => idx < limit || Number(r.sortValue) === Number(cutoffValue));
+
   const rows = sliced.map((row) => {
-    const firstSameIdx = sliced.findIndex((r) => r.sortValue === row.sortValue);
-    const hasTie = sliced.filter((r) => r.sortValue === row.sortValue).length > 1;
+    const firstSameIdx = sliced.findIndex((r) => Number(r.sortValue) === Number(row.sortValue));
+    const hasTie = sliced.filter((r) => Number(r.sortValue) === Number(row.sortValue)).length > 1;
     const rankNum = firstSameIdx + 1;
 
     let meetsCC = false;
