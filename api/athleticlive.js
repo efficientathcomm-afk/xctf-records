@@ -296,6 +296,8 @@ export default async function handler(req, res) {
           diii_rank_num: diiiRankNum
         });
       });
+    }
+
     // 3b. Parse dedicated pre-meet entry arrays on teamSource (`en` = individual entries, `rns` = relay entries)
     const teamEntryCandidates = [
       ...(Array.isArray(teamSource.en) ? teamSource.en : []),
