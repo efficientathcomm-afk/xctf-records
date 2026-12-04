@@ -5094,11 +5094,11 @@ ${legRowsHtml}
                     Gettysburg Track &amp; Field / XC Operations Hub
                   </span>
                   <h2 className="text-2xl font-extrabold tracking-tight sm:text-3xl">
-                    Master Warehouse, Program Record Book &amp; Live Meet Analytics
+                    Program Record Book &amp; Live Meet Analytics
                   </h2>
                   <p className="text-xs leading-relaxed text-blue-100/90 sm:text-sm">
                     Centralized Gettysburg College Track &amp; Field and Cross Country database
-                    powered by Firebase Firestore ({effectivePerformances.length.toLocaleString()}{' '}
+                    ({effectivePerformances.length.toLocaleString()}{' '}
                     marks across {masterRosterList.length.toLocaleString()} athletes, including{' '}
                     {activeRosterCount} active student-athletes).
                   </p>
@@ -5149,13 +5149,13 @@ ${legRowsHtml}
                     Import / Review Historical Data
                   </h3>
                   <p className="text-xs leading-relaxed text-slate-600 sm:text-sm">
-                    Import &amp; reconcile 19-column Google Sheets or pre-TFRRS archival rows,
-                    manage active roster toggles, edit competitions and events, and scan Committed
+                    Import &amp; reconcile Google Sheets or pre-TFRRS archival data,
+                    manage active roster, edit competitions and events, and scan Committed
                     DB duplicates.
                   </p>
                 </div>
                 <div className="mt-6 flex items-center justify-between border-t border-slate-100 pt-4 text-xs font-bold text-cyan-700">
-                  <span>Open Master Warehouse</span>
+                  <span>Open Data Warehouse</span>
                   <ArrowRight className="h-4 w-4 transition group-hover:translate-x-1" />
                 </div>
               </div>
@@ -5175,9 +5175,8 @@ ${legRowsHtml}
                     View Records &amp; All-Time Top-10 Lists
                   </h3>
                   <p className="text-xs leading-relaxed text-slate-600 sm:text-sm">
-                    Browse Men&apos;s and Women&apos;s Indoor, Outdoor, and XC All-Time Top-10
-                    leaderboards (including 300m–1000m, 4x1600m, and variable XC distances),
-                    Freshman records, and Sidearm exports.
+                    Browse Men&apos;s and Women&apos;s Indoor, Outdoor, and Cross Country All-Time Top-10
+                    (or Top-25) leaderboards, freshman records, and Sidearm exports.
                   </p>
                 </div>
                 <div className="mt-6 flex items-center justify-between border-t border-slate-100 pt-4 text-xs font-bold text-amber-700">
