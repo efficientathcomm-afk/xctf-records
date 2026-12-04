@@ -428,6 +428,21 @@ export default async function handler(req, res) {
       });
     });
 
+    // Infer indoor season if any entry/result is an indoor-only event or meet date is Dec–Feb
+    if (!out.isIndoor && !/\boutdoor\b/i.test(out.meetName)) {
+      const hasIndoorOnlyEv = [...out.results, ...out.entries].some((item) =>
+        /\b(?:55m|60m|60\s*m|300m|500m|600m|1000m|weight\s*throw|pentathlon)\b/i.test(
+          String(item.event_name || '')
+        )
+      );
+      const isWinterMonth = /^(?:20\d\d-(?:12|01|02)|(?:Dec|Jan|Feb)\b)/i.test(
+        String(out.meetDate || '')
+      );
+      if (hasIndoorOnlyEv || isWinterMonth) {
+        out.isIndoor = true;
+      }
+    }
+
     // 5. Check meetSource events (`evs` / `events`) for relays (and all events when pre-meet entries are empty)
     const eventIdsToInspect = new Set();
     const shouldFetchAllEventsForPreMeet = out.results.length === 0 && out.entries.length === 0;
