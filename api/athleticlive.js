@@ -192,7 +192,7 @@ export default async function handler(req, res) {
         row.sm || row.seed || row.seed_mark || row.em || row.entry_mark || ''
       ).trim();
       const heat = row.h ?? row.ht ?? row.fl ?? row.flight ?? row.sec ?? '';
-      const lane = row.ln ?? row.lane ?? row.pos ?? row.ord ?? '';
+      const lane = row.ln ?? row.lane ?? row.pos ?? row.p ?? row.ord ?? '';
 
       const entryKey = `${rawEvName}|${gender}|${finalAthlete}|${round}|${squadCode}`;
       if (out.seenEntries.has(entryKey)) return;
@@ -296,10 +296,10 @@ export default async function handler(req, res) {
           diii_rank_num: diiiRankNum
         });
       });
-    }
-
-    // 3b. Parse dedicated pre-meet entry arrays on teamSource (`e`, `entries`, `ets`, `hs`)
+    // 3b. Parse dedicated pre-meet entry arrays on teamSource (`en` = individual entries, `rns` = relay entries)
     const teamEntryCandidates = [
+      ...(Array.isArray(teamSource.en) ? teamSource.en : []),
+      ...(Array.isArray(teamSource.rns) ? teamSource.rns : []),
       ...(Array.isArray(teamSource.e) ? teamSource.e : []),
       ...(Array.isArray(teamSource.entries) ? teamSource.entries : []),
       ...(Array.isArray(teamSource.ets) ? teamSource.ets : []),
