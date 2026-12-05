@@ -61,8 +61,10 @@ export default async function handler(req, res) {
       teamName: team,
       results: [],
       entries: [],
+      scratches: [],
       seen: new Set(),
-      seenEntries: new Set()
+      seenEntries: new Set(),
+      seenScratches: new Set()
     };
 
     // 1. Fetch meet_detail from data.athletic.live to resolve meet metadata & Gettysburg's teamId
@@ -212,6 +214,46 @@ export default async function handler(req, res) {
       });
     };
 
+    const pushScratchStatus = (row, statusCode, fallbackEvMeta = null) => {
+      if (!row || typeof row !== 'object') return;
+      const evObj = row.ev || row.rv || fallbackEvMeta || {};
+      const rawEvName = String(evObj.n || evObj.sn || row.en || row.v || '').trim();
+      if (!rawEvName) return;
+
+      const gender = String(evObj.gl || row.g || rawEvName).trim();
+      const round = String(evObj.runm || row.rn || 'Finals').trim();
+      const athObj = row.a || row.athlete || {};
+      const athleteRaw =
+        athObj.n ||
+        (athObj.fn && athObj.l ? `${athObj.fn} ${athObj.l}` : '') ||
+        row.an ||
+        row.n ||
+        '';
+      const isRelay = /4x|relay|dmr|medley/i.test(rawEvName);
+      const squadCode = row.rd || row.sq || row.squad || '';
+      const squadSuffix = squadCode ? ` '${squadCode}'` : '';
+      const finalAthlete =
+        athleteRaw && !/gettysburg/i.test(String(athleteRaw))
+          ? String(athleteRaw).trim()
+          : isRelay
+          ? `Gettysburg Relay${squadSuffix}`
+          : '';
+      if (!finalAthlete) return;
+
+      const scratchKey = `${rawEvName}|${gender}|${finalAthlete}|${round}`;
+      if (out.seenScratches.has(scratchKey)) return;
+      out.seenScratches.add(scratchKey);
+
+      out.scratches.push({
+        event_name: rawEvName,
+        gender,
+        round,
+        athlete_name: finalAthlete,
+        mark: statusCode,
+        status: statusCode
+      });
+    };
+
     // 3. Parse completed results AND uncompeted entries from `teamSource.r`
     if (Array.isArray(teamSource.r)) {
       teamSource.r.forEach((row) => {
@@ -221,7 +263,10 @@ export default async function handler(req, res) {
           pushUpcomingEntry(row);
           return;
         }
-        if (/^(?:DNS|DNF|DQ|NH|FOUL|ND|FS)$/i.test(markStr)) return;
+        if (/^(?:DNS|DNF|DQ|NH|FOUL|ND|FS)$/i.test(markStr)) {
+          pushScratchStatus(row, markStr.toUpperCase());
+          return;
+        }
 
         const evObj = row.ev || {};
         const eventName = String(evObj.n || evObj.sn || row.en || '').trim();
@@ -329,7 +374,22 @@ export default async function handler(req, res) {
       athEntries.forEach((ent) => {
         if (!ent || typeof ent !== 'object') return;
         const markStr = ent.m !== undefined && ent.m !== null ? String(ent.m).trim() : '';
-        if (markStr && markStr !== '--' && !/^(?:DNS|DNF|DQ|NH|FOUL|ND|FS)$/i.test(markStr)) {
+        if (/^(?:DNS|DNF|DQ|NH|FOUL|ND|FS)$/i.test(markStr)) {
+          pushScratchStatus(
+            {
+              ...ent,
+              a: ent.a || {
+                n: ath.n || (ath.fn && ath.l ? `${ath.fn} ${ath.l}` : ''),
+                fn: ath.fn,
+                l: ath.l,
+                y: ath.y
+              }
+            },
+            markStr.toUpperCase()
+          );
+          return;
+        }
+        if (markStr && markStr !== '--') {
           return;
         }
         pushUpcomingEntry({
@@ -358,7 +418,10 @@ export default async function handler(req, res) {
         pushUpcomingEntry(row);
         return;
       }
-      if (/^(?:DNS|DNF|DQ|NH|FOUL|ND|FS)$/i.test(markStr)) return;
+      if (/^(?:DNS|DNF|DQ|NH|FOUL|ND|FS)$/i.test(markStr)) {
+        pushScratchStatus(row, markStr.toUpperCase());
+        return;
+      }
 
       const evObj = row.rv || row.ev || {};
       const rawEvName = String(evObj.n || evObj.sn || row.en || row.v || '').trim();
@@ -542,7 +605,14 @@ export default async function handler(req, res) {
             pushUpcomingEntry(row, { n: `${gender} ${cleanEventName}`, gl: gender, runm: round });
             return;
           }
-          if (/^(?:DNS|DNF|DQ|NH|FOUL|ND|FS)$/i.test(markStr)) return;
+          if (/^(?:DNS|DNF|DQ|NH|FOUL|ND|FS)$/i.test(markStr)) {
+            pushScratchStatus(row, markStr.toUpperCase(), {
+              n: `${gender} ${cleanEventName}`,
+              gl: gender,
+              runm: round
+            });
+            return;
+          }
 
           const placeStr =
             row.p !== undefined && row.p !== null
@@ -589,6 +659,7 @@ export default async function handler(req, res) {
       rawTeamPayload: {
         results: out.results,
         entries: out.entries,
+        scratches: out.scratches,
         rtsSample: rtsRaw.slice(0, 2),
         debugTeamKeys: Object.keys(teamSource)
       }
