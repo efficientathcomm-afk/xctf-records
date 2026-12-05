@@ -2501,6 +2501,264 @@ export default function App() {
     }
   }
 
+  async function handleMergeRosterAthletes(sourceAthlete, targetAthleteId) {
+    if (!sourceAthlete?.athleteId || !targetAthleteId) return;
+    const targetAthlete = masterRosterList.find((a) => a.athleteId === targetAthleteId);
+    if (!targetAthlete) return;
+
+    setMergingInProgress(true);
+    setCloudStatus('syncing');
+
+    const sourceId = sourceAthlete.athleteId;
+    const targetId = targetAthlete.athleteId;
+    const targetName = targetAthlete.name;
+    const targetGender = targetAthlete.gender || sourceAthlete.gender || 'M';
+    const nextIsActive = Boolean(sourceAthlete.isActive || targetAthlete.isActive);
+
+    const nextPerformances = performances.map((p) =>
+      p.athleteId === sourceId
+        ? {
+            ...p,
+            athleteId: targetId,
+            name: targetName,
+            gender: targetGender,
+            isActive: nextIsActive
+          }
+        : p.athleteId === targetId
+        ? { ...p, isActive: nextIsActive }
+        : p
+    );
+
+    const existingTargetOverride = rosterOverrides[targetId] || {};
+    const existingSourceOverride = rosterOverrides[sourceId] || {};
+    const combinedAliases = Array.from(
+      new Set([
+        ...(Array.isArray(existingTargetOverride.aliases) ? existingTargetOverride.aliases : []),
+        ...(Array.isArray(existingSourceOverride.aliases) ? existingSourceOverride.aliases : []),
+        ...(normalizeNameKey(sourceAthlete.name) !== normalizeNameKey(targetName)
+          ? [sourceAthlete.name]
+          : [])
+      ])
+    );
+
+    const nextTargetOverride = {
+      name: targetName,
+      gender: targetGender,
+      isActive: nextIsActive,
+      aliases: combinedAliases
+    };
+
+    const nextOverrides = { ...rosterOverrides, [targetId]: nextTargetOverride };
+    delete nextOverrides[sourceId];
+
+    const nextNameAliases = { ...nameAliases };
+    Object.entries(nextNameAliases).forEach(([k, rule]) => {
+      if (rule?.targetAthleteId === sourceId) {
+        nextNameAliases[k] = {
+          ...rule,
+          targetAthleteId: targetId,
+          targetName,
+          gender: targetGender
+        };
+      }
+    });
+    const sourceNameKey = normalizeNameKey(sourceAthlete.name);
+    if (sourceNameKey && sourceNameKey !== normalizeNameKey(targetName)) {
+      nextNameAliases[sourceNameKey] = {
+        docId: `NAME_${sourceNameKey.replace(/\s+/g, '_')}`,
+        sourceName: sourceAthlete.name,
+        targetAthleteId: targetId,
+        targetName,
+        gender: targetGender
+      };
+    }
+
+    setPerformances(nextPerformances);
+    setRosterOverrides(nextOverrides);
+    setNameAliases(nextNameAliases);
+    setMergingRosterId(null);
+    setMergeTargetAthleteId('');
+
+    try {
+      await deleteDoc(doc(db, ROSTER_COLLECTION, sourceId)).catch(() => {});
+      await setDoc(doc(db, ROSTER_COLLECTION, targetId), nextTargetOverride, { merge: true });
+      for (const rule of Object.values(nextNameAliases)) {
+        if (rule.targetAthleteId === targetId && rule.docId) {
+          await setDoc(
+            doc(db, ALIASES_COLLECTION, rule.docId),
+            {
+              aliasType: 'NAME',
+              sourceKey: normalizeNameKey(rule.sourceName),
+              sourceName: rule.sourceName,
+              targetAthleteId: rule.targetAthleteId,
+              targetName: rule.targetName,
+              gender: rule.gender,
+              updatedAt: new Date().toISOString()
+            },
+            { merge: true }
+          ).catch(() => {});
+        }
+      }
+      if (!isFallbackMode) {
+        await persistMasterChunksToFirebase(nextPerformances, performances);
+      }
+      setCloudStatus('synced');
+    } catch (err) {
+      setCloudStatus('error');
+      setCloudSourceDetail(`Merge Error: ${err.message}`);
+    } finally {
+      setMergingInProgress(false);
+    }
+  }
+
+  async function handleSaveMasterCompetitionEdit(comp) {
+    const trimmedMeet = String(editCompDraft.canonicalName || editCompDraft.meetName || '').trim();
+    const trimmedLoc = String(editCompDraft.location || '').trim();
+    const trimmedDate = formatFlexibleMeetDate(String(editCompDraft.meetDate || '').trim());
+    const nextSeason = editCompDraft.seasonType || comp.seasonType;
+    if (!trimmedMeet) return;
+
+    const aliasList = String(editCompDraft.aliasesText || '')
+      .split(/[;\n]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    const newKey = `${trimmedMeet}|${trimmedDate}|${nextSeason}`;
+    const newMeta = {
+      meetName: trimmedMeet,
+      location: trimmedLoc,
+      meetDate: trimmedDate,
+      seasonType: nextSeason,
+      aliases: aliasList
+    };
+
+    const nextMetaMap = { ...compMetadataMap };
+    if (comp.key !== newKey) delete nextMetaMap[comp.key];
+    nextMetaMap[newKey] = newMeta;
+
+    const nextPerformances = performances.map((p) => {
+      const pKey = `${String(p.meetName || '').trim()}|${String(p.meetDate || '').trim()}|${String(
+        p.seasonType || 'OUTDOOR'
+      ).trim()}`;
+      if (pKey !== comp.key) return p;
+      return {
+        ...p,
+        meetName: trimmedMeet,
+        location: trimmedLoc,
+        meetDate: trimmedDate,
+        seasonType: nextSeason,
+        seasonLabel: normalizeSeasonLabelFromDate(trimmedDate, nextSeason, p.seasonLabel)
+      };
+    });
+
+    setCompMetadataMap(nextMetaMap);
+    setPerformances(nextPerformances);
+    setEditingCompKey(null);
+    setCloudStatus('syncing');
+
+    try {
+      const oldDocId = comp.key.replace(/[\/\\#?[\]]/g, '_');
+      const newDocId = newKey.replace(/[\/\\#?[\]]/g, '_');
+      if (oldDocId !== newDocId) {
+        await deleteDoc(doc(db, COMP_COLLECTION, oldDocId)).catch(() => {});
+      }
+      await setDoc(doc(db, COMP_COLLECTION, newDocId), newMeta, { merge: true });
+      if (!isFallbackMode) {
+        await persistMasterChunksToFirebase(nextPerformances, performances);
+      }
+      setCloudStatus('synced');
+    } catch (err) {
+      setCloudStatus('error');
+      setCloudSourceDetail(`Competition Save Error: ${err.message}`);
+    }
+  }
+
+  async function handleDeleteCompetition(comp) {
+    if (!comp?.key) return;
+    const nextMetaMap = { ...compMetadataMap };
+    delete nextMetaMap[comp.key];
+    const remaining = performances.filter((p) => {
+      const pKey = `${String(p.meetName || '').trim()}|${String(p.meetDate || '').trim()}|${String(
+        p.seasonType || 'OUTDOOR'
+      ).trim()}`;
+      return pKey !== comp.key;
+    });
+
+    setCompMetadataMap(nextMetaMap);
+    setPerformances(remaining);
+    setCloudStatus('syncing');
+    try {
+      const docId = comp.key.replace(/[\/\\#?[\]]/g, '_');
+      await deleteDoc(doc(db, COMP_COLLECTION, docId)).catch(() => {});
+      if (!isFallbackMode && remaining.length !== performances.length) {
+        await persistMasterChunksToFirebase(remaining, performances);
+      }
+      setCloudStatus('synced');
+    } catch (err) {
+      setCloudStatus('error');
+      setCloudSourceDetail(`Delete Comp Error: ${err.message}`);
+    }
+  }
+
+  async function handleSyncImportToFirebase() {
+    if (parsedImportRows.length === 0) return;
+    setSyncingSheets(true);
+    setSheetsSyncProgress('Reconciling imported rows against existing database...');
+    setCloudStatus('syncing');
+
+    try {
+      const mergedByKey = new Map();
+      if (!isFallbackMode) {
+        performances.forEach((p) => {
+          const naturalKey = `${p.athleteId}|${p.meetDate}|${p.eventId}|${p.round || 'FINAL'}|${
+            p.markDisplay
+          }|${p.multiParent ? `MULTI_${p.multiParent}` : 'OPEN'}`;
+          mergedByKey.set(naturalKey, p);
+        });
+      }
+
+      parsedImportRows.forEach((row) => {
+        const {
+          resolvedAthleteId,
+          matchedName,
+          isReconciled,
+          ...cleanRow
+        } = row;
+        const finalAthleteId = resolvedAthleteId || cleanRow.athleteId;
+        const finalName = matchedName || cleanRow.name;
+        const naturalKey = `${finalAthleteId}|${cleanRow.meetDate}|${cleanRow.eventId}|${
+          cleanRow.round || 'FINAL'
+        }|${cleanRow.markDisplay}|${
+          cleanRow.multiParent ? `MULTI_${cleanRow.multiParent}` : 'OPEN'
+        }`;
+        mergedByKey.set(naturalKey, {
+          ...cleanRow,
+          athleteId: finalAthleteId,
+          name: finalName
+        });
+      });
+
+      const mergedAll = Array.from(mergedByKey.values());
+      setSheetsSyncProgress(
+        `Writing ${mergedAll.length.toLocaleString()} total records to Firestore chunks...`
+      );
+      await persistMasterChunksToFirebase(mergedAll, isFallbackMode ? null : performances);
+
+      setSheetsSyncProgress(
+        `✓ Synced ${parsedImportRows.length.toLocaleString()} staged rows (${mergedAll.length.toLocaleString()} total in DB).`
+      );
+      setSheetsPasteText('');
+      setPreTfrrsText('');
+      setAliasOverrides({});
+      await fetchFromFirebase();
+    } catch (err) {
+      setCloudStatus('error');
+      setSheetsSyncProgress(`Sync Error: ${err.message}`);
+    } finally {
+      setSyncingSheets(false);
+    }
+  }
+
   async function handleBulkApplyCompetitionUpdates() {
     const keysToUpdate = Object.keys(selectedCompKeys).filter((k) => selectedCompKeys[k]);
     if (keysToUpdate.length === 0) return;
