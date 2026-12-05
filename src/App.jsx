@@ -4133,6 +4133,55 @@ export default function App() {
     setEditingStagedId(null);
   }
 
+  async function handleLinkStagedAthleteToRoster(rawAthleteName, targetAthleteId) {
+    if (!rawAthleteName || !targetAthleteId) return;
+    const targetAthlete = masterRosterList.find((a) => a.athleteId === targetAthleteId);
+    if (!targetAthlete) return;
+
+    const rawNorm = normalizeNameKey(rawAthleteName);
+    const updated = stagedPostMarks.map((m) =>
+      normalizeNameKey(m.name) === rawNorm
+        ? {
+            ...m,
+            athleteId: targetAthlete.athleteId,
+            name: targetAthlete.name,
+            gender: targetAthlete.gender || m.gender
+          }
+        : m
+    );
+    setStagedPostMarks(evaluateMarksAgainstHistory(updated, effectivePerformances, eventsCatalog));
+
+    const targetNorm = normalizeNameKey(targetAthlete.name);
+    if (rawNorm && rawNorm !== targetNorm) {
+      const aliasDocId = `NAME_${rawNorm.replace(/\s+/g, '_')}`;
+      setNameAliases((prev) => ({
+        ...prev,
+        [rawNorm]: {
+          docId: aliasDocId,
+          sourceName: rawAthleteName,
+          targetAthleteId: targetAthlete.athleteId,
+          targetName: targetAthlete.name,
+          gender: targetAthlete.gender || 'M'
+        }
+      }));
+      try {
+        await setDoc(
+          doc(db, ALIASES_COLLECTION, aliasDocId),
+          {
+            aliasType: 'NAME',
+            sourceKey: rawNorm,
+            sourceName: rawAthleteName,
+            targetAthleteId: targetAthlete.athleteId,
+            targetName: targetAthlete.name,
+            gender: targetAthlete.gender || 'M',
+            updatedAt: new Date().toISOString()
+          },
+          { merge: true }
+        );
+      } catch (_) {}
+    }
+  }
+
   const filteredStagedPostMarks = useMemo(() => {
     return stagedPostMarks.filter((m) => {
       if (postGenderFilter !== 'ALL' && m.gender !== postGenderFilter) return false;
@@ -8827,6 +8876,14 @@ ${legRowsHtml}
                         <tbody className="divide-y divide-slate-100">
                           {filteredStagedPostMarks.map((m) => {
                             const isEditing = editingStagedId === m.id;
+                            const isRelayRow = /relay/i.test(m.eventName) || /^Gettysburg/i.test(m.name);
+                            const isRosterLinked =
+                              !isRelayRow &&
+                              !/^(?:LIVE|STAGE|UPCOMING)_/.test(String(m.athleteId || '')) &&
+                              masterRosterList.some((a) => a.athleteId === m.athleteId);
+                            const sameGenderRoster = masterRosterList
+                              .filter((a) => a.gender === m.gender)
+                              .sort((a, b) => a.name.localeCompare(b.name));
                             return (
                               <tr key={m.id} className="hover:bg-slate-50">
                                 <td className="px-3 py-2 font-bold text-slate-900">
@@ -8869,6 +8926,30 @@ ${legRowsHtml}
                                       {m.relayRunners && (
                                         <div className="mt-0.5 text-[11px] font-medium text-slate-500">
                                           {m.relayRunners}
+                                        </div>
+                                      )}
+                                      {!isRelayRow && (
+                                        <div className="mt-1">
+                                          {isRosterLinked ? (
+                                            <span className="inline-flex items-center gap-1 rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700">
+                                              ✓ {m.athleteId}
+                                            </span>
+                                          ) : (
+                                            <select
+                                              value=""
+                                              onChange={(e) =>
+                                                handleLinkStagedAthleteToRoster(m.name, e.target.value)
+                                              }
+                                              className="max-w-[185px] rounded border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-900 focus:border-[#002F6C] focus:outline-none"
+                                            >
+                                              <option value="">Unlinked • Link to Roster...</option>
+                                              {sameGenderRoster.map((cand) => (
+                                                <option key={cand.athleteId} value={cand.athleteId}>
+                                                  {cand.name} ({cand.athleteId})
+                                                </option>
+                                              ))}
+                                            </select>
+                                          )}
                                         </div>
                                       )}
                                     </div>
