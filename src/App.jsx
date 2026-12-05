@@ -1242,28 +1242,37 @@ function evaluateMarksAgainstHistory(incomingMarks, historicalPerformances, even
     let isSchoolRecord = false;
     let isFreshmanRecord = false;
 
-    if (!m.isWindAided) {
+    const existingAthleteBest =
+      bestByAthlete.get(m.athleteId) ||
+      topPerformers.find((p) => normalizeNameKey(p.name) === normalizeNameKey(m.name)) ||
+      null;
+    const improvesOwnBest =
+      !existingAthleteBest || isBetter(m.sortValue, existingAthleteBest.sortValue);
+
+    if (!m.isWindAided && improvesOwnBest) {
       const betterCount = topPerformers.filter(
         (p) =>
-          (p.athleteId || p.name) !== (m.athleteId || m.name) && isBetter(p.sortValue, m.sortValue)
+          (p.athleteId || p.name) !== (m.athleteId || m.name) &&
+          normalizeNameKey(p.name) !== normalizeNameKey(m.name) &&
+          isBetter(p.sortValue, m.sortValue)
       ).length;
       const tenthMarkVal = topPerformers[9]?.sortValue;
       const tiedForTenth =
         tenthMarkVal !== undefined && Number(m.sortValue) === Number(tenthMarkVal);
       if (betterCount < 10 || tiedForTenth) allTimeRank = betterCount + 1;
       if (allTimeRank === 1) isSchoolRecord = true;
+    }
 
-      if (/^FR/i.test(String(m.classYear || ''))) {
-        let bestFr = null;
-        for (let i = 0; i < officialEventMarks.length; i++) {
-          const p = officialEventMarks[i];
-          if (/^FR/i.test(String(p.classYear || ''))) {
-            if (!bestFr || isBetter(p.sortValue, bestFr.sortValue)) bestFr = p;
-          }
+    if (!m.isWindAided && /^FR/i.test(String(m.classYear || ''))) {
+      let bestFr = null;
+      for (let i = 0; i < officialEventMarks.length; i++) {
+        const p = officialEventMarks[i];
+        if (/^FR/i.test(String(p.classYear || ''))) {
+          if (!bestFr || isBetter(p.sortValue, bestFr.sortValue)) bestFr = p;
         }
-        if (!bestFr || isBetter(m.sortValue, bestFr.sortValue)) {
-          isFreshmanRecord = true;
-        }
+      }
+      if (!bestFr || isBetter(m.sortValue, bestFr.sortValue)) {
+        isFreshmanRecord = true;
       }
     }
 
