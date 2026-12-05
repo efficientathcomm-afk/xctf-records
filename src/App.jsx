@@ -3471,6 +3471,7 @@ export default function App() {
       const prefix = data.isIndoor ? 'IN' : 'OUT';
       const normalized = [];
       const upcomingList = [];
+      const scratchedEntryKeys = new Set();
       rawEntries.forEach((entry, idx) => {
         const evObj = entry.event || {};
         const rawEvName = String(evObj.name || entry.event_name || '');
@@ -3524,7 +3525,11 @@ export default function App() {
 
         if (!parsed) {
           const rawStatusCode = (rawCompletedToken || rawFallbackResult).toUpperCase();
-          if (/^(?:DNS|DNF|DQ|NH|FOUL|ND|FS)$/i.test(rawStatusCode)) return;
+          if (/^(?:DNS|DNF|DQ|NH|FOUL|ND|FS)$/i.test(rawStatusCode)) {
+            const normAthKey = normalizeNameKey(matchedAth?.name || athleteName);
+            scratchedEntryKeys.add(`${normAthKey}|${g}|${evId}`);
+            return;
+          }
 
           const seedMark = String(
             entry.seed_mark || entry.seed_time || entry.seed || entry.entry_mark || ''
@@ -3546,7 +3551,8 @@ export default function App() {
             roundLabel: roundStr,
             seedMark,
             heatLaneLabel: heatLaneParts.join(' • '),
-            scheduledTime: String(evObj.start_time || entry.start_time || '').trim()
+            scheduledTime: String(evObj.start_time || entry.start_time || '').trim(),
+            scratchedKeys: Array.from(scratchedEntryKeys)
           });
           return;
         }
@@ -3631,21 +3637,55 @@ export default function App() {
 
   const enrichedUpcomingEntries = useMemo(() => {
     if (liveUpcomingEntries.length === 0) return [];
-    const completedKeys = new Set(
-      liveRawMarks.map(
-        (m) =>
-          `${m.athleteId || normalizeNameKey(m.name)}|${m.gender}|${m.eventId}|${
-            m.roundLabel || 'Finals'
-          }`
-      )
-    );
+
+    // Build sets of completed & scratched (athlete + gender + eventId) pairs so Prelims vs Finals
+    // round-label mismatches on AthleticLIVE entries don't leave completed athletes stuck on deck
+    const completedEventKeys = new Set();
+    const completedFinalsKeys = new Set();
+    liveRawMarks.forEach((m) => {
+      const athNorm = normalizeNameKey(m.name);
+      const baseKey = `${athNorm}|${m.gender}|${m.eventId}`;
+      completedEventKeys.add(baseKey);
+      if (m.roundLabel === 'Finals') {
+        completedFinalsKeys.add(baseKey);
+      }
+    });
+
+    const scratchedSet = new Set();
+    liveUpcomingEntries.forEach((u) => {
+      if (Array.isArray(u.scratchedKeys)) {
+        u.scratchedKeys.forEach((k) => scratchedSet.add(k));
+      }
+    });
+
+    const seenUpcoming = new Set();
 
     return liveUpcomingEntries
       .filter((u) => {
-        const key = `${u.athleteId || normalizeNameKey(u.name)}|${u.gender}|${u.eventId}|${
-          u.roundLabel || 'Finals'
-        }`;
-        return !completedKeys.has(key);
+        const athNorm = normalizeNameKey(u.name);
+        const baseKey = `${athNorm}|${u.gender}|${u.eventId}`;
+        if (scratchedSet.has(baseKey)) return false;
+
+        // If athlete already completed this event:
+        // Only keep an entry if they ran Prelims and have a separate explicit Finals entry pending
+        if (completedEventKeys.has(baseKey)) {
+          const isPendingFinalAfterPrelim =
+            u.roundLabel === 'Finals' &&
+            !completedFinalsKeys.has(baseKey) &&
+            liveRawMarks.some(
+              (m) =>
+                normalizeNameKey(m.name) === athNorm &&
+                m.gender === u.gender &&
+                m.eventId === u.eventId &&
+                m.roundLabel === 'Prelims'
+            );
+          if (!isPendingFinalAfterPrelim) return false;
+        }
+
+        const dedupUpcomingKey = `${baseKey}|${u.roundLabel || 'Finals'}`;
+        if (seenUpcoming.has(dedupUpcomingKey)) return false;
+        seenUpcoming.add(dedupUpcomingKey);
+        return true;
       })
       .map((u) => {
         const meta = eventsCatalog.find(
