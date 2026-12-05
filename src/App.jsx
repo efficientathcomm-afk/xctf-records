@@ -3441,6 +3441,9 @@ export default function App() {
       if (Array.isArray(payload.entries)) {
         payload.entries.forEach((r) => rawEntries.push({ ...r, is_entry_only: true }));
       }
+      if (Array.isArray(payload.scratches)) {
+        payload.scratches.forEach((r) => rawEntries.push({ ...r, is_scratch: true }));
+      }
       if (Array.isArray(payload.heat_sheets)) {
         payload.heat_sheets.forEach((r) => rawEntries.push({ ...r, is_entry_only: true }));
       }
@@ -3514,6 +3517,17 @@ export default function App() {
 
         const rawCompletedToken = String(entry.mark || entry.time || entry.distance || '').trim();
         const rawFallbackResult = String(entry.result || '').trim();
+        const rawStatusCode = (rawCompletedToken || rawFallbackResult || String(entry.status || '')).toUpperCase();
+        const isScratchRow =
+          entry.is_scratch === true ||
+          /^(?:DNS|DNF|DQ|NH|FOUL|ND|FS)$/i.test(rawStatusCode);
+
+        if (isScratchRow) {
+          const normAthKey = normalizeNameKey(matchedAth?.name || athleteName);
+          scratchedEntryKeys.add(`${normAthKey}|${g}|${evId}`);
+          return;
+        }
+
         const isExplicitUpcoming =
           entry.is_entry_only === true ||
           /^(?:entry|seed|scheduled|heat_sheet|start_list)$/i.test(String(entry.status || '')) ||
@@ -3524,13 +3538,6 @@ export default function App() {
           : parseMarkValue(rawCompletedToken || rawFallbackResult, matchedEv.type);
 
         if (!parsed) {
-          const rawStatusCode = (rawCompletedToken || rawFallbackResult).toUpperCase();
-          if (/^(?:DNS|DNF|DQ|NH|FOUL|ND|FS)$/i.test(rawStatusCode)) {
-            const normAthKey = normalizeNameKey(matchedAth?.name || athleteName);
-            scratchedEntryKeys.add(`${normAthKey}|${g}|${evId}`);
-            return;
-          }
-
           const seedMark = String(
             entry.seed_mark || entry.seed_time || entry.seed || entry.entry_mark || ''
           ).trim();
@@ -3598,7 +3605,13 @@ export default function App() {
       });
 
       setLiveRawMarks(normalized);
-      setLiveUpcomingEntries(upcomingList);
+      const allScratched = Array.from(scratchedEntryKeys);
+      setLiveUpcomingEntries(
+        upcomingList.map((u) => ({
+          ...u,
+          scratchedKeys: allScratched
+        }))
+      );
       if (data.meetName) setPostMeetName(data.meetName);
       if (data.meetDate) setPostMeetDate(data.meetDate);
     } catch (err) {
