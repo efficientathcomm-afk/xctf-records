@@ -4702,6 +4702,21 @@ export default function App() {
       });
 
       const sortedEventGroups = Array.from(eventGroups.values()).sort((a, b) => {
+        const EVENT_ORDER = [
+          '55M', '60M', '100M', '200M', '300M', '400M', '500M', '600M',
+          '800M', '1000M', '1500M', 'MILE', '3000M', '3000S', '5000M', '10000M',
+          '55H', '60H', '100H', '110H', '400H',
+          '4X100', '4X200', '4X400', '4X800', '4X1600', 'SMR', 'DMR',
+          'HJ', 'PV', 'LJ', 'TJ', 'SP', 'DT', 'HT', 'JT', 'WT',
+          'PENT', 'HEP', 'DEC'
+        ];
+        const codeA = String(a.eventId || '').replace(/^(?:IN|OUT|XC)_/i, '').toUpperCase();
+        const codeB = String(b.eventId || '').replace(/^(?:IN|OUT|XC)_/i, '').toUpperCase();
+        const idxA = EVENT_ORDER.indexOf(codeA);
+        const idxB = EVENT_ORDER.indexOf(codeB);
+        if (idxA !== -1 && idxB !== -1 && idxA !== idxB) return idxA - idxB;
+        if (idxA !== -1 && idxB === -1) return -1;
+        if (idxA === -1 && idxB !== -1) return 1;
         const evCmp = a.eventName.localeCompare(b.eventName);
         if (evCmp !== 0) return evCmp;
         const rOrder = { Prelims: 1, Semifinals: 2, Finals: 3 };
