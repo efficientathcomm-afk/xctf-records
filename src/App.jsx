@@ -1634,11 +1634,25 @@ export default function App() {
     const yrMatch = String(meetDate || fallbackLabel || '').match(/\b(19\d{2}|20\d{2})\b/);
     let yr = yrMatch ? parseInt(yrMatch[1], 10) : null;
     if (!yr) return fallbackLabel || '';
-    const mMatch = String(meetDate || '').match(/^(?:12\/|dec)/i);
+    const mMatch = String(meetDate || '').match(/^(?:12\/|dec|20\d\d-12-)/i);
     if (seasonType === 'INDOOR' && mMatch) yr += 1;
     const suffix =
       seasonType === 'INDOOR' ? 'Indoor' : seasonType === 'XC' ? 'Cross Country' : 'Outdoor';
     return `${yr} ${suffix}`;
+  }
+
+  // Format ISO dates like "2026-12-04" into clean TFRRS style "Dec 4, 2026" while preserving ranges ("May 1-3, 2026") & years ("1976")
+  function formatFlexibleMeetDate(rawDate) {
+    const s = String(rawDate || '').trim();
+    const iso = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!iso) return s;
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const mIdx = parseInt(iso[2], 10) - 1;
+    const day = parseInt(iso[3], 10);
+    if (mIdx >= 0 && mIdx < 12 && day >= 1 && day <= 31) {
+      return `${months[mIdx]} ${day}, ${iso[1]}`;
+    }
+    return s;
   }
 
   // Derive normalized meet series (strips leading year like "2024 Paul Short Run" -> "Paul Short Run")
@@ -1664,6 +1678,13 @@ export default function App() {
     aliasesText: ''
   });
   const [compMetadataMap, setCompMetadataMap] = useState({});
+  const [selectedCompKeys, setSelectedCompKeys] = useState({});
+  const [bulkCompLocation, setBulkCompLocation] = useState('');
+  const [bulkCompMeetName, setBulkCompMeetName] = useState('');
+  const [applyingBulkComp, setApplyingBulkComp] = useState(false);
+  const [showVenueMergeBar, setShowVenueMergeBar] = useState(false);
+  const [mergeSourceVenue, setMergeSourceVenue] = useState('');
+  const [mergeTargetVenue, setMergeTargetVenue] = useState('');
 
   const [eventsTabGender, setEventsTabGender] = useState('M');
   const [eventsTabSeason, setEventsTabSeason] = useState('OUTDOOR');
@@ -2304,8 +2325,10 @@ export default function App() {
     const mult = compSort.dir === 'asc' ? 1 : -1;
     return list.sort((a, b) => {
       if (compSort.key === 'meetDate') {
-        const da = Date.parse(a.meetDate);
-        const dbDate = Date.parse(b.meetDate);
+        const cleanDateForSort = (dStr) =>
+          String(dStr || '').replace(/(\b[A-Za-z]+\.?\s+\d{1,2})\s*-\s*\d{1,2}/, '$1');
+        const da = Date.parse(cleanDateForSort(a.meetDate));
+        const dbDate = Date.parse(cleanDateForSort(b.meetDate));
         if (Number.isFinite(da) && Number.isFinite(dbDate)) {
           return mult * (da - dbDate);
         }
@@ -2323,6 +2346,24 @@ export default function App() {
       return mult * a.meetName.localeCompare(b.meetName);
     });
   }, [effectivePerformances, compMetadataMap, compSearch, compSeasonFilter, compMissingLocationOnly, compSort]);
+
+  const canonicalLocationsList = useMemo(() => {
+    const counts = new Map();
+    effectivePerformances.forEach((p) => {
+      const k = `${String(p.meetName || '').trim()}|${String(p.meetDate || '').trim()}|${String(
+        p.seasonType || 'OUTDOOR'
+      ).trim()}`;
+      const loc = String(p.location || compMetadataMap[k]?.location || '').trim();
+      if (loc) counts.set(loc, (counts.get(loc) || 0) + 1);
+    });
+    Object.values(compMetadataMap).forEach((meta) => {
+      const loc = String(meta?.location || '').trim();
+      if (loc && !counts.has(loc)) counts.set(loc, 0);
+    });
+    return Array.from(counts.entries())
+      .sort((a, b) => a[0].localeCompare(b[0]))
+      .map(([name, count]) => ({ name, count }));
+  }, [effectivePerformances, compMetadataMap]);
 
   const sortedMasterEvents = useMemo(() => {
     const list = eventsCatalog.filter(
@@ -2460,239 +2501,117 @@ export default function App() {
     }
   }
 
-  async function handleMergeRosterAthletes(sourceAthlete, targetId) {
-    if (!sourceAthlete?.athleteId || !targetId || sourceAthlete.athleteId === targetId) return;
-    const targetAthlete = masterRosterList.find((a) => a.athleteId === targetId);
-    if (!targetAthlete) return;
+  async function handleBulkApplyCompetitionUpdates() {
+    const keysToUpdate = Object.keys(selectedCompKeys).filter((k) => selectedCompKeys[k]);
+    if (keysToUpdate.length === 0) return;
+    const nextLoc = bulkCompLocation.trim();
+    const nextMeet = bulkCompMeetName.trim();
+    if (!nextLoc && !nextMeet) return;
 
-    setMergingInProgress(true);
+    setApplyingBulkComp(true);
     setCloudStatus('syncing');
 
-    const mergedIsActive = Boolean(sourceAthlete.isActive || targetAthlete.isActive);
-    const nextOverride = {
-      name: targetAthlete.name,
-      gender: targetAthlete.gender,
-      isActive: mergedIsActive
-    };
+    const selectedSet = new Set(keysToUpdate);
+    const updatedMetaMap = { ...compMetadataMap };
 
-    setRosterOverrides((prev) => {
-      const next = { ...prev, [targetAthlete.athleteId]: nextOverride };
-      delete next[sourceAthlete.athleteId];
-      return next;
-    });
-
-    const nextPerformances = performances.map((p) =>
-      p.athleteId === sourceAthlete.athleteId
-        ? {
-            ...p,
-            athleteId: targetAthlete.athleteId,
-            name: targetAthlete.name,
-            gender: targetAthlete.gender,
-            isActive: mergedIsActive
-          }
-        : p
-    );
-    setPerformances(nextPerformances);
-
-    const aliasKey = normalizeNameKey(sourceAthlete.name);
-    const saveAliasRule = aliasKey && aliasKey !== normalizeNameKey(targetAthlete.name);
-    const aliasDocId = saveAliasRule ? `NAME_${aliasKey.replace(/\s+/g, '_')}` : null;
-
-    if (saveAliasRule) {
-      setNameAliases((prev) => ({
-        ...prev,
-        [aliasKey]: {
-          docId: aliasDocId,
-          sourceName: sourceAthlete.name,
-          targetAthleteId: targetAthlete.athleteId,
-          targetName: targetAthlete.name,
-          gender: targetAthlete.gender
-        }
-      }));
-    }
-
-    setMergingRosterId(null);
-    setMergeTargetAthleteId('');
-
-    try {
-      await setDoc(doc(db, ROSTER_COLLECTION, targetAthlete.athleteId), nextOverride, { merge: true });
-      await deleteDoc(doc(db, ROSTER_COLLECTION, sourceAthlete.athleteId)).catch(() => {});
-      if (saveAliasRule) {
-        await setDoc(
-          doc(db, ALIASES_COLLECTION, aliasDocId),
-          {
-            aliasType: 'NAME',
-            sourceKey: aliasKey,
-            sourceName: sourceAthlete.name,
-            targetAthleteId: targetAthlete.athleteId,
-            targetName: targetAthlete.name,
-            gender: targetAthlete.gender,
-            updatedAt: new Date().toISOString()
-          },
-          { merge: true }
-        );
-      }
-      if (!isFallbackMode) {
-        await persistMasterChunksToFirebase(nextPerformances, performances);
-      }
-      setCloudStatus('synced');
-    } catch (err) {
-      setCloudStatus('error');
-      setCloudSourceDetail(`Merge Error: ${err.message}`);
-    } finally {
-      setMergingInProgress(false);
-    }
-  }
-
-  async function handleDeleteCompetition(comp) {
-    const compDocId = comp.key.replace(/[\/\\#?[\]]/g, '_');
-    const matching = performances.filter(
-      (p) =>
-        String(p.meetName || '').trim() === comp.meetName &&
-        String(p.meetDate || '').trim() === comp.meetDate &&
-        String(p.seasonType || '').trim() === comp.seasonType
-    );
-    const remaining = performances.filter((p) => !matching.some((m) => m.id === p.id));
-    setPerformances(remaining);
-    setCloudStatus('syncing');
-    try {
-      await deleteDoc(doc(db, COMP_COLLECTION, compDocId)).catch(() => {});
-      if (!isFallbackMode && matching.length > 0) {
-        await persistMasterChunksToFirebase(remaining, performances);
-      }
-      setCloudStatus('synced');
-    } catch (err) {
-      setCloudStatus('error');
-      setCloudSourceDetail(`Delete Error: ${err.message}`);
-    }
-  }
-
-  async function handleSyncImportToFirebase() {
-    if (parsedImportRows.length === 0) return;
-    setSyncingSheets(true);
-    setSheetsSyncProgress('Preparing reconciled rows for Firestore...');
-    setCloudStatus('syncing');
-    try {
-      const baseMap = new Map();
-      if (!isFallbackMode) {
-        performances.forEach((p) => baseMap.set(p.id, p));
-      }
-
-      parsedImportRows.forEach((row) => {
-        const {
-          resolvedAthleteId,
-          matchedName,
-          isReconciled,
-          ...cleanRow
-        } = row;
-        const nextRow = {
-          ...cleanRow,
-          athleteId: resolvedAthleteId || cleanRow.athleteId,
-          name: matchedName || cleanRow.name
-        };
-        baseMap.set(nextRow.id, nextRow);
-      });
-
-      const mergedAll = Array.from(baseMap.values());
-      setSheetsSyncProgress(`Writing ${mergedAll.length.toLocaleString()} total marks to Firestore...`);
-      await persistMasterChunksToFirebase(mergedAll, isFallbackMode ? null : performances);
-      setSheetsSyncProgress(
-        `✓ Synced ${parsedImportRows.length.toLocaleString()} rows to Firestore (${mergedAll.length.toLocaleString()} total marks).`
-      );
-      setCloudStatus('synced');
-      await fetchFromFirebase();
-    } catch (err) {
-      setCloudStatus('error');
-      setSheetsSyncProgress(`Sync Error: ${err.message}`);
-    } finally {
-      setSyncingSheets(false);
-    }
-  }
-
-  async function handleSaveMasterCompetitionEdit(comp) {
-    const nextName = String(editCompDraft.canonicalName || editCompDraft.meetName || '').trim();
-    if (!nextName) return;
-    const nextLocation = String(editCompDraft.location ?? comp.location ?? '').trim();
-    const nextDate = String(editCompDraft.meetDate || comp.meetDate || '').trim();
-    const nextSeason = editCompDraft.seasonType || comp.seasonType;
-    const aliases = String(editCompDraft.aliasesText || '')
-      .split(/[;\n]+/)
-      .map((s) => s.trim())
-      .filter(Boolean);
-    const oldCompDocId = comp.key.replace(/[\/\\#?[\]]/g, '_');
-    const nextCompKey = `${nextName}|${nextDate}|${nextSeason}`;
-    const compDocId = nextCompKey.replace(/[\/\\#?[\]]/g, '_');
-
-    const aliasLowerSet = new Set([
-      comp.meetName.toLowerCase(),
-      ...aliases.map((a) => a.toLowerCase())
-    ]);
-
-    const matching = performances.filter((p) => {
-      const pMeet = String(p.meetName || '').trim();
-      const pDate = String(p.meetDate || '').trim();
-      const pSeason = String(p.seasonType || '').trim();
-      const exactKeyMatch =
-        pMeet === comp.meetName && pDate === comp.meetDate && pSeason === comp.seasonType;
-      const aliasDateMatch =
-        aliases.length > 0 &&
-        aliasLowerSet.has(pMeet.toLowerCase()) &&
-        pDate === comp.meetDate &&
-        pSeason === comp.seasonType;
-      return exactKeyMatch || aliasDateMatch;
+    keysToUpdate.forEach((oldKey) => {
+      const [oldMeet, oldDate, oldSeason] = oldKey.split('|');
+      const existing = updatedMetaMap[oldKey] || {};
+      const finalMeet = nextMeet || oldMeet;
+      const finalLoc = nextLoc || existing.location || '';
+      const newKey = `${finalMeet}|${oldDate}|${oldSeason}`;
+      if (oldKey !== newKey) delete updatedMetaMap[oldKey];
+      updatedMetaMap[newKey] = {
+        meetName: finalMeet,
+        location: finalLoc,
+        meetDate: oldDate,
+        seasonType: oldSeason,
+        aliases: existing.aliases || []
+      };
     });
 
     const nextPerformances = performances.map((p) => {
-      if (!matching.some((m) => m.id === p.id)) return p;
-      const cleanSeasonLabel = normalizeSeasonLabelFromDate(nextDate, nextSeason, p.seasonLabel);
+      const pKey = `${String(p.meetName || '').trim()}|${String(p.meetDate || '').trim()}|${String(
+        p.seasonType || 'OUTDOOR'
+      ).trim()}`;
+      if (!selectedSet.has(pKey)) return p;
       return {
         ...p,
-        meetName: nextName,
-        location: nextLocation,
-        meetDate: nextDate,
-        seasonType: nextSeason,
-        seasonLabel: cleanSeasonLabel
+        meetName: nextMeet || p.meetName,
+        location: nextLoc || p.location || ''
       };
     });
 
-    setCompMetadataMap((prev) => {
-      const updated = { ...prev };
-      if (comp.key !== nextCompKey) delete updated[comp.key];
-      updated[nextCompKey] = {
-        meetName: nextName,
-        location: nextLocation,
-        meetDate: nextDate,
-        seasonType: nextSeason,
-        aliases
-      };
-      return updated;
-    });
-
+    setCompMetadataMap(updatedMetaMap);
     setPerformances(nextPerformances);
-    setEditingCompKey(null);
-    setCloudStatus('syncing');
+    setSelectedCompKeys({});
+    setBulkCompLocation('');
+    setBulkCompMeetName('');
+
     try {
-      if (oldCompDocId !== compDocId) {
-        await deleteDoc(doc(db, COMP_COLLECTION, oldCompDocId)).catch(() => {});
+      for (const oldKey of keysToUpdate) {
+        const [oldMeet, oldDate, oldSeason] = oldKey.split('|');
+        const finalMeet = nextMeet || oldMeet;
+        const newKey = `${finalMeet}|${oldDate}|${oldSeason}`;
+        const oldDocId = oldKey.replace(/[\/\\#?[\]]/g, '_');
+        const newDocId = newKey.replace(/[\/\\#?[\]]/g, '_');
+        if (oldDocId !== newDocId) {
+          await deleteDoc(doc(db, COMP_COLLECTION, oldDocId)).catch(() => {});
+        }
+        await setDoc(doc(db, COMP_COLLECTION, newDocId), updatedMetaMap[newKey], { merge: true });
       }
-      await setDoc(
-        doc(db, COMP_COLLECTION, compDocId),
-        {
-          meetName: nextName,
-          location: nextLocation,
-          meetDate: nextDate,
-          seasonType: nextSeason,
-          aliases
-        },
-        { merge: true }
-      );
-      if (!isFallbackMode && matching.length > 0) {
+      if (!isFallbackMode) {
         await persistMasterChunksToFirebase(nextPerformances, performances);
       }
       setCloudStatus('synced');
     } catch (err) {
       setCloudStatus('error');
-      setCloudSourceDetail(`Sync Error: ${err.message}`);
+      setCloudSourceDetail(`Bulk Comp Error: ${err.message}`);
+    } finally {
+      setApplyingBulkComp(false);
+    }
+  }
+
+  async function handleMergeLocations() {
+    const src = mergeSourceVenue.trim();
+    const dst = mergeTargetVenue.trim();
+    if (!src || !dst || src === dst) return;
+
+    setApplyingBulkComp(true);
+    setCloudStatus('syncing');
+
+    const updatedMetaMap = { ...compMetadataMap };
+    const changedMetaEntries = [];
+    Object.entries(updatedMetaMap).forEach(([k, meta]) => {
+      if (String(meta?.location || '').trim() === src) {
+        updatedMetaMap[k] = { ...meta, location: dst };
+        changedMetaEntries.push([k, updatedMetaMap[k]]);
+      }
+    });
+
+    const nextPerformances = performances.map((p) =>
+      String(p.location || '').trim() === src ? { ...p, location: dst } : p
+    );
+
+    setCompMetadataMap(updatedMetaMap);
+    setPerformances(nextPerformances);
+    setMergeSourceVenue('');
+    setMergeTargetVenue('');
+
+    try {
+      for (const [k, meta] of changedMetaEntries) {
+        const docId = k.replace(/[\/\\#?[\]]/g, '_');
+        await setDoc(doc(db, COMP_COLLECTION, docId), meta, { merge: true });
+      }
+      if (!isFallbackMode) {
+        await persistMasterChunksToFirebase(nextPerformances, performances);
+      }
+      setCloudStatus('synced');
+    } catch (err) {
+      setCloudStatus('error');
+      setCloudSourceDetail(`Merge Venue Error: ${err.message}`);
+    } finally {
+      setApplyingBulkComp(false);
     }
   }
 
@@ -3622,7 +3541,7 @@ export default function App() {
         }))
       );
       if (data.meetName) setPostMeetName(data.meetName);
-      if (data.meetDate) setPostMeetDate(data.meetDate);
+      if (data.meetDate) setPostMeetDate(formatFlexibleMeetDate(data.meetDate));
     } catch (err) {
       setLiveError(err.message || 'Failed to fetch AthleticLIVE meet.');
     } finally {
@@ -4089,12 +4008,24 @@ export default function App() {
 
   function handlePromoteLiveToPostMeet() {
     if (evaluatedLiveMarks.length === 0) return;
+    const resolvedMeetName = postMeetName.trim() || evaluatedLiveMarks[0]?.meetName || 'Staged Meet';
+    const resolvedMeetDate =
+      formatFlexibleMeetDate(postMeetDate.trim()) ||
+      formatFlexibleMeetDate(evaluatedLiveMarks[0]?.meetDate) ||
+      CURRENT_SEASON_YEAR;
+    const resolvedSeason = liveSeasonType || postMeetSeason;
+    setPostMeetName(resolvedMeetName);
+    setPostMeetDate(resolvedMeetDate);
+    setPostMeetSeason(resolvedSeason);
+
     const updated = evaluatedLiveMarks.map((m) => ({
       ...m,
-      meetName: postMeetName || m.meetName,
-      meetDate: postMeetDate || m.meetDate
+      meetName: resolvedMeetName,
+      meetDate: resolvedMeetDate,
+      seasonType: resolvedSeason,
+      seasonLabel: normalizeSeasonLabelFromDate(resolvedMeetDate, resolvedSeason, m.seasonLabel)
     }));
-    setStagedPostMarks(updated);
+    setStagedPostMarks(evaluateMarksAgainstHistory(updated, effectivePerformances, eventsCatalog));
     setPostGenderFilter('ALL');
     setPostBadgeFilter('ALL');
     setPostCommitMessage('');
@@ -4218,6 +4149,10 @@ export default function App() {
     setCommittingPost(true);
     setCloudStatus('syncing');
     try {
+      const overrideMeetName = postMeetName.trim();
+      const overrideMeetDate = formatFlexibleMeetDate(postMeetDate.trim());
+      const overrideSeason = postMeetSeason;
+
       const baseMap = new Map();
       if (!isFallbackMode) {
         performances.forEach((p) => baseMap.set(p.id, p));
@@ -4244,13 +4179,31 @@ export default function App() {
           relayRunners,
           ...clean
         } = m;
-        baseMap.set(clean.id, clean);
+
+        const finalMeetName = overrideMeetName || clean.meetName;
+        const finalMeetDate = overrideMeetDate || formatFlexibleMeetDate(clean.meetDate);
+        const finalSeasonType = overrideSeason || clean.seasonType;
+        const finalSeasonLabel = normalizeSeasonLabelFromDate(
+          finalMeetDate,
+          finalSeasonType,
+          clean.seasonLabel
+        );
+
+        baseMap.set(clean.id, {
+          ...clean,
+          meetName: finalMeetName,
+          meetDate: finalMeetDate,
+          seasonType: finalSeasonType,
+          seasonLabel: finalSeasonLabel
+        });
       });
 
       const mergedAll = Array.from(baseMap.values());
       await persistMasterChunksToFirebase(mergedAll, isFallbackMode ? null : performances);
       setPostCommitMessage(
-        `✓ Committed ${stagedPostMarks.length} verified marks to Firestore (${mergedAll.length.toLocaleString()} total in DB).`
+        `✓ Committed ${stagedPostMarks.length} verified marks for "${
+          overrideMeetName || stagedPostMarks[0]?.meetName
+        }" (${overrideMeetDate || stagedPostMarks[0]?.meetDate}) to Firestore (${mergedAll.length.toLocaleString()} total in DB).`
       );
       setStagedPostMarks([]);
       await fetchFromFirebase();
@@ -6048,6 +6001,12 @@ ${legRowsHtml}
             {/* SUB-TAB 3: COMPETITIONS */}
             {historyTab === 'competitions' && (
               <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
+                <datalist id="canonical-venues-datalist">
+                  {canonicalLocationsList.map((loc) => (
+                    <option key={loc.name} value={loc.name} />
+                  ))}
+                </datalist>
+
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50/70 p-4">
                   <div className="relative w-full sm:w-80">
                     <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
@@ -6092,13 +6051,142 @@ ${legRowsHtml}
                     >
                       Missing Location
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowVenueMergeBar((v) => !v)}
+                      className={`inline-flex items-center gap-1 rounded-lg border px-3 py-1.5 text-xs font-bold ${
+                        showVenueMergeBar
+                          ? 'border-cyan-400 bg-cyan-100 text-cyan-950'
+                          : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      <GitMerge className="h-3.5 w-3.5 text-cyan-700" />
+                      Merge Venues ({canonicalLocationsList.length})
+                    </button>
                   </div>
                 </div>
+
+                {showVenueMergeBar && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-cyan-200 bg-cyan-50/70 px-4 py-3 text-xs">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-extrabold text-cyan-950">Rename / Merge Venue:</span>
+                      <select
+                        value={mergeSourceVenue}
+                        onChange={(e) => setMergeSourceVenue(e.target.value)}
+                        className="rounded-lg border border-cyan-300 bg-white px-2.5 py-1 text-xs font-bold text-slate-800"
+                      >
+                        <option value="">Select existing venue...</option>
+                        {canonicalLocationsList.map((loc) => (
+                          <option key={loc.name} value={loc.name}>
+                            {loc.name} ({loc.count} marks)
+                          </option>
+                        ))}
+                      </select>
+                      <span className="font-bold text-cyan-800">&rarr;</span>
+                      <input
+                        type="text"
+                        list="canonical-venues-datalist"
+                        value={mergeTargetVenue}
+                        onChange={(e) => setMergeTargetVenue(e.target.value)}
+                        placeholder="Canonical venue / course name..."
+                        className="w-60 rounded-lg border border-cyan-300 bg-white px-2.5 py-1 text-xs font-bold text-slate-900"
+                      />
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={handleMergeLocations}
+                        disabled={
+                          applyingBulkComp ||
+                          !mergeSourceVenue ||
+                          !mergeTargetVenue.trim() ||
+                          mergeSourceVenue === mergeTargetVenue.trim()
+                        }
+                        className="rounded-lg bg-[#002F6C] px-3 py-1 text-xs font-extrabold text-white hover:bg-blue-900 disabled:opacity-40"
+                      >
+                        {applyingBulkComp ? 'Merging...' : 'Merge Across All Meets'}
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {Object.values(selectedCompKeys).some(Boolean) && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-orange-200 bg-orange-50 px-4 py-3 text-xs">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="rounded bg-[#E87722] px-2 py-0.5 font-extrabold text-white">
+                        {Object.values(selectedCompKeys).filter(Boolean).length} Selected
+                      </span>
+                      <input
+                        type="text"
+                        list="canonical-venues-datalist"
+                        value={bulkCompLocation}
+                        onChange={(e) => setBulkCompLocation(e.target.value)}
+                        placeholder="Set Location / Course (optional)..."
+                        className="w-60 rounded-lg border border-orange-300 bg-white px-2.5 py-1 text-xs font-bold text-slate-900"
+                      />
+                      <input
+                        type="text"
+                        value={bulkCompMeetName}
+                        onChange={(e) => setBulkCompMeetName(e.target.value)}
+                        placeholder="Standardize Meet Name (optional)..."
+                        className="w-64 rounded-lg border border-orange-300 bg-white px-2.5 py-1 text-xs font-bold text-slate-900"
+                      />
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={handleBulkApplyCompetitionUpdates}
+                        disabled={
+                          applyingBulkComp || (!bulkCompLocation.trim() && !bulkCompMeetName.trim())
+                        }
+                        className="rounded-lg bg-[#002F6C] px-3.5 py-1 text-xs font-extrabold text-white hover:bg-blue-900 disabled:opacity-40"
+                      >
+                        {applyingBulkComp ? 'Applying...' : 'Apply to Selected'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedCompKeys({})}
+                        className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-bold text-slate-600 hover:bg-slate-50"
+                      >
+                        Clear
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs">
                     <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase text-slate-500">
                       <tr>
+                        <th className="w-9 px-3 py-2.5">
+                          <input
+                            type="checkbox"
+                            title="Select all visible rows on this page"
+                            checked={
+                              filteredCompetitions.slice((compPage - 1) * 50, compPage * 50).length >
+                                0 &&
+                              filteredCompetitions
+                                .slice((compPage - 1) * 50, compPage * 50)
+                                .every((c) => Boolean(selectedCompKeys[c.key]))
+                            }
+                            onChange={(e) => {
+                              const checked = e.target.checked;
+                              const pageSlice = filteredCompetitions.slice(
+                                (compPage - 1) * 50,
+                                compPage * 50
+                              );
+                              setSelectedCompKeys((prev) => {
+                                const next = { ...prev };
+                                pageSlice.forEach((c) => {
+                                  if (checked) next[c.key] = true;
+                                  else delete next[c.key];
+                                });
+                                return next;
+                              });
+                            }}
+                            className="h-3.5 w-3.5 rounded border-slate-300 text-[#002F6C]"
+                          />
+                        </th>
                         <SortableHeader
                           label="Competition"
                           sortKey="meetName"
@@ -6151,8 +6239,28 @@ ${legRowsHtml}
                     <tbody className="divide-y divide-slate-100">
                       {filteredCompetitions.slice((compPage - 1) * 50, compPage * 50).map((comp) => {
                         const isEditing = editingCompKey === comp.key;
+                        const isChecked = Boolean(selectedCompKeys[comp.key]);
                         return (
-                          <tr key={comp.key} className="hover:bg-slate-50">
+                          <tr
+                            key={comp.key}
+                            className={isChecked ? 'bg-orange-50/60' : 'hover:bg-slate-50'}
+                          >
+                            <td className="px-3 py-2.5">
+                              <input
+                                type="checkbox"
+                                checked={isChecked}
+                                onChange={(e) => {
+                                  const checked = e.target.checked;
+                                  setSelectedCompKeys((prev) => {
+                                    const next = { ...prev };
+                                    if (checked) next[comp.key] = true;
+                                    else delete next[comp.key];
+                                    return next;
+                                  });
+                                }}
+                                className="h-3.5 w-3.5 rounded border-slate-300 text-[#002F6C]"
+                              />
+                            </td>
                             <td className="px-4 py-2.5 font-bold text-slate-900">
                               {isEditing ? (
                                 <input
@@ -6175,12 +6283,13 @@ ${legRowsHtml}
                               {isEditing ? (
                                 <input
                                   type="text"
+                                  list="canonical-venues-datalist"
                                   value={editCompDraft.location ?? ''}
                                   onChange={(e) =>
                                     setEditCompDraft((d) => ({ ...d, location: e.target.value }))
                                   }
-                                  placeholder="e.g., Big Spring HS / Goodman Campus"
-                                  className="w-48 rounded border border-slate-300 bg-white px-2 py-1 text-xs font-semibold text-slate-800"
+                                  placeholder="Type or select canonical venue..."
+                                  className="w-52 rounded border border-slate-300 bg-white px-2 py-1 text-xs font-semibold text-slate-800"
                                 />
                               ) : comp.location ? (
                                 <span className="inline-flex items-center rounded-md bg-cyan-50 px-2 py-0.5 text-[11px] font-bold text-cyan-900 ring-1 ring-cyan-200/80">
