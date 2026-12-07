@@ -1629,6 +1629,17 @@ export default function App() {
   const [mergeTargetAthleteId, setMergeTargetAthleteId] = useState('');
   const [mergingInProgress, setMergingInProgress] = useState(false);
 
+  // Section 1: Roster Quick-Add & Mass Importer State
+  const [quickRosterName, setQuickRosterName] = useState('');
+  const [quickRosterGender, setQuickRosterGender] = useState('M');
+  const [quickRosterActive, setQuickRosterActive] = useState(true);
+  const [quickRosterId, setQuickRosterId] = useState('');
+  const [showMassRosterImport, setShowMassRosterImport] = useState(false);
+  const [massRosterText, setMassRosterText] = useState('');
+  const [massRosterDefaultGender, setMassRosterDefaultGender] = useState('M');
+  const [massRosterDefaultActive, setMassRosterDefaultActive] = useState(true);
+  const [savingRosterImport, setSavingRosterImport] = useState(false);
+
   // Normalize seasonLabel from date + seasonType (fixes "5/2/2026 Outdoor" -> "2026 Outdoor")
   function normalizeSeasonLabelFromDate(meetDate, seasonType, fallbackLabel = '') {
     const yrMatch = String(meetDate || fallbackLabel || '').match(/\b(19\d{2}|20\d{2})\b/);
@@ -1685,6 +1696,16 @@ export default function App() {
   const [showVenueMergeBar, setShowVenueMergeBar] = useState(false);
   const [mergeSourceVenue, setMergeSourceVenue] = useState('');
   const [mergeTargetVenue, setMergeTargetVenue] = useState('');
+
+  // Section 1: Competition Quick-Add & Mass Importer State
+  const [quickCompName, setQuickCompName] = useState('');
+  const [quickCompLocation, setQuickCompLocation] = useState('');
+  const [quickCompDate, setQuickCompDate] = useState('');
+  const [quickCompSeason, setQuickCompSeason] = useState('OUTDOOR');
+  const [showMassCompImport, setShowMassCompImport] = useState(false);
+  const [massCompText, setMassCompText] = useState('');
+  const [massCompDefaultSeason, setMassCompDefaultSeason] = useState('OUTDOOR');
+  const [savingCompImport, setSavingCompImport] = useState(false);
 
   const [eventsTabGender, setEventsTabGender] = useState('M');
   const [eventsTabSeason, setEventsTabSeason] = useState('OUTDOOR');
@@ -5881,8 +5902,134 @@ ${legRowsHtml}
             {/* SUB-TAB 2: MASTER ROSTER */}
             {historyTab === 'roster' && (
               <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
+                {/* Quick-Add Single Athlete + Mass Importer Toggle */}
+                <div className="border-b border-slate-200 bg-blue-50/40 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#002F6C]">
+                        Quick-Add Athlete:
+                      </span>
+                      <input
+                        type="text"
+                        value={quickRosterName}
+                        onChange={(e) => setQuickRosterName(e.target.value)}
+                        onKeyDown={(e) => e.key === 'Enter' && handleQuickAddRosterAthlete()}
+                        placeholder="Full Name (e.g., Jane Doe)"
+                        className="w-48 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-900"
+                      />
+                      <select
+                        value={quickRosterGender}
+                        onChange={(e) => setQuickRosterGender(e.target.value)}
+                        className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-800"
+                      >
+                        <option value="M">Men&apos;s (M)</option>
+                        <option value="W">Women&apos;s (W)</option>
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() => setQuickRosterActive((v) => !v)}
+                        className={`rounded-lg border px-2.5 py-1.5 text-xs font-extrabold ${
+                          quickRosterActive
+                            ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
+                            : 'border-slate-300 bg-white text-slate-500'
+                        }`}
+                      >
+                        {quickRosterActive ? 'Active' : 'Inactive'}
+                      </button>
+                      <input
+                        type="text"
+                        value={quickRosterId}
+                        onChange={(e) => setQuickRosterId(e.target.value)}
+                        placeholder="Optional ID (auto if blank)"
+                        className="w-40 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-700"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleQuickAddRosterAthlete}
+                        disabled={!quickRosterName.trim()}
+                        className="inline-flex items-center gap-1 rounded-lg bg-[#002F6C] px-3 py-1.5 text-xs font-extrabold text-white hover:bg-blue-900 disabled:opacity-40"
+                      >
+                        <Plus className="h-3.5 w-3.5" /> Add Athlete
+                      </button>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setShowMassRosterImport((v) => !v)}
+                      className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-extrabold ${
+                        showMassRosterImport
+                          ? 'border-[#E87722] bg-[#E87722] text-white'
+                          : 'border-orange-300 bg-orange-50 text-orange-900 hover:bg-orange-100'
+                      }`}
+                    >
+                      <Upload className="h-3.5 w-3.5" />
+                      {showMassRosterImport ? 'Close Mass Importer' : 'Mass Roster Importer'}
+                    </button>
+                  </div>
+
+                  {showMassRosterImport && (
+                    <div className="mt-3 space-y-2.5 rounded-xl border border-orange-200 bg-white p-3.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-xs font-semibold text-slate-600">
+                          Paste Sidearm CSV/Excel roster rows, tab-separated tables, or one athlete name per line (optional columns: <code>Gender</code>, <code>Active/Inactive</code>, <code>Athlete ID</code>).
+                        </p>
+                        <div className="flex items-center gap-2 text-xs">
+                          <span className="font-bold text-slate-500">Defaults:</span>
+                          <select
+                            value={massRosterDefaultGender}
+                            onChange={(e) => setMassRosterDefaultGender(e.target.value)}
+                            className="rounded border border-slate-300 bg-slate-50 px-2 py-1 text-xs font-bold"
+                          >
+                            <option value="M">Men&apos;s (M)</option>
+                            <option value="W">Women&apos;s (W)</option>
+                          </select>
+                          <select
+                            value={massRosterDefaultActive ? 'ACTIVE' : 'INACTIVE'}
+                            onChange={(e) => setMassRosterDefaultActive(e.target.value === 'ACTIVE')}
+                            className="rounded border border-slate-300 bg-slate-50 px-2 py-1 text-xs font-bold"
+                          >
+                            <option value="ACTIVE">Active</option>
+                            <option value="INACTIVE">Inactive</option>
+                          </select>
+                        </div>
+                      </div>
+
+                      <textarea
+                        rows={4}
+                        value={massRosterText}
+                        onChange={(e) => setMassRosterText(e.target.value)}
+                        placeholder={`Example:\nStefano Orlando\tM\tActive\nLillian Boudreau\tW\tActive\nArif Husain\tM\tInactive`}
+                        className="w-full rounded-lg border border-slate-300 bg-slate-50 p-2.5 font-mono text-xs text-slate-900 focus:border-[#002F6C] focus:bg-white focus:outline-none"
+                      />
+
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-slate-600">
+                          {parsedMassRosterRows.length > 0
+                            ? `Ready to import ${parsedMassRosterRows.length} athletes (${
+                                parsedMassRosterRows.filter((r) => !r.isExisting).length
+                              } new, ${
+                                parsedMassRosterRows.filter((r) => r.isExisting).length
+                              } matched existing)`
+                            : 'Paste roster rows above to preview'}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={handleCommitMassRosterImport}
+                          disabled={savingRosterImport || parsedMassRosterRows.length === 0}
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-extrabold text-white hover:bg-emerald-700 disabled:opacity-40"
+                        >
+                          <Save className="h-3.5 w-3.5" />
+                          {savingRosterImport
+                            ? 'Importing...'
+                            : `Save ${parsedMassRosterRows.length} Athletes to Roster`}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50/70 p-4">
-                  <div className="relative w-full sm:w-72">
+                  <div className="relative w-full sm:w-80">
                     <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
                     <input
                       type="text"
@@ -5891,7 +6038,7 @@ ${legRowsHtml}
                         setRosterSearch(e.target.value);
                         setRosterPage(1);
                       }}
-                      placeholder="Filter roster by name..."
+                      placeholder="Filter roster by name or TFRRS ID..."
                       className="w-full rounded-lg border border-slate-300 bg-white py-1.5 pl-8 pr-3 text-xs text-slate-900 focus:border-[#002F6C] focus:outline-none"
                     />
                   </div>
@@ -5909,9 +6056,7 @@ ${legRowsHtml}
                             setRosterPage(1);
                           }}
                           className={`rounded-md px-2.5 py-1 font-bold ${
-                            rosterGenderFilter === g.id
-                              ? 'bg-[#002F6C] text-white'
-                              : 'text-slate-600 hover:text-slate-900'
+                            rosterGenderFilter === g.id ? 'bg-[#002F6C] text-white' : 'text-slate-600'
                           }`}
                         >
                           {g.label}
@@ -5926,25 +6071,22 @@ ${legRowsHtml}
                       className={`rounded-lg border px-3 py-1.5 text-xs font-bold ${
                         rosterActiveOnly
                           ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
-                          : 'border-slate-300 bg-white text-slate-600'
+                          : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50'
                       }`}
                     >
-                      Active Only
+                      Active Only ({activeRosterCount})
                     </button>
                     <button
                       onClick={() => {
                         setRosterDuplicatesOnly((v) => !v);
                         setRosterPage(1);
                       }}
-                      className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold ${
+                      className={`rounded-lg border px-3 py-1.5 text-xs font-bold ${
                         rosterDuplicatesOnly
                           ? 'border-amber-400 bg-amber-100 text-amber-900'
-                          : duplicateNameSet.size > 0
-                          ? 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100'
-                          : 'border-slate-300 bg-white text-slate-600'
+                          : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50'
                       }`}
                     >
-                      <GitMerge className="h-3.5 w-3.5" />
                       Duplicate Names ({duplicateNameSet.size})
                     </button>
                   </div>
@@ -5955,17 +6097,8 @@ ${legRowsHtml}
                     <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase text-slate-500">
                       <tr>
                         <SortableHeader
-                          label="Name & ID (Last)"
+                          label="Athlete"
                           sortKey="name"
-                          sortConfig={rosterSort}
-                          onToggle={(k) => {
-                            setRosterSort((prev) => toggleSortConfig(prev, k));
-                            setRosterPage(1);
-                          }}
-                        />
-                        <SortableHeader
-                          label="Entries"
-                          sortKey="markCount"
                           sortConfig={rosterSort}
                           onToggle={(k) => {
                             setRosterSort((prev) => toggleSortConfig(prev, k));
@@ -5982,7 +6115,7 @@ ${legRowsHtml}
                           }}
                         />
                         <SortableHeader
-                          label="Active"
+                          label="Status"
                           sortKey="isActive"
                           sortConfig={rosterSort}
                           onToggle={(k) => {
@@ -5990,34 +6123,38 @@ ${legRowsHtml}
                             setRosterPage(1);
                           }}
                         />
-                        <th className="px-4 py-2.5">Saved Aliases</th>
+                        <SortableHeader
+                          label="Marks"
+                          sortKey="markCount"
+                          sortConfig={rosterSort}
+                          onToggle={(k) => {
+                            setRosterSort((prev) => toggleSortConfig(prev, k));
+                            setRosterPage(1);
+                          }}
+                        />
+                        <th className="px-4 py-2.5">Athlete ID &amp; Aliases</th>
                         <th className="px-4 py-2.5 text-right">Actions</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {filteredMasterRoster.slice((rosterPage - 1) * 50, rosterPage * 50).map((a) => {
-                        const isEditing = editingRosterId === a.athleteId;
-                        const isMerging = mergingRosterId === a.athleteId;
-                        const isDupName = duplicateNameSet.has(normalizeNameKey(a.name));
-                        const athAliases = Object.values(nameAliases)
-                          .filter((r) => r?.targetAthleteId === a.athleteId)
-                          .map((r) => r.sourceName);
-                        const mergeCandidates = isMerging
-                          ? masterRosterList
-                              .filter((cand) => cand.athleteId !== a.athleteId)
-                              .sort((x, y) => {
-                                const xSame = normalizeNameKey(x.name) === normalizeNameKey(a.name) ? 0 : 1;
-                                const ySame = normalizeNameKey(y.name) === normalizeNameKey(a.name) ? 0 : 1;
-                                if (xSame !== ySame) return xSame - ySame;
-                                return x.name.localeCompare(y.name);
-                              })
-                          : [];
+                      {filteredMasterRoster.slice((rosterPage - 1) * 50, rosterPage * 50).map((ath) => {
+                        const isEditing = editingRosterId === ath.athleteId;
+                        const isMerging = mergingRosterId === ath.athleteId;
+                        const hasDupName = duplicateNameSet.has(normalizeNameKey(ath.name));
+                        const ov = rosterOverrides[ath.athleteId] || {};
+                        const savedAliases = Array.isArray(ov.aliases) ? ov.aliases : [];
+                        const mergeCandidates = masterRosterList
+                          .filter((c) => c.athleteId !== ath.athleteId)
+                          .sort((a, b) => {
+                            const aSame = normalizeNameKey(a.name) === normalizeNameKey(ath.name) ? 0 : 1;
+                            const bSame = normalizeNameKey(b.name) === normalizeNameKey(ath.name) ? 0 : 1;
+                            if (aSame !== bSame) return aSame - bSame;
+                            return a.name.localeCompare(b.name);
+                          });
+
                         return (
-                          <tr
-                            key={a.athleteId}
-                            className={isDupName ? 'bg-amber-50/40 hover:bg-amber-50' : 'hover:bg-orange-50/40'}
-                          >
-                            <td className="px-4 py-2.5">
+                          <tr key={ath.athleteId} className="hover:bg-slate-50">
+                            <td className="px-4 py-2.5 font-bold text-slate-900">
                               {isEditing ? (
                                 <input
                                   type="text"
@@ -6029,71 +6166,53 @@ ${legRowsHtml}
                                       name: e.target.value
                                     }))
                                   }
-                                  className="w-full max-w-xs rounded border border-slate-300 bg-white px-2.5 py-1 text-xs font-bold text-slate-900"
+                                  className="w-48 rounded border border-slate-300 bg-white px-2 py-1 text-xs font-bold"
                                 />
                               ) : (
-                                <div className="flex flex-wrap items-center gap-2">
+                                <div className="inline-flex items-center gap-1.5">
                                   <button
-                                    onClick={() => setSelectedAthlete(a)}
-                                    className="font-bold text-[#002F6C] hover:text-[#E87722] hover:underline"
+                                    onClick={() => setSelectedAthlete(ath)}
+                                    className="font-bold text-[#002F6C] hover:underline"
                                   >
-                                    {a.name}
+                                    {ath.name}
                                   </button>
-                                  <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-500">
-                                    {a.athleteId}
-                                  </span>
-                                  {isDupName && (
-                                    <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-extrabold text-amber-900 ring-1 ring-amber-300">
-                                      DUPLICATE NAME
+                                  {hasDupName && (
+                                    <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-extrabold text-amber-900">
+                                      DUP NAME
                                     </span>
                                   )}
                                 </div>
                               )}
                             </td>
-
-                            <td className="px-4 py-2.5">
-                              <span className="inline-flex items-center rounded-md bg-blue-50 px-2 py-0.5 font-mono text-[11px] font-extrabold text-[#002F6C] ring-1 ring-blue-200/80">
-                                {a.markCount || 0} {a.markCount === 1 ? 'mark' : 'marks'}
-                              </span>
-                            </td>
-
-                            <td className="px-4 py-2.5">
+                            <td className="px-4 py-2.5 font-semibold text-slate-700">
                               {isEditing ? (
                                 <select
                                   value={editRosterDraft.gender}
                                   onChange={(e) =>
                                     setEditRosterDraft((d) => ({ ...d, gender: e.target.value }))
                                   }
-                                  className="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-bold text-slate-800"
+                                  className="rounded border border-slate-300 bg-white px-2 py-1 text-xs"
                                 >
-                                  <option value="M">Men&apos;s</option>
-                                  <option value="W">Women&apos;s</option>
+                                  <option value="M">M</option>
+                                  <option value="W">W</option>
                                 </select>
                               ) : (
-                                <span className="font-semibold text-slate-700">
-                                  {a.gender === 'M' ? "Men's" : "Women's"}
-                                </span>
+                                ath.gender
                               )}
                             </td>
-
                             <td className="px-4 py-2.5">
                               <button
-                                onClick={() => handleToggleRosterActive(a)}
-                                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-extrabold transition ${
-                                  a.isActive
-                                    ? 'bg-emerald-100 text-emerald-800 ring-1 ring-emerald-300 hover:bg-emerald-200'
-                                    : 'bg-slate-100 text-slate-500 ring-1 ring-slate-200 hover:bg-slate-200'
+                                onClick={() => handleToggleRosterActive(ath)}
+                                className={`rounded-full px-2.5 py-0.5 text-[11px] font-extrabold ${
+                                  ath.isActive
+                                    ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200'
+                                    : 'bg-slate-100 text-slate-500 hover:bg-slate-200'
                                 }`}
                               >
-                                <span
-                                  className={`h-2 w-2 rounded-full ${
-                                    a.isActive ? 'bg-emerald-600' : 'bg-slate-400'
-                                  }`}
-                                />
-                                {a.isActive ? 'ACTIVE' : 'Inactive'}
+                                {ath.isActive ? 'ACTIVE' : 'INACTIVE'}
                               </button>
                             </td>
-
+                            <td className="px-4 py-2.5 font-mono text-slate-600">{ath.markCount}</td>
                             <td className="px-4 py-2.5">
                               {isEditing ? (
                                 <input
@@ -6102,111 +6221,108 @@ ${legRowsHtml}
                                   onChange={(e) =>
                                     setEditRosterDraft((d) => ({ ...d, aliasesText: e.target.value }))
                                   }
-                                  placeholder="Semicolon-separated aliases..."
-                                  className="w-full max-w-xs rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-800"
+                                  placeholder="Semicolon-separated name aliases..."
+                                  className="w-full max-w-xs rounded border border-slate-300 bg-white px-2 py-1 text-xs"
                                 />
-                              ) : athAliases.length > 0 ? (
-                                <div className="flex flex-wrap gap-1">
-                                  {athAliases.map((al) => (
+                              ) : isMerging ? (
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <select
+                                    value={mergeTargetAthleteId}
+                                    onChange={(e) => setMergeTargetAthleteId(e.target.value)}
+                                    className="max-w-xs rounded border border-amber-400 bg-amber-50 px-2 py-1 text-xs font-bold text-slate-900"
+                                  >
+                                    <option value="">Merge into target athlete...</option>
+                                    {mergeCandidates.map((cand) => (
+                                      <option key={cand.athleteId} value={cand.athleteId}>
+                                        {cand.name} ({cand.athleteId} • {cand.markCount} marks)
+                                      </option>
+                                    ))}
+                                  </select>
+                                  <button
+                                    type="button"
+                                    disabled={!mergeTargetAthleteId || mergingInProgress}
+                                    onClick={() => handleMergeRosterAthletes(ath, mergeTargetAthleteId)}
+                                    className="rounded bg-[#002F6C] px-2.5 py-1 text-[11px] font-bold text-white disabled:opacity-40"
+                                  >
+                                    {mergingInProgress ? 'Merging...' : 'Confirm Merge'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setMergingRosterId(null);
+                                      setMergeTargetAthleteId('');
+                                    }}
+                                    className="rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-bold text-slate-600"
+                                  >
+                                    Cancel
+                                  </button>
+                                </div>
+                              ) : (
+                                <div className="flex flex-wrap items-center gap-1">
+                                  <span className="font-mono text-[11px] text-slate-500">
+                                    {ath.athleteId}
+                                  </span>
+                                  {savedAliases.map((al) => (
                                     <span
                                       key={al}
-                                      className="rounded bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700"
+                                      className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700"
                                     >
                                       {al}
                                     </span>
                                   ))}
                                 </div>
-                              ) : (
-                                <span className="italic text-slate-400">None</span>
                               )}
                             </td>
-
                             <td className="px-4 py-2.5 text-right">
-                              <div className="inline-flex flex-wrap items-center justify-end gap-1">
+                              <div className="inline-flex items-center gap-1">
                                 {isEditing ? (
                                   <>
                                     <button
-                                      onClick={() => handleSaveMasterRosterEdit(a)}
-                                      className="inline-flex items-center gap-1 rounded bg-emerald-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-emerald-700"
+                                      onClick={() => handleSaveMasterRosterEdit(ath)}
+                                      className="inline-flex items-center gap-1 rounded bg-emerald-600 px-2.5 py-1 text-[11px] font-bold text-white"
                                     >
                                       <Save className="h-3 w-3" /> Save
                                     </button>
                                     <button
                                       onClick={() => setEditingRosterId(null)}
-                                      className="rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-bold text-slate-600 hover:bg-slate-50"
+                                      className="rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-bold text-slate-600"
                                     >
                                       Cancel
                                     </button>
                                   </>
-                                ) : isMerging ? (
-                                  <div className="flex flex-wrap items-center justify-end gap-1.5">
-                                    <select
-                                      value={mergeTargetAthleteId}
-                                      onChange={(e) => setMergeTargetAthleteId(e.target.value)}
-                                      className="max-w-xs rounded border border-amber-400 bg-white px-2 py-1 text-[11px] font-bold text-slate-900"
-                                    >
-                                      <option value="">Select target athlete...</option>
-                                      {mergeCandidates.map((cand) => (
-                                        <option key={cand.athleteId} value={cand.athleteId}>
-                                          {cand.name} ({cand.athleteId} • {cand.markCount} marks)
-                                        </option>
-                                      ))}
-                                    </select>
-                                    <button
-                                      onClick={() => handleMergeRosterAthletes(a, mergeTargetAthleteId)}
-                                      disabled={!mergeTargetAthleteId || mergingInProgress}
-                                      className="inline-flex items-center gap-1 rounded bg-[#E87722] px-2.5 py-1 text-[11px] font-extrabold text-white hover:bg-orange-600 disabled:opacity-40"
-                                    >
-                                      <GitMerge className="h-3 w-3" />
-                                      {mergingInProgress ? 'Merging...' : 'Confirm Merge'}
-                                    </button>
-                                    <button
-                                      onClick={() => {
-                                        setMergingRosterId(null);
-                                        setMergeTargetAthleteId('');
-                                      }}
-                                      className="rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-bold text-slate-600 hover:bg-slate-50"
-                                    >
-                                      Cancel
-                                    </button>
-                                  </div>
                                 ) : (
                                   <>
                                     <button
                                       onClick={() => {
-                                        setEditingRosterId(null);
-                                        setMergingRosterId(a.athleteId);
-                                        const autoMatch = masterRosterList.find(
-                                          (cand) =>
-                                            cand.athleteId !== a.athleteId &&
-                                            normalizeNameKey(cand.name) === normalizeNameKey(a.name)
+                                        setMergingRosterId(ath.athleteId);
+                                        const defaultDup = mergeCandidates.find(
+                                          (c) => normalizeNameKey(c.name) === normalizeNameKey(ath.name)
                                         );
-                                        setMergeTargetAthleteId(autoMatch ? autoMatch.athleteId : '');
+                                        setMergeTargetAthleteId(defaultDup?.athleteId || '');
                                       }}
-                                      title="Merge all marks from this ID into another athlete"
-                                      className="inline-flex items-center gap-1 rounded border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] font-bold text-amber-900 hover:bg-amber-100"
+                                      title="Merge duplicate athlete into another roster record"
+                                      className="rounded p-1.5 text-slate-500 hover:bg-amber-50 hover:text-amber-700"
                                     >
-                                      <GitMerge className="h-3 w-3 text-[#E87722]" /> Merge
+                                      <GitMerge className="h-3.5 w-3.5" />
                                     </button>
                                     <button
                                       onClick={() => {
-                                        setMergingRosterId(null);
-                                        setEditingRosterId(a.athleteId);
+                                        setEditingRosterId(ath.athleteId);
                                         setEditRosterDraft({
-                                          canonicalName: a.name,
-                                          name: a.name,
-                                          gender: a.gender,
-                                          isActive: a.isActive,
-                                          aliasesText: athAliases.join('; ')
+                                          canonicalName: ath.name,
+                                          name: ath.name,
+                                          gender: ath.gender,
+                                          isActive: ath.isActive,
+                                          aliasesText: savedAliases.join('; ')
                                         });
                                       }}
-                                      title="Edit athlete & aliases"
+                                      title="Edit athlete"
                                       className="rounded p-1.5 text-slate-500 hover:bg-slate-100 hover:text-[#002F6C]"
                                     >
                                       <Edit3 className="h-3.5 w-3.5" />
                                     </button>
                                     <button
-                                      onClick={() => handleDeleteRosterAthlete(a)}
+                                      onClick={() => handleDeleteRosterAthlete(ath)}
                                       title="Delete athlete"
                                       className="rounded p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
                                     >
@@ -6226,10 +6342,8 @@ ${legRowsHtml}
                 {filteredMasterRoster.length > 50 && (
                   <div className="flex items-center justify-between border-t border-slate-200 bg-slate-50 px-4 py-2.5 text-xs">
                     <span className="text-slate-500">
-                      Showing {(rosterPage - 1) * 50 + 1}–
-                      {Math.min(rosterPage * 50, filteredMasterRoster.length)} of{' '}
-                      {filteredMasterRoster.length} athletes (Page {rosterPage} of{' '}
-                      {Math.ceil(filteredMasterRoster.length / 50)})
+                      Page {rosterPage} of {Math.ceil(filteredMasterRoster.length / 50)} (
+                      {filteredMasterRoster.length.toLocaleString()} athletes)
                     </span>
                     <div className="flex gap-1.5">
                       <button
@@ -6264,6 +6378,119 @@ ${legRowsHtml}
                     <option key={loc.name} value={loc.name} />
                   ))}
                 </datalist>
+
+                {/* Quick-Add Single Competition + Mass Importer Toggle */}
+                <div className="border-b border-slate-200 bg-blue-50/40 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#002F6C]">
+                        Quick-Add Meet:
+                      </span>
+                      <input
+                        type="text"
+                        value={quickCompName}
+                        onChange={(e) => setQuickCompName(e.target.value)}
+                        onKeyDown={(e) => e.key === 'Enter' && handleQuickAddCompetition()}
+                        placeholder="Meet Name (e.g., Diplomat Open)"
+                        className="w-52 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-900"
+                      />
+                      <input
+                        type="text"
+                        list="canonical-venues-datalist"
+                        value={quickCompLocation}
+                        onChange={(e) => setQuickCompLocation(e.target.value)}
+                        placeholder="Location / Course..."
+                        className="w-48 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800"
+                      />
+                      <input
+                        type="text"
+                        value={quickCompDate}
+                        onChange={(e) => setQuickCompDate(e.target.value)}
+                        placeholder="Date (e.g., Dec 4, 2026)"
+                        className="w-36 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800"
+                      />
+                      <select
+                        value={quickCompSeason}
+                        onChange={(e) => setQuickCompSeason(e.target.value)}
+                        className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-800"
+                      >
+                        <option value="INDOOR">INDOOR</option>
+                        <option value="OUTDOOR">OUTDOOR</option>
+                        <option value="XC">XC</option>
+                      </select>
+                      <button
+                        type="button"
+                        onClick={handleQuickAddCompetition}
+                        disabled={!quickCompName.trim()}
+                        className="inline-flex items-center gap-1 rounded-lg bg-[#002F6C] px-3 py-1.5 text-xs font-extrabold text-white hover:bg-blue-900 disabled:opacity-40"
+                      >
+                        <Plus className="h-3.5 w-3.5" /> Add Meet
+                      </button>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setShowMassCompImport((v) => !v)}
+                      className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-extrabold ${
+                        showMassCompImport
+                          ? 'border-[#E87722] bg-[#E87722] text-white'
+                          : 'border-orange-300 bg-orange-50 text-orange-900 hover:bg-orange-100'
+                      }`}
+                    >
+                      <Upload className="h-3.5 w-3.5" />
+                      {showMassCompImport ? 'Close Mass Importer' : 'Mass Competition Importer'}
+                    </button>
+                  </div>
+
+                  {showMassCompImport && (
+                    <div className="mt-3 space-y-2.5 rounded-xl border border-orange-200 bg-white p-3.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-xs font-semibold text-slate-600">
+                          Paste tab- or comma-separated schedule rows: <code>Meet Name | Location / Course | Date | Season</code>.
+                        </p>
+                        <div className="flex items-center gap-2 text-xs">
+                          <span className="font-bold text-slate-500">Default Season:</span>
+                          <select
+                            value={massCompDefaultSeason}
+                            onChange={(e) => setMassCompDefaultSeason(e.target.value)}
+                            className="rounded border border-slate-300 bg-slate-50 px-2 py-1 text-xs font-bold"
+                          >
+                            <option value="INDOOR">INDOOR</option>
+                            <option value="OUTDOOR">OUTDOOR</option>
+                            <option value="XC">XC</option>
+                          </select>
+                        </div>
+                      </div>
+
+                      <textarea
+                        rows={4}
+                        value={massCompText}
+                        onChange={(e) => setMassCompText(e.target.value)}
+                        placeholder={`Example:\nDiplomat Open\tAlumni Sports & Fitness Center (F&M)\tDec 4, 2026\tINDOOR\nPaul Short Run\tGoodman Campus (Lehigh)\tOct 3, 2026\tXC`}
+                        className="w-full rounded-lg border border-slate-300 bg-slate-50 p-2.5 font-mono text-xs text-slate-900 focus:border-[#002F6C] focus:bg-white focus:outline-none"
+                      />
+
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-slate-600">
+                          {parsedMassCompRows.length > 0
+                            ? `Ready to import ${parsedMassCompRows.length} competitions`
+                            : 'Paste schedule rows above to preview'}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={handleCommitMassCompImport}
+                          disabled={savingCompImport || parsedMassCompRows.length === 0}
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-extrabold text-white hover:bg-emerald-700 disabled:opacity-40"
+                        >
+                          <Save className="h-3.5 w-3.5" />
+                          {savingCompImport
+                            ? 'Importing...'
+                            : `Save ${parsedMassCompRows.length} Competitions`}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50/70 p-4">
                   <div className="relative w-full sm:w-80">
@@ -6588,9 +6815,7 @@ ${legRowsHtml}
                                 comp.seasonType
                               )}
                             </td>
-                            <td className="px-4 py-2.5 font-mono text-[11px] font-bold text-slate-500">
-                              {comp.markCount}
-                            </td>
+                            <td className="px-4 py-2.5 font-mono text-slate-600">{comp.markCount}</td>
                             <td className="px-4 py-2.5">
                               {isEditing ? (
                                 <input
@@ -6602,7 +6827,7 @@ ${legRowsHtml}
                                   placeholder="Semicolon-separated meet aliases..."
                                   className="w-full max-w-xs rounded border border-slate-300 bg-white px-2 py-1 text-xs"
                                 />
-                              ) : comp.aliases && comp.aliases.length > 0 ? (
+                              ) : comp.aliases.length > 0 ? (
                                 <div className="flex flex-wrap gap-1">
                                   {comp.aliases.map((al) => (
                                     <span
@@ -6645,10 +6870,9 @@ ${legRowsHtml}
                                           location: comp.location || '',
                                           meetDate: comp.meetDate,
                                           seasonType: comp.seasonType,
-                                          aliasesText: (comp.aliases || []).join('; ')
+                                          aliasesText: comp.aliases.join('; ')
                                         });
                                       }}
-                                      title="Normalize meet name, add course/location, & cascade to DB"
                                       className="rounded p-1.5 text-slate-500 hover:bg-slate-100 hover:text-[#002F6C]"
                                     >
                                       <Edit3 className="h-3.5 w-3.5" />
@@ -6673,10 +6897,8 @@ ${legRowsHtml}
                 {filteredCompetitions.length > 50 && (
                   <div className="flex items-center justify-between border-t border-slate-200 bg-slate-50 px-4 py-2.5 text-xs">
                     <span className="text-slate-500">
-                      Showing {(compPage - 1) * 50 + 1}–
-                      {Math.min(compPage * 50, filteredCompetitions.length)} of{' '}
-                      {filteredCompetitions.length} competitions (Page {compPage} of{' '}
-                      {Math.ceil(filteredCompetitions.length / 50)})
+                      Page {compPage} of {Math.ceil(filteredCompetitions.length / 50)} (
+                      {filteredCompetitions.length.toLocaleString()} meets)
                     </span>
                     <div className="flex gap-1.5">
                       <button
@@ -6702,6 +6924,226 @@ ${legRowsHtml}
                 )}
               </div>
             )}
+
+            {/* SUB-TAB 4: EVENTS */}
+            {historyTab === 'events' && (
+              <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50/70 p-4">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="inline-flex rounded-lg bg-slate-200/70 p-0.5 text-xs">
+                      {[
+                        { id: 'M', label: "Men's" },
+                        { id: 'W', label: "Women's" }
+                      ].map((g) => (
+                        <button
+                          key={g.id}
+                          onClick={() => setStandardsGender(g.id)}
+                          className={`rounded-md px-3 py-1 font-bold ${
+                            standardsGender === g.id ? 'bg-[#002F6C] text-white' : 'text-slate-600'
+                          }`}
+                        >
+                          {g.label}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="inline-flex rounded-lg bg-slate-200/70 p-0.5 text-xs">
+                      {['INDOOR', 'OUTDOOR'].map((s) => (
+                        <button
+                          key={s}
+                          onClick={() => setStandardsSeason(s)}
+                          className={`rounded-md px-3 py-1 font-bold ${
+                            standardsSeason === s ? 'bg-[#E87722] text-white' : 'text-slate-600'
+                          }`}
+                        >
+                          {s}
+                        </button>
+                      ))}
+                    </div>
+                    <select
+                      value={standardsTargetYear || availableStandardsYears[0] || CURRENT_SEASON_YEAR}
+                      onChange={(e) => setStandardsTargetYear(e.target.value)}
+                      className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-extrabold text-[#002F6C] focus:border-[#002F6C] focus:outline-none"
+                    >
+                      {availableStandardsYears.map((yr) => (
+                        <option key={yr} value={yr}>
+                          {yr} {standardsSeason === 'INDOOR' ? 'Indoor' : 'Outdoor'}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setShowAllStandardEvents((v) => !v)}
+                    className={`rounded-lg border px-3 py-1.5 text-xs font-bold ${
+                      showAllStandardEvents
+                        ? 'border-indigo-300 bg-indigo-50 text-indigo-800'
+                        : 'border-slate-300 bg-white text-slate-600'
+                    }`}
+                  >
+                    {showAllStandardEvents ? 'Showing All Events' : 'CC Standard Events Only'}
+                  </button>
+                </div>
+
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase text-slate-500">
+                      <tr>
+                        <SortableHeader
+                          label="Event"
+                          sortKey="name"
+                          sortConfig={standardsSort}
+                          onToggle={(k) => setStandardsSort((prev) => toggleSortConfig(prev, k))}
+                        />
+                        <SortableHeader
+                          label="CC Standard"
+                          sortKey="ccStandard"
+                          sortConfig={standardsSort}
+                          onToggle={(k) => setStandardsSort((prev) => toggleSortConfig(prev, k))}
+                        />
+                        <SortableHeader
+                          label="Season Leader"
+                          sortKey="leader"
+                          sortConfig={standardsSort}
+                          onToggle={(k) => setStandardsSort((prev) => toggleSortConfig(prev, k))}
+                        />
+                        <SortableHeader
+                          label="Gap to Std"
+                          sortKey="gap"
+                          sortConfig={standardsSort}
+                          onToggle={(k) => setStandardsSort((prev) => toggleSortConfig(prev, k))}
+                        />
+                        <SortableHeader
+                          label="Qualified Bullets"
+                          sortKey="qualified"
+                          sortConfig={standardsSort}
+                          onToggle={(k) => setStandardsSort((prev) => toggleSortConfig(prev, k))}
+                        />
+                        <th className="px-4 py-2.5 text-right">Edit</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {standardsMatrixRows.map((ev) => {
+                        const rowKey = `${ev.gender}-${ev.eventId}`;
+                        const isEditing = editingStandardKey === rowKey;
+                        return (
+                          <tr key={rowKey} className="hover:bg-slate-50">
+                            <td className="px-4 py-2.5 font-bold text-slate-900">{ev.name}</td>
+                            <td className="px-4 py-2.5 font-mono font-extrabold text-[#002F6C]">
+                              {isEditing ? (
+                                <input
+                                  type="text"
+                                  value={editStandardDraft.ccDisplay}
+                                  onChange={(e) =>
+                                    setEditStandardDraft((d) => ({
+                                      ...d,
+                                      ccDisplay: e.target.value
+                                    }))
+                                  }
+                                  placeholder="e.g. 11.45"
+                                  className="w-28 rounded border border-slate-300 px-2 py-1 text-xs"
+                                />
+                              ) : (
+                                ev.ccDisplay || '—'
+                              )}
+                            </td>
+                            <td className="px-4 py-2.5">
+                              {ev.leader ? (
+                                <span>
+                                  <strong className="text-slate-900">{ev.leader.name}</strong>{' '}
+                                  <span className="font-mono font-bold text-[#002F6C]">
+                                    ({ev.leader.markDisplay})
+                                  </span>
+                                </span>
+                              ) : (
+                                <span className="italic text-slate-400">
+                                  No {standardsTargetYear || CURRENT_SEASON_YEAR} mark
+                                </span>
+                              )}
+                            </td>
+                            <td className="px-4 py-2.5 font-mono">
+                              {ev.leader && ev.hasStandard ? (
+                                <span
+                                  className={`rounded px-2 py-0.5 text-[11px] font-extrabold ${
+                                    ev.leaderMeets
+                                      ? 'bg-emerald-100 text-emerald-800'
+                                      : 'bg-amber-50 text-amber-900'
+                                  }`}
+                                >
+                                  {ev.gapLabel}
+                                </span>
+                              ) : (
+                                '—'
+                              )}
+                            </td>
+                            <td className="px-4 py-2.5">
+                              {ev.qualifiedAthletes.length > 0 ? (
+                                <div className="flex flex-wrap gap-1">
+                                  {ev.qualifiedAthletes.map((qa) => (
+                                    <span
+                                      key={qa.id}
+                                      className="rounded bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-800 ring-1 ring-emerald-200"
+                                    >
+                                      {qa.name} ({qa.markDisplay})
+                                    </span>
+                                  ))}
+                                </div>
+                              ) : (
+                                <span className="text-slate-400">0 qualified</span>
+                              )}
+                            </td>
+                            <td className="px-4 py-2.5 text-right">
+                              {isEditing ? (
+                                <div className="inline-flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleSaveStandardEdit(ev)}
+                                    className="rounded bg-emerald-600 px-2 py-1 text-[11px] font-bold text-white"
+                                  >
+                                    Save
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleClearStandard(ev)}
+                                    className="rounded bg-rose-50 px-2 py-1 text-[11px] font-bold text-rose-700"
+                                  >
+                                    Clear
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setEditingStandardKey(null)}
+                                    className="rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-bold text-slate-600"
+                                  >
+                                    Cancel
+                                  </button>
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingStandardKey(rowKey);
+                                    setEditStandardDraft({
+                                      ccDisplay: ev.ccDisplay || '',
+                                      ccStandard: ev.ccStandard ? String(ev.ccStandard) : '',
+                                      ncaaNote: ev.ncaaNote || ''
+                                    });
+                                  }}
+                                  className="rounded p-1.5 text-slate-500 hover:bg-slate-100 hover:text-[#002F6C]"
+                                >
+                                  <Edit3 className="h-3.5 w-3.5" />
+                                </button>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
 
             {/* SUB-TAB 4: EVENTS CATALOG */}
             {historyTab === 'events' && (
