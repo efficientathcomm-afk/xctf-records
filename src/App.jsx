@@ -1629,6 +1629,19 @@ export default function App() {
   const [mergeTargetAthleteId, setMergeTargetAthleteId] = useState('');
   const [mergingInProgress, setMergingInProgress] = useState(false);
 
+  // Master Roster Quick-Add & Mass Importer State
+  const [quickAddRosterName, setQuickAddRosterName] = useState('');
+  const [quickAddRosterGender, setQuickAddRosterGender] = useState('M');
+  const [quickAddRosterActive, setQuickAddRosterActive] = useState(true);
+  const [quickAddRosterCustomId, setQuickAddRosterCustomId] = useState('');
+  const [savingQuickRoster, setSavingQuickRoster] = useState(false);
+  const [showMassRosterImporter, setShowMassRosterImporter] = useState(false);
+  const [massRosterDefaultGender, setMassRosterDefaultGender] = useState('M');
+  const [massRosterDefaultActive, setMassRosterDefaultActive] = useState(true);
+  const [massRosterPasteText, setMassRosterPasteText] = useState('');
+  const [syncingMassRoster, setSyncingMassRoster] = useState(false);
+  const [rosterActionStatus, setRosterActionStatus] = useState('');
+
   // Normalize seasonLabel from date + seasonType (fixes "5/2/2026 Outdoor" -> "2026 Outdoor")
   function normalizeSeasonLabelFromDate(meetDate, seasonType, fallbackLabel = '') {
     const yrMatch = String(meetDate || fallbackLabel || '').match(/\b(19\d{2}|20\d{2})\b/);
@@ -1685,6 +1698,18 @@ export default function App() {
   const [showVenueMergeBar, setShowVenueMergeBar] = useState(false);
   const [mergeSourceVenue, setMergeSourceVenue] = useState('');
   const [mergeTargetVenue, setMergeTargetVenue] = useState('');
+
+  // Competitions Quick-Add & Mass Importer State
+  const [quickAddCompMeetName, setQuickAddCompMeetName] = useState('');
+  const [quickAddCompLocation, setQuickAddCompLocation] = useState('');
+  const [quickAddCompDate, setQuickAddCompDate] = useState('');
+  const [quickAddCompSeason, setQuickAddCompSeason] = useState('OUTDOOR');
+  const [savingQuickComp, setSavingQuickComp] = useState(false);
+  const [showMassCompImporter, setShowMassCompImporter] = useState(false);
+  const [massCompDefaultSeason, setMassCompDefaultSeason] = useState('OUTDOOR');
+  const [massCompPasteText, setMassCompPasteText] = useState('');
+  const [syncingMassComp, setSyncingMassComp] = useState(false);
+  const [compActionStatus, setCompActionStatus] = useState('');
 
   const [eventsTabGender, setEventsTabGender] = useState('M');
   const [eventsTabSeason, setEventsTabSeason] = useState('OUTDOOR');
@@ -2220,6 +2245,77 @@ export default function App() {
     return map;
   }, [masterRosterList, nameAliases]);
 
+  const parsedMassRosterRows = useMemo(() => {
+    const lines = String(massRosterPasteText || '')
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+
+    const parsed = [];
+    const seenBatchNames = new Set();
+
+    lines.forEach((rawLine, idx) => {
+      if (/^(?:name|athlete|full\s*name|first\s*name)\b/i.test(rawLine)) return;
+
+      const delimiter = rawLine.includes('\t') ? '\t' : rawLine.includes(',') ? ',' : null;
+      let cols = delimiter
+        ? rawLine.split(delimiter).map((c) => c.replace(/^["']|["']$/g, '').trim())
+        : [rawLine];
+
+      // Handle "Last, First" CSV format when comma-separated with 2 name columns
+      if (
+        delimiter === ',' &&
+        cols.length >= 2 &&
+        !/^(?:M|W|Men|Women|Male|Female|Active|Inactive|TRUE|FALSE|TFRRS_|ROSTER_|HIST_)/i.test(
+          cols[1]
+        ) &&
+        /^[a-zA-Z'-]+$/.test(cols[0]) &&
+        /^[a-zA-Z'.\s-]+$/.test(cols[1])
+      ) {
+        cols = [`${cols[1]} ${cols[0]}`.replace(/\s+/g, ' ').trim(), ...cols.slice(2)];
+      }
+
+      let name = (cols[0] || '').trim();
+      if (!name || name.length < 2) return;
+
+      let gender = massRosterDefaultGender;
+      let isActive = massRosterDefaultActive;
+      let customId = '';
+
+      cols.slice(1).forEach((tok) => {
+        if (!tok) return;
+        if (/^(?:W|Women|Women's|Female|F)$/i.test(tok)) gender = 'W';
+        else if (/^(?:M|Men|Men's|Male)$/i.test(tok)) gender = 'M';
+        else if (/^(?:Inactive|Alumni|Graduated|False|No|0)$/i.test(tok)) isActive = false;
+        else if (/^(?:Active|True|Yes|1)$/i.test(tok)) isActive = true;
+        else if (/^(?:TFRRS_|ROSTER_|HIST_|\d{5,})/i.test(tok)) {
+          customId = /^\d+$/.test(tok) ? `TFRRS_${tok}` : tok;
+        }
+      });
+
+      const normKey = normalizeNameKey(name);
+      if (!normKey || seenBatchNames.has(normKey)) return;
+      seenBatchNames.add(normKey);
+
+      const existing = rosterByName.get(normKey) || null;
+      const athleteId =
+        existing?.athleteId ||
+        customId ||
+        `ROSTER_${normKey.toUpperCase().replace(/\s+/g, '_')}`;
+
+      parsed.push({
+        key: `${athleteId}_${idx}`,
+        name: existing?.name || name,
+        gender,
+        isActive,
+        athleteId,
+        isExisting: Boolean(existing)
+      });
+    });
+
+    return parsed;
+  }, [massRosterPasteText, massRosterDefaultGender, massRosterDefaultActive, rosterByName]);
+
   const activeRosterCount = useMemo(
     () => masterRosterList.filter((a) => a.isActive).length,
     [masterRosterList]
@@ -2284,6 +2380,22 @@ export default function App() {
   const filteredCompetitions = useMemo(() => {
     const q = compSearch.trim().toLowerCase();
     const byKey = new Map();
+    Object.entries(compMetadataMap).forEach(([key, meta]) => {
+      if (!meta?.meetName) return;
+      const meetName = String(meta.meetName || '').trim();
+      const meetDate = String(meta.meetDate || '').trim();
+      const seasonType = String(meta.seasonType || 'OUTDOOR').trim();
+      const location = String(meta.location || '').trim();
+      byKey.set(key, {
+        key,
+        meetName,
+        location,
+        meetDate,
+        seasonType,
+        markCount: 0,
+        aliases: Array.isArray(meta.aliases) ? meta.aliases : []
+      });
+    });
     effectivePerformances.forEach((p) => {
       const meetName = String(p.meetName || '').trim();
       const meetDate = String(p.meetDate || '').trim();
@@ -2364,6 +2476,71 @@ export default function App() {
       .sort((a, b) => a[0].localeCompare(b[0]))
       .map(([name, count]) => ({ name, count }));
   }, [effectivePerformances, compMetadataMap]);
+
+  const parsedMassCompRows = useMemo(() => {
+    const lines = String(massCompPasteText || '')
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+
+    const parsed = [];
+    const seenKeys = new Set();
+
+    lines.forEach((rawLine, idx) => {
+      if (/^(?:meet|competition|event|name)\b/i.test(rawLine) && /\b(?:date|location|season)\b/i.test(rawLine)) {
+        return;
+      }
+      const delimiter = rawLine.includes('\t') ? '\t' : rawLine.includes('|') ? '|' : ',';
+      const cols = rawLine
+        .split(delimiter)
+        .map((c) => c.replace(/^["']|["']$/g, '').trim());
+
+      const meetName = (cols[0] || '').trim();
+      if (!meetName || meetName.length < 2) return;
+
+      let location = '';
+      let meetDate = '';
+      let seasonType = massCompDefaultSeason;
+
+      if (/\bindoor\b/i.test(meetName)) seasonType = 'INDOOR';
+      else if (/\b(?:xc|cross\s*country)\b/i.test(meetName)) seasonType = 'XC';
+
+      cols.slice(1).forEach((tok) => {
+        if (!tok) return;
+        if (/^(?:INDOOR|IN)$/i.test(tok)) {
+          seasonType = 'INDOOR';
+        } else if (/^(?:OUTDOOR|OUT)$/i.test(tok)) {
+          seasonType = 'OUTDOOR';
+        } else if (/^(?:XC|CROSS\s*COUNTRY)$/i.test(tok)) {
+          seasonType = 'XC';
+        } else if (
+          /\b(?:19|20)\d{2}\b/.test(tok) ||
+          /^(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z.]*\s+\d{1,2}/i.test(tok) ||
+          /^\d{1,2}\/\d{1,2}\/\d{2,4}$/.test(tok)
+        ) {
+          meetDate = formatFlexibleMeetDate(tok);
+        } else if (!location) {
+          location = tok;
+        }
+      });
+
+      const key = `${meetName}|${meetDate}|${seasonType}`;
+      if (seenKeys.has(key)) return;
+      seenKeys.add(key);
+
+      parsed.push({
+        idx,
+        key,
+        meetName,
+        location,
+        meetDate,
+        seasonType,
+        isExisting: Boolean(compMetadataMap[key])
+      });
+    });
+
+    return parsed;
+  }, [massCompPasteText, massCompDefaultSeason, compMetadataMap]);
 
   const sortedMasterEvents = useMemo(() => {
     const list = eventsCatalog.filter(
@@ -2611,6 +2788,98 @@ export default function App() {
     }
   }
 
+  async function handleQuickAddSingleRoster(e) {
+    if (e && e.preventDefault) e.preventDefault();
+    const trimmedName = quickAddRosterName.trim();
+    if (!trimmedName) return;
+
+    const normKey = normalizeNameKey(trimmedName);
+    const existing = rosterByName.get(normKey) || null;
+    const rawCustom = quickAddRosterCustomId.trim();
+    const athleteId =
+      existing?.athleteId ||
+      (rawCustom
+        ? /^\d+$/.test(rawCustom)
+          ? `TFRRS_${rawCustom}`
+          : rawCustom
+        : `ROSTER_${normKey.toUpperCase().replace(/\s+/g, '_')}`);
+
+    const payload = {
+      name: existing?.name || trimmedName,
+      gender: quickAddRosterGender,
+      isActive: Boolean(quickAddRosterActive)
+    };
+
+    setSavingQuickRoster(true);
+    setRosterOverrides((prev) => ({
+      ...prev,
+      [athleteId]: { ...(prev[athleteId] || {}), ...payload }
+    }));
+
+    try {
+      await setDoc(doc(db, ROSTER_COLLECTION, athleteId), payload, { merge: true });
+      setQuickAddRosterName('');
+      setQuickAddRosterCustomId('');
+      setRosterActionStatus(
+        existing
+          ? `✓ Updated existing athlete "${payload.name}" (${athleteId}).`
+          : `✓ Added "${payload.name}" (${athleteId}) to Master Roster.`
+      );
+    } catch (err) {
+      setRosterActionStatus(`Error saving athlete: ${err.message}`);
+    } finally {
+      setSavingQuickRoster(false);
+    }
+  }
+
+  async function handleMassImportRoster() {
+    if (parsedMassRosterRows.length === 0) return;
+    setSyncingMassRoster(true);
+    setRosterActionStatus('');
+
+    const nextOverrides = { ...rosterOverrides };
+    parsedMassRosterRows.forEach((row) => {
+      nextOverrides[row.athleteId] = {
+        ...(nextOverrides[row.athleteId] || {}),
+        name: row.name,
+        gender: row.gender,
+        isActive: Boolean(row.isActive)
+      };
+    });
+    setRosterOverrides(nextOverrides);
+
+    try {
+      const BATCH_LIMIT = 400;
+      for (let i = 0; i < parsedMassRosterRows.length; i += BATCH_LIMIT) {
+        const batch = writeBatch(db);
+        const slice = parsedMassRosterRows.slice(i, i + BATCH_LIMIT);
+        slice.forEach((row) => {
+          batch.set(
+            doc(db, ROSTER_COLLECTION, row.athleteId),
+            {
+              name: row.name,
+              gender: row.gender,
+              isActive: Boolean(row.isActive)
+            },
+            { merge: true }
+          );
+        });
+        await batch.commit();
+      }
+      const newCount = parsedMassRosterRows.filter((r) => !r.isExisting).length;
+      const updatedCount = parsedMassRosterRows.length - newCount;
+      setRosterActionStatus(
+        `✓ Synced ${parsedMassRosterRows.length} athletes (${newCount} new, ${updatedCount} updated) to Master Roster.`
+      );
+      setMassRosterPasteText('');
+      setShowMassRosterImporter(false);
+    } catch (err) {
+      setRosterActionStatus(`Mass Import Error: ${err.message}`);
+    } finally {
+      setSyncingMassRoster(false);
+    }
+  }
+
   async function handleSaveMasterCompetitionEdit(comp) {
     const trimmedMeet = String(editCompDraft.canonicalName || editCompDraft.meetName || '').trim();
     const trimmedLoc = String(editCompDraft.location || '').trim();
@@ -2697,6 +2966,89 @@ export default function App() {
     } catch (err) {
       setCloudStatus('error');
       setCloudSourceDetail(`Delete Comp Error: ${err.message}`);
+    }
+  }
+
+  async function handleQuickAddSingleCompetition(e) {
+    if (e && e.preventDefault) e.preventDefault();
+    const trimmedMeet = quickAddCompMeetName.trim();
+    if (!trimmedMeet) return;
+    const trimmedLoc = quickAddCompLocation.trim();
+    const trimmedDate = formatFlexibleMeetDate(quickAddCompDate.trim());
+    const nextSeason = quickAddCompSeason || 'OUTDOOR';
+
+    const key = `${trimmedMeet}|${trimmedDate}|${nextSeason}`;
+    const existing = compMetadataMap[key] || {};
+    const newMeta = {
+      meetName: trimmedMeet,
+      location: trimmedLoc || existing.location || '',
+      meetDate: trimmedDate,
+      seasonType: nextSeason,
+      aliases: Array.isArray(existing.aliases) ? existing.aliases : []
+    };
+
+    setSavingQuickComp(true);
+    setCompMetadataMap((prev) => ({
+      ...prev,
+      [key]: newMeta
+    }));
+
+    try {
+      const docId = key.replace(/[\/\\#?[\]]/g, '_');
+      await setDoc(doc(db, COMP_COLLECTION, docId), newMeta, { merge: true });
+      setQuickAddCompMeetName('');
+      setQuickAddCompLocation('');
+      setQuickAddCompDate('');
+      setCompActionStatus(
+        `✓ Saved competition "${trimmedMeet}"${trimmedDate ? ` (${trimmedDate})` : ''} to Master Competitions.`
+      );
+    } catch (err) {
+      setCompActionStatus(`Error saving competition: ${err.message}`);
+    } finally {
+      setSavingQuickComp(false);
+    }
+  }
+
+  async function handleMassImportCompetitions() {
+    if (parsedMassCompRows.length === 0) return;
+    setSyncingMassComp(true);
+    setCompActionStatus('');
+
+    const nextMetaMap = { ...compMetadataMap };
+    parsedMassCompRows.forEach((row) => {
+      const existing = nextMetaMap[row.key] || {};
+      nextMetaMap[row.key] = {
+        meetName: row.meetName,
+        location: row.location || existing.location || '',
+        meetDate: row.meetDate,
+        seasonType: row.seasonType,
+        aliases: Array.isArray(existing.aliases) ? existing.aliases : []
+      };
+    });
+    setCompMetadataMap(nextMetaMap);
+
+    try {
+      const BATCH_LIMIT = 400;
+      for (let i = 0; i < parsedMassCompRows.length; i += BATCH_LIMIT) {
+        const batch = writeBatch(db);
+        const slice = parsedMassCompRows.slice(i, i + BATCH_LIMIT);
+        slice.forEach((row) => {
+          const docId = row.key.replace(/[\/\\#?[\]]/g, '_');
+          batch.set(doc(db, COMP_COLLECTION, docId), nextMetaMap[row.key], { merge: true });
+        });
+        await batch.commit();
+      }
+      const newCount = parsedMassCompRows.filter((r) => !r.isExisting).length;
+      const updatedCount = parsedMassCompRows.length - newCount;
+      setCompActionStatus(
+        `✓ Synced ${parsedMassCompRows.length} competitions (${newCount} new, ${updatedCount} updated) to Master Competitions.`
+      );
+      setMassCompPasteText('');
+      setShowMassCompImporter(false);
+    } catch (err) {
+      setCompActionStatus(`Mass Import Error: ${err.message}`);
+    } finally {
+      setSyncingMassComp(false);
     }
   }
 
@@ -5881,6 +6233,175 @@ ${legRowsHtml}
             {/* SUB-TAB 2: MASTER ROSTER */}
             {historyTab === 'roster' && (
               <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
+                {/* Quick-Add Single Athlete & Mass Roster Importer Controls */}
+                <div className="space-y-3 border-b border-slate-200 bg-blue-50/40 p-4">
+                  <form
+                    onSubmit={handleQuickAddSingleRoster}
+                    className="flex flex-wrap items-center justify-between gap-2"
+                  >
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#002F6C]">
+                        Quick-Add Athlete:
+                      </span>
+                      <input
+                        type="text"
+                        value={quickAddRosterName}
+                        onChange={(e) => setQuickAddRosterName(e.target.value)}
+                        placeholder="Full Name (e.g. Jane Doe)"
+                        className="w-48 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-900 focus:border-[#002F6C] focus:outline-none"
+                      />
+                      <select
+                        value={quickAddRosterGender}
+                        onChange={(e) => setQuickAddRosterGender(e.target.value)}
+                        className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-800"
+                      >
+                        <option value="M">Men&apos;s</option>
+                        <option value="W">Women&apos;s</option>
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() => setQuickAddRosterActive((v) => !v)}
+                        className={`rounded-lg border px-2.5 py-1.5 text-xs font-extrabold ${
+                          quickAddRosterActive
+                            ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
+                            : 'border-slate-300 bg-white text-slate-600'
+                        }`}
+                      >
+                        {quickAddRosterActive ? 'Active' : 'Inactive'}
+                      </button>
+                      <input
+                        type="text"
+                        value={quickAddRosterCustomId}
+                        onChange={(e) => setQuickAddRosterCustomId(e.target.value)}
+                        placeholder="Optional TFRRS / Custom ID"
+                        className="w-40 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-700 focus:border-[#002F6C] focus:outline-none"
+                      />
+                      <button
+                        type="submit"
+                        disabled={savingQuickRoster || !quickAddRosterName.trim()}
+                        className="inline-flex items-center gap-1 rounded-lg bg-[#002F6C] px-3 py-1.5 text-xs font-extrabold text-white shadow-2xs hover:bg-blue-900 disabled:opacity-40"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        {savingQuickRoster ? 'Adding...' : 'Add Athlete'}
+                      </button>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setShowMassRosterImporter((v) => !v)}
+                      className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-extrabold transition ${
+                        showMassRosterImporter
+                          ? 'border-[#E87722] bg-[#E87722] text-white'
+                          : 'border-slate-300 bg-white text-[#002F6C] hover:bg-slate-50'
+                      }`}
+                    >
+                      <Upload className="h-3.5 w-3.5" />
+                      {showMassRosterImporter ? 'Close Mass Importer' : 'Mass Roster Importer'}
+                    </button>
+                  </form>
+
+                  {rosterActionStatus && (
+                    <div className="flex items-center justify-between rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-900">
+                      <span>{rosterActionStatus}</span>
+                      <button
+                        type="button"
+                        onClick={() => setRosterActionStatus('')}
+                        className="text-emerald-700 hover:text-emerald-950"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  )}
+
+                  {showMassRosterImporter && (
+                    <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <h4 className="text-xs font-extrabold text-[#002F6C]">
+                            Mass Roster Importer (Sidearm CSV, Excel/TSV, or Name List)
+                          </h4>
+                          <p className="text-[11px] text-slate-500">
+                            Paste one athlete per line (supports <code>Name</code>,{' '}
+                            <code>Name, Gender, Active, TFRRS_ID</code>, or <code>Last, First</code>).
+                          </p>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2 text-xs">
+                          <span className="text-[11px] font-bold text-slate-500">Defaults:</span>
+                          <select
+                            value={massRosterDefaultGender}
+                            onChange={(e) => setMassRosterDefaultGender(e.target.value)}
+                            className="rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1 text-xs font-bold text-slate-800"
+                          >
+                            <option value="M">Men&apos;s</option>
+                            <option value="W">Women&apos;s</option>
+                          </select>
+                          <button
+                            type="button"
+                            onClick={() => setMassRosterDefaultActive((v) => !v)}
+                            className={`rounded-lg border px-2.5 py-1 text-xs font-extrabold ${
+                              massRosterDefaultActive
+                                ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
+                                : 'border-slate-300 bg-slate-50 text-slate-600'
+                            }`}
+                          >
+                            {massRosterDefaultActive ? 'Active' : 'Inactive'}
+                          </button>
+                        </div>
+                      </div>
+
+                      <textarea
+                        rows={5}
+                        value={massRosterPasteText}
+                        onChange={(e) => setMassRosterPasteText(e.target.value)}
+                        placeholder={`Paste roster lines here, e.g.:\nStefano Orlando\tM\tActive\tTFRRS_8682755\nLillian Boudreau\tW\tActive\nJane Doe`}
+                        className="w-full rounded-xl border border-slate-300 bg-slate-50 p-2.5 font-mono text-xs text-slate-900 placeholder-slate-400 focus:border-[#002F6C] focus:bg-white focus:outline-none"
+                      />
+
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-slate-600">
+                          {parsedMassRosterRows.length > 0 ? (
+                            <>
+                              Ready to sync <strong>{parsedMassRosterRows.length}</strong> athletes (
+                              <span className="text-emerald-700 font-bold">
+                                {parsedMassRosterRows.filter((r) => !r.isExisting).length} new
+                              </span>
+                              ,{' '}
+                              <span className="text-slate-700 font-bold">
+                                {parsedMassRosterRows.filter((r) => r.isExisting).length} existing
+                              </span>
+                              )
+                            </>
+                          ) : (
+                            'Paste athlete names above to preview...'
+                          )}
+                        </span>
+                        <div className="flex items-center gap-2">
+                          {massRosterPasteText && (
+                            <button
+                              type="button"
+                              onClick={() => setMassRosterPasteText('')}
+                              className="rounded-lg border border-slate-300 bg-white px-3 py-1 text-xs font-bold text-slate-600 hover:bg-slate-50"
+                            >
+                              Clear
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={handleMassImportRoster}
+                            disabled={syncingMassRoster || parsedMassRosterRows.length === 0}
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-[#E87722] px-4 py-1.5 text-xs font-extrabold text-white shadow-2xs hover:bg-orange-600 disabled:opacity-40"
+                          >
+                            <Upload className="h-3.5 w-3.5" />
+                            {syncingMassRoster
+                              ? 'Importing...'
+                              : `Sync ${parsedMassRosterRows.length} Athletes to Roster`}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50/70 p-4">
                   <div className="relative w-full sm:w-72">
                     <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
@@ -6265,8 +6786,261 @@ ${legRowsHtml}
                   ))}
                 </datalist>
 
+                {/* Quick-Add Single Competition & Mass Competition Importer Controls */}
+                <div className="space-y-3 border-b border-slate-200 bg-blue-50/40 p-4">
+                  <form
+                    onSubmit={handleQuickAddSingleCompetition}
+                    className="flex flex-wrap items-center justify-between gap-2"
+                  >
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#002F6C]">
+                        Quick-Add Competition:
+                      </span>
+                      <input
+                        type="text"
+                        value={quickAddCompMeetName}
+                        onChange={(e) => setQuickAddCompMeetName(e.target.value)}
+                        placeholder="Meet Name (e.g. Diplomat Open)"
+                        className="w-52 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-900 focus:border-[#002F6C] focus:outline-none"
+                      />
+                      <input
+                        type="text"
+                        list="canonical-venues-datalist"
+                        value={quickAddCompLocation}
+                        onChange={(e) => setQuickAddCompLocation(e.target.value)}
+                        placeholder="Location / Course (optional)"
+                        className="w-48 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800 focus:border-[#002F6C] focus:outline-none"
+                      />
+                      <input
+                        type="text"
+                        value={quickAddCompDate}
+                        onChange={(e) => setQuickAddCompDate(e.target.value)}
+                        placeholder="Date (e.g. Dec 4, 2026)"
+                        className="w-36 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-800 focus:border-[#002F6C] focus:outline-none"
+                      />
+                      <select
+                        value={quickAddCompSeason}
+                        onChange={(e) => setQuickAddCompSeason(e.target.value)}
+                        className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-800"
+                      >
+                        <option value="INDOOR">INDOOR</option>
+                        <option value="OUTDOOR">OUTDOOR</option>
+                        <option value="XC">XC</option>
+                      </select>
+                      <button
+                        type="submit"
+                        disabled={savingQuickComp || !quickAddCompMeetName.trim()}
+                        className="inline-flex items-center gap-1 rounded-lg bg-[#002F6C] px-3 py-1.5 text-xs font-extrabold text-white shadow-2xs hover:bg-blue-900 disabled:opacity-40"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        {savingQuickComp ? 'Adding...' : 'Add Competition'}
+                      </button>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setShowMassCompImporter((v) => !v)}
+                      className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-extrabold transition ${
+                        showMassCompImporter
+                          ? 'border-[#E87722] bg-[#E87722] text-white'
+                          : 'border-slate-300 bg-white text-[#002F6C] hover:bg-slate-50'
+                      }`}
+                    >
+                      <Upload className="h-3.5 w-3.5" />
+                      {showMassCompImporter
+                        ? 'Close Mass Importer'
+                        : 'Mass Competition Importer'}
+                    </button>
+                  </form>
+
+                  {compActionStatus && (
+                    <div className="flex items-center justify-between rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-900">
+                      <span>{compActionStatus}</span>
+                      <button
+                        type="button"
+                        onClick={() => setCompActionStatus('')}
+                        className="text-emerald-700 hover:text-emerald-950"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  )}
+
+                  {showMassCompImporter && (
+                    <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <h4 className="text-xs font-extrabold text-[#002F6C]">
+                            Mass Competition Importer (Excel / TSV, CSV, or Schedule List)
+                          </h4>
+                          <p className="text-[11px] text-slate-500">
+                            Paste one meet per line (supports{' '}
+                            <code>Meet Name, Location / Course, Date, Season</code> in any order
+                            after Meet Name).
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2 text-xs">
+                          <span className="text-[11px] font-bold text-slate-500">
+                            Default Season:
+                          </span>
+                          <select
+                            value={massCompDefaultSeason}
+                            onChange={(e) => setMassCompDefaultSeason(e.target.value)}
+                            className="rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1 text-xs font-bold text-slate-800"
+                          >
+                            <option value="INDOOR">INDOOR</option>
+                            <option value="OUTDOOR">OUTDOOR</option>
+                            <option value="XC">XC</option>
+                          </select>
+                        </div>
+                      </div>
+
+                      <textarea
+                        rows={5}
+                        value={massCompPasteText}
+                        onChange={(e) => setMassCompPasteText(e.target.value)}
+                        placeholder={`Paste competition lines here, e.g.:\nDiplomat Open\tAlumni Sports & Fitness Center (F&M)\tDec 4, 2026\tINDOOR\nPaul Short Run\tGoodman Campus (Lehigh)\tOct 3, 2026\tXC\nMason-Dixon Invitational\tGettysburg College\tApr 17, 2027\tOUTDOOR`}
+                        className="w-full rounded-xl border border-slate-300 bg-slate-50 p-2.5 font-mono text-xs text-slate-900 placeholder-slate-400 focus:border-[#002F6C] focus:bg-white focus:outline-none"
+                      />
+
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-slate-600">
+                          {parsedMassCompRows.length > 0 ? (
+                            <>
+                              Ready to sync <strong>{parsedMassCompRows.length}</strong>{' '}
+                              competitions (
+                              <span className="font-bold text-emerald-700">
+                                {parsedMassCompRows.filter((r) => !r.isExisting).length} new
+                              </span>
+                              ,{' '}
+                              <span className="font-bold text-slate-700">
+                                {parsedMassCompRows.filter((r) => r.isExisting).length} existing
+                              </span>
+                              )
+                            </>
+                          ) : (
+                            'Paste competition rows above to preview...'
+                          )}
+                        </span>
+                        <div className="flex items-center gap-2">
+                          {massCompPasteText && (
+                            <button
+                              type="button"
+                              onClick={() => setMassCompPasteText('')}
+                              className="rounded-lg border border-slate-300 bg-white px-3 py-1 text-xs font-bold text-slate-600 hover:bg-slate-50"
+                            >
+                              Clear
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={handleMassImportCompetitions}
+                            disabled={syncingMassComp || parsedMassCompRows.length === 0}
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-[#E87722] px-4 py-1.5 text-xs font-extrabold text-white shadow-2xs hover:bg-orange-600 disabled:opacity-40"
+                          >
+                            <Upload className="h-3.5 w-3.5" />
+                            {syncingMassComp
+                              ? 'Importing...'
+                              : `Sync ${parsedMassCompRows.length} Competitions`}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Sticky Bulk Action Bar when rows are selected */}
+                {Object.values(selectedCompKeys).some(Boolean) && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-200 bg-amber-50 px-4 py-2.5 text-xs">
+                    <span className="font-extrabold text-amber-950">
+                      {Object.values(selectedCompKeys).filter(Boolean).length} selected
+                    </span>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input
+                        type="text"
+                        list="canonical-venues-datalist"
+                        value={bulkCompLocation}
+                        onChange={(e) => setBulkCompLocation(e.target.value)}
+                        placeholder="Apply Location / Course..."
+                        className="w-52 rounded-lg border border-amber-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-900"
+                      />
+                      <input
+                        type="text"
+                        value={bulkCompMeetName}
+                        onChange={(e) => setBulkCompMeetName(e.target.value)}
+                        placeholder="Optional Canonical Meet Name..."
+                        className="w-52 rounded-lg border border-amber-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-900"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleBulkApplyCompetitionUpdates}
+                        disabled={
+                          applyingBulkComp || (!bulkCompLocation.trim() && !bulkCompMeetName.trim())
+                        }
+                        className="rounded-lg bg-[#002F6C] px-3 py-1 text-xs font-extrabold text-white hover:bg-blue-900 disabled:opacity-40"
+                      >
+                        {applyingBulkComp ? 'Applying...' : 'Apply to Selected'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedCompKeys({})}
+                        className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-bold text-slate-600"
+                      >
+                        Clear
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Merge Venues Bar */}
+                {showVenueMergeBar && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-indigo-200 bg-indigo-50/70 px-4 py-2.5 text-xs">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-extrabold text-indigo-950">Merge Venue:</span>
+                      <select
+                        value={mergeSourceVenue}
+                        onChange={(e) => setMergeSourceVenue(e.target.value)}
+                        className="rounded-lg border border-indigo-300 bg-white px-2.5 py-1 text-xs font-bold text-slate-800"
+                      >
+                        <option value="">Select source venue...</option>
+                        {canonicalLocationsList.map((loc) => (
+                          <option key={loc.name} value={loc.name}>
+                            {loc.name} ({loc.count})
+                          </option>
+                        ))}
+                      </select>
+                      <span className="font-bold text-slate-500">&rarr;</span>
+                      <input
+                        type="text"
+                        list="canonical-venues-datalist"
+                        value={mergeTargetVenue}
+                        onChange={(e) => setMergeTargetVenue(e.target.value)}
+                        placeholder="Target canonical venue..."
+                        className="w-52 rounded-lg border border-indigo-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-900"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleMergeLocations}
+                        disabled={
+                          applyingBulkComp || !mergeSourceVenue.trim() || !mergeTargetVenue.trim()
+                        }
+                        className="rounded-lg bg-indigo-600 px-3 py-1 text-xs font-extrabold text-white hover:bg-indigo-700 disabled:opacity-40"
+                      >
+                        Merge Venue
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowVenueMergeBar(false)}
+                      className="text-xs font-bold text-indigo-800 hover:underline"
+                    >
+                      Hide
+                    </button>
+                  </div>
+                )}
+
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50/70 p-4">
-                  <div className="relative w-full sm:w-80">
+                  <div className="relative w-full sm:w-72">
                     <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
                     <input
                       type="text"
@@ -6275,7 +7049,7 @@ ${legRowsHtml}
                         setCompSearch(e.target.value);
                         setCompPage(1);
                       }}
-                      placeholder="Filter by meet name, course/location, or date..."
+                      placeholder="Filter meets, locations, or dates..."
                       className="w-full rounded-lg border border-slate-300 bg-white py-1.5 pl-8 pr-3 text-xs text-slate-900 focus:border-[#002F6C] focus:outline-none"
                     />
                   </div>
@@ -6297,156 +7071,62 @@ ${legRowsHtml}
                       ))}
                     </div>
                     <button
+                      type="button"
                       onClick={() => {
                         setCompMissingLocationOnly((v) => !v);
                         setCompPage(1);
                       }}
                       className={`rounded-lg border px-3 py-1.5 text-xs font-bold ${
                         compMissingLocationOnly
-                          ? 'border-amber-400 bg-amber-100 text-amber-900'
-                          : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50'
+                          ? 'border-amber-300 bg-amber-50 text-amber-900'
+                          : 'border-slate-300 bg-white text-slate-600'
                       }`}
                     >
-                      Missing Location
+                      Missing Location Only
                     </button>
                     <button
                       type="button"
                       onClick={() => setShowVenueMergeBar((v) => !v)}
-                      className={`inline-flex items-center gap-1 rounded-lg border px-3 py-1.5 text-xs font-bold ${
-                        showVenueMergeBar
-                          ? 'border-cyan-400 bg-cyan-100 text-cyan-950'
-                          : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
-                      }`}
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
                     >
-                      <GitMerge className="h-3.5 w-3.5 text-cyan-700" />
+                      <GitMerge className="h-3.5 w-3.5 text-indigo-600" />
                       Merge Venues ({canonicalLocationsList.length})
                     </button>
                   </div>
                 </div>
 
-                {showVenueMergeBar && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-cyan-200 bg-cyan-50/70 px-4 py-3 text-xs">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-extrabold text-cyan-950">Rename / Merge Venue:</span>
-                      <select
-                        value={mergeSourceVenue}
-                        onChange={(e) => setMergeSourceVenue(e.target.value)}
-                        className="rounded-lg border border-cyan-300 bg-white px-2.5 py-1 text-xs font-bold text-slate-800"
-                      >
-                        <option value="">Select existing venue...</option>
-                        {canonicalLocationsList.map((loc) => (
-                          <option key={loc.name} value={loc.name}>
-                            {loc.name} ({loc.count} marks)
-                          </option>
-                        ))}
-                      </select>
-                      <span className="font-bold text-cyan-800">&rarr;</span>
-                      <input
-                        type="text"
-                        list="canonical-venues-datalist"
-                        value={mergeTargetVenue}
-                        onChange={(e) => setMergeTargetVenue(e.target.value)}
-                        placeholder="Canonical venue / course name..."
-                        className="w-60 rounded-lg border border-cyan-300 bg-white px-2.5 py-1 text-xs font-bold text-slate-900"
-                      />
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={handleMergeLocations}
-                        disabled={
-                          applyingBulkComp ||
-                          !mergeSourceVenue ||
-                          !mergeTargetVenue.trim() ||
-                          mergeSourceVenue === mergeTargetVenue.trim()
-                        }
-                        className="rounded-lg bg-[#002F6C] px-3 py-1 text-xs font-extrabold text-white hover:bg-blue-900 disabled:opacity-40"
-                      >
-                        {applyingBulkComp ? 'Merging...' : 'Merge Across All Meets'}
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                {Object.values(selectedCompKeys).some(Boolean) && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-orange-200 bg-orange-50 px-4 py-3 text-xs">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="rounded bg-[#E87722] px-2 py-0.5 font-extrabold text-white">
-                        {Object.values(selectedCompKeys).filter(Boolean).length} Selected
-                      </span>
-                      <input
-                        type="text"
-                        list="canonical-venues-datalist"
-                        value={bulkCompLocation}
-                        onChange={(e) => setBulkCompLocation(e.target.value)}
-                        placeholder="Set Location / Course (optional)..."
-                        className="w-60 rounded-lg border border-orange-300 bg-white px-2.5 py-1 text-xs font-bold text-slate-900"
-                      />
-                      <input
-                        type="text"
-                        value={bulkCompMeetName}
-                        onChange={(e) => setBulkCompMeetName(e.target.value)}
-                        placeholder="Standardize Meet Name (optional)..."
-                        className="w-64 rounded-lg border border-orange-300 bg-white px-2.5 py-1 text-xs font-bold text-slate-900"
-                      />
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={handleBulkApplyCompetitionUpdates}
-                        disabled={
-                          applyingBulkComp || (!bulkCompLocation.trim() && !bulkCompMeetName.trim())
-                        }
-                        className="rounded-lg bg-[#002F6C] px-3.5 py-1 text-xs font-extrabold text-white hover:bg-blue-900 disabled:opacity-40"
-                      >
-                        {applyingBulkComp ? 'Applying...' : 'Apply to Selected'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setSelectedCompKeys({})}
-                        className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-bold text-slate-600 hover:bg-slate-50"
-                      >
-                        Clear
-                      </button>
-                    </div>
-                  </div>
-                )}
-
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs">
                     <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase text-slate-500">
                       <tr>
-                        <th className="w-9 px-3 py-2.5">
+                        <th className="w-8 px-3 py-2.5">
                           <input
                             type="checkbox"
-                            title="Select all visible rows on this page"
                             checked={
                               filteredCompetitions.slice((compPage - 1) * 50, compPage * 50).length >
                                 0 &&
                               filteredCompetitions
                                 .slice((compPage - 1) * 50, compPage * 50)
-                                .every((c) => Boolean(selectedCompKeys[c.key]))
+                                .every((c) => selectedCompKeys[c.key])
                             }
                             onChange={(e) => {
-                              const checked = e.target.checked;
-                              const pageSlice = filteredCompetitions.slice(
+                              const pageRows = filteredCompetitions.slice(
                                 (compPage - 1) * 50,
                                 compPage * 50
                               );
                               setSelectedCompKeys((prev) => {
                                 const next = { ...prev };
-                                pageSlice.forEach((c) => {
-                                  if (checked) next[c.key] = true;
+                                pageRows.forEach((c) => {
+                                  if (e.target.checked) next[c.key] = true;
                                   else delete next[c.key];
                                 });
                                 return next;
                               });
                             }}
-                            className="h-3.5 w-3.5 rounded border-slate-300 text-[#002F6C]"
                           />
                         </th>
                         <SortableHeader
-                          label="Competition"
+                          label="Competition Name"
                           sortKey="meetName"
                           sortConfig={compSort}
                           onToggle={(k) => {
@@ -6490,69 +7170,56 @@ ${legRowsHtml}
                             setCompPage(1);
                           }}
                         />
-                        <th className="px-4 py-2.5">Saved Aliases</th>
                         <th className="px-4 py-2.5 text-right">Actions</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                       {filteredCompetitions.slice((compPage - 1) * 50, compPage * 50).map((comp) => {
                         const isEditing = editingCompKey === comp.key;
-                        const isChecked = Boolean(selectedCompKeys[comp.key]);
                         return (
-                          <tr
-                            key={comp.key}
-                            className={isChecked ? 'bg-orange-50/60' : 'hover:bg-slate-50'}
-                          >
+                          <tr key={comp.key} className="hover:bg-slate-50">
                             <td className="px-3 py-2.5">
                               <input
                                 type="checkbox"
-                                checked={isChecked}
-                                onChange={(e) => {
-                                  const checked = e.target.checked;
+                                checked={Boolean(selectedCompKeys[comp.key])}
+                                onChange={(e) =>
                                   setSelectedCompKeys((prev) => {
                                     const next = { ...prev };
-                                    if (checked) next[comp.key] = true;
+                                    if (e.target.checked) next[comp.key] = true;
                                     else delete next[comp.key];
                                     return next;
-                                  });
-                                }}
-                                className="h-3.5 w-3.5 rounded border-slate-300 text-[#002F6C]"
+                                  })
+                                }
                               />
                             </td>
                             <td className="px-4 py-2.5 font-bold text-slate-900">
                               {isEditing ? (
                                 <input
                                   type="text"
-                                  value={editCompDraft.canonicalName ?? editCompDraft.meetName}
+                                  value={editCompDraft.meetName}
                                   onChange={(e) =>
-                                    setEditCompDraft((d) => ({
-                                      ...d,
-                                      canonicalName: e.target.value,
-                                      meetName: e.target.value
-                                    }))
+                                    setEditCompDraft((d) => ({ ...d, meetName: e.target.value }))
                                   }
-                                  className="w-full max-w-sm rounded border border-slate-300 bg-white px-2.5 py-1 text-xs font-bold"
+                                  className="w-56 rounded border border-slate-300 bg-white px-2 py-1 text-xs font-bold"
                                 />
                               ) : (
                                 comp.meetName
                               )}
                             </td>
-                            <td className="px-4 py-2.5">
+                            <td className="px-4 py-2.5 text-slate-700">
                               {isEditing ? (
                                 <input
                                   type="text"
                                   list="canonical-venues-datalist"
-                                  value={editCompDraft.location ?? ''}
+                                  value={editCompDraft.location}
                                   onChange={(e) =>
                                     setEditCompDraft((d) => ({ ...d, location: e.target.value }))
                                   }
-                                  placeholder="Type or select canonical venue..."
-                                  className="w-52 rounded border border-slate-300 bg-white px-2 py-1 text-xs font-semibold text-slate-800"
+                                  placeholder="Venue / Course..."
+                                  className="w-48 rounded border border-slate-300 bg-white px-2 py-1 text-xs"
                                 />
                               ) : comp.location ? (
-                                <span className="inline-flex items-center rounded-md bg-cyan-50 px-2 py-0.5 text-[11px] font-bold text-cyan-900 ring-1 ring-cyan-200/80">
-                                  {comp.location}
-                                </span>
+                                <span className="font-semibold text-slate-800">{comp.location}</span>
                               ) : (
                                 <span className="italic text-slate-400">Unassigned</span>
                               )}
@@ -6571,63 +7238,41 @@ ${legRowsHtml}
                                 comp.meetDate || '—'
                               )}
                             </td>
-                            <td className="px-4 py-2.5 font-semibold text-slate-700">
+                            <td className="px-4 py-2.5">
                               {isEditing ? (
                                 <select
                                   value={editCompDraft.seasonType}
                                   onChange={(e) =>
                                     setEditCompDraft((d) => ({ ...d, seasonType: e.target.value }))
                                   }
-                                  className="rounded border border-slate-300 bg-white px-2 py-1 text-xs"
+                                  className="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-bold"
                                 >
                                   <option value="INDOOR">INDOOR</option>
                                   <option value="OUTDOOR">OUTDOOR</option>
                                   <option value="XC">XC</option>
                                 </select>
                               ) : (
-                                comp.seasonType
+                                <span className="rounded bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-700">
+                                  {comp.seasonType}
+                                </span>
                               )}
                             </td>
-                            <td className="px-4 py-2.5 font-mono text-[11px] font-bold text-slate-500">
+                            <td className="px-4 py-2.5 font-mono font-bold text-[#002F6C]">
                               {comp.markCount}
-                            </td>
-                            <td className="px-4 py-2.5">
-                              {isEditing ? (
-                                <input
-                                  type="text"
-                                  value={editCompDraft.aliasesText || ''}
-                                  onChange={(e) =>
-                                    setEditCompDraft((d) => ({ ...d, aliasesText: e.target.value }))
-                                  }
-                                  placeholder="Semicolon-separated meet aliases..."
-                                  className="w-full max-w-xs rounded border border-slate-300 bg-white px-2 py-1 text-xs"
-                                />
-                              ) : comp.aliases && comp.aliases.length > 0 ? (
-                                <div className="flex flex-wrap gap-1">
-                                  {comp.aliases.map((al) => (
-                                    <span
-                                      key={al}
-                                      className="rounded bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700"
-                                    >
-                                      {al}
-                                    </span>
-                                  ))}
-                                </div>
-                              ) : (
-                                <span className="italic text-slate-400">None</span>
-                              )}
                             </td>
                             <td className="px-4 py-2.5 text-right">
                               <div className="inline-flex items-center gap-1">
                                 {isEditing ? (
                                   <>
                                     <button
+                                      type="button"
                                       onClick={() => handleSaveMasterCompetitionEdit(comp)}
                                       className="inline-flex items-center gap-1 rounded bg-emerald-600 px-2.5 py-1 text-[11px] font-bold text-white"
                                     >
                                       <Save className="h-3 w-3" /> Save
                                     </button>
                                     <button
+                                      type="button"
                                       onClick={() => setEditingCompKey(null)}
                                       className="rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-bold text-slate-600"
                                     >
@@ -6637,23 +7282,25 @@ ${legRowsHtml}
                                 ) : (
                                   <>
                                     <button
+                                      type="button"
                                       onClick={() => {
                                         setEditingCompKey(comp.key);
                                         setEditCompDraft({
-                                          canonicalName: comp.meetName,
                                           meetName: comp.meetName,
                                           location: comp.location || '',
-                                          meetDate: comp.meetDate,
-                                          seasonType: comp.seasonType,
-                                          aliasesText: (comp.aliases || []).join('; ')
+                                          meetDate: comp.meetDate || '',
+                                          seasonType: comp.seasonType || 'OUTDOOR',
+                                          aliasesText: Array.isArray(comp.aliases)
+                                            ? comp.aliases.join('; ')
+                                            : ''
                                         });
                                       }}
-                                      title="Normalize meet name, add course/location, & cascade to DB"
                                       className="rounded p-1.5 text-slate-500 hover:bg-slate-100 hover:text-[#002F6C]"
                                     >
                                       <Edit3 className="h-3.5 w-3.5" />
                                     </button>
                                     <button
+                                      type="button"
                                       onClick={() => handleDeleteCompetition(comp)}
                                       className="rounded p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
                                     >
@@ -6680,6 +7327,7 @@ ${legRowsHtml}
                     </span>
                     <div className="flex gap-1.5">
                       <button
+                        type="button"
                         onClick={() => setCompPage((p) => Math.max(1, p - 1))}
                         disabled={compPage === 1}
                         className="rounded border border-slate-300 bg-white px-2.5 py-1 font-bold text-slate-700 disabled:opacity-40"
@@ -6687,6 +7335,7 @@ ${legRowsHtml}
                         Prev
                       </button>
                       <button
+                        type="button"
                         onClick={() =>
                           setCompPage((p) =>
                             Math.min(Math.ceil(filteredCompetitions.length / 50), p + 1)
@@ -6703,7 +7352,7 @@ ${legRowsHtml}
               </div>
             )}
 
-            {/* SUB-TAB 4: EVENTS CATALOG */}
+            {/* SUB-TAB 4: EVENTS */}
             {historyTab === 'events' && (
               <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50/70 p-4">
