@@ -1698,6 +1698,9 @@ export default function App() {
   const [showVenueMergeBar, setShowVenueMergeBar] = useState(false);
   const [mergeSourceVenue, setMergeSourceVenue] = useState('');
   const [mergeTargetVenue, setMergeTargetVenue] = useState('');
+  const [mergingCompKey, setMergingCompKey] = useState(null);
+  const [mergeTargetCompKey, setMergeTargetCompKey] = useState('');
+  const [mergingCompInProgress, setMergingCompInProgress] = useState(false);
 
   // Competitions Quick-Add & Mass Importer State
   const [quickAddCompMeetName, setQuickAddCompMeetName] = useState('');
@@ -2966,6 +2969,88 @@ export default function App() {
     } catch (err) {
       setCloudStatus('error');
       setCloudSourceDetail(`Delete Comp Error: ${err.message}`);
+    }
+  }
+
+  async function handleMergeCompetitions(sourceComp, targetCompKey) {
+    if (!sourceComp?.key || !targetCompKey || sourceComp.key === targetCompKey) return;
+    const targetComp = filteredCompetitions.find((c) => c.key === targetCompKey) || null;
+    const [rawTargetMeet, rawTargetDate, rawTargetSeason] = targetCompKey.split('|');
+    const targetMeta = compMetadataMap[targetCompKey] || {};
+    const targetMeet = String(targetComp?.meetName || targetMeta.meetName || rawTargetMeet || '').trim();
+    const targetDate = String(targetComp?.meetDate || targetMeta.meetDate || rawTargetDate || '').trim();
+    const targetSeason = String(targetComp?.seasonType || targetMeta.seasonType || rawTargetSeason || 'OUTDOOR').trim();
+    const targetLoc = String(
+      targetComp?.location || targetMeta.location || sourceComp.location || ''
+    ).trim();
+
+    if (!targetMeet) return;
+
+    setMergingCompInProgress(true);
+    setCloudStatus('syncing');
+
+    const sourceMeta = compMetadataMap[sourceComp.key] || {};
+    const combinedAliases = Array.from(
+      new Set([
+        ...(Array.isArray(targetMeta.aliases) ? targetMeta.aliases : []),
+        ...(Array.isArray(sourceMeta.aliases) ? sourceMeta.aliases : []),
+        ...(sourceComp.meetName && sourceComp.meetName !== targetMeet ? [sourceComp.meetName] : [])
+      ])
+    );
+
+    const nextTargetMeta = {
+      meetName: targetMeet,
+      location: targetLoc,
+      meetDate: targetDate,
+      seasonType: targetSeason,
+      aliases: combinedAliases
+    };
+
+    const nextMetaMap = { ...compMetadataMap, [targetCompKey]: nextTargetMeta };
+    delete nextMetaMap[sourceComp.key];
+
+    const nextPerformances = performances.map((p) => {
+      const pKey = `${String(p.meetName || '').trim()}|${String(p.meetDate || '').trim()}|${String(
+        p.seasonType || 'OUTDOOR'
+      ).trim()}`;
+      if (pKey === sourceComp.key) {
+        return {
+          ...p,
+          meetName: targetMeet,
+          location: targetLoc,
+          meetDate: targetDate,
+          seasonType: targetSeason,
+          seasonLabel: normalizeSeasonLabelFromDate(targetDate, targetSeason, p.seasonLabel)
+        };
+      }
+      if (pKey === targetCompKey && targetLoc && !p.location) {
+        return { ...p, location: targetLoc };
+      }
+      return p;
+    });
+
+    setCompMetadataMap(nextMetaMap);
+    setPerformances(nextPerformances);
+    setMergingCompKey(null);
+    setMergeTargetCompKey('');
+
+    try {
+      const sourceDocId = sourceComp.key.replace(/[\/\\#?[\]]/g, '_');
+      const targetDocId = targetCompKey.replace(/[\/\\#?[\]]/g, '_');
+      await deleteDoc(doc(db, COMP_COLLECTION, sourceDocId)).catch(() => {});
+      await setDoc(doc(db, COMP_COLLECTION, targetDocId), nextTargetMeta, { merge: true });
+      if (!isFallbackMode) {
+        await persistMasterChunksToFirebase(nextPerformances, performances);
+      }
+      setCompActionStatus(
+        `✓ Merged "${sourceComp.meetName}" (${sourceComp.meetDate || 'no date'}) into "${targetMeet}" (${targetDate || 'no date'}).`
+      );
+      setCloudStatus('synced');
+    } catch (err) {
+      setCloudStatus('error');
+      setCloudSourceDetail(`Merge Competition Error: ${err.message}`);
+    } finally {
+      setMergingCompInProgress(false);
     }
   }
 
@@ -7176,6 +7261,24 @@ ${legRowsHtml}
                     <tbody className="divide-y divide-slate-100">
                       {filteredCompetitions.slice((compPage - 1) * 50, compPage * 50).map((comp) => {
                         const isEditing = editingCompKey === comp.key;
+                        const isMerging = mergingCompKey === comp.key;
+                        const mergeCompCandidates = isMerging
+                          ? filteredCompetitions
+                              .filter((cand) => cand.key !== comp.key)
+                              .sort((x, y) => {
+                                const srcSeries = deriveMeetSeriesName(comp.meetName).toLowerCase();
+                                const xSame =
+                                  deriveMeetSeriesName(x.meetName).toLowerCase() === srcSeries
+                                    ? 0
+                                    : 1;
+                                const ySame =
+                                  deriveMeetSeriesName(y.meetName).toLowerCase() === srcSeries
+                                    ? 0
+                                    : 1;
+                                if (xSame !== ySame) return xSame - ySame;
+                                return x.meetName.localeCompare(y.meetName);
+                              })
+                          : [];
                         return (
                           <tr key={comp.key} className="hover:bg-slate-50">
                             <td className="px-3 py-2.5">
@@ -7261,7 +7364,7 @@ ${legRowsHtml}
                               {comp.markCount}
                             </td>
                             <td className="px-4 py-2.5 text-right">
-                              <div className="inline-flex items-center gap-1">
+                              <div className="inline-flex flex-wrap items-center justify-end gap-1">
                                 {isEditing ? (
                                   <>
                                     <button
@@ -7279,11 +7382,70 @@ ${legRowsHtml}
                                       Cancel
                                     </button>
                                   </>
+                                ) : isMerging ? (
+                                  <div className="flex flex-wrap items-center justify-end gap-1.5">
+                                    <select
+                                      value={mergeTargetCompKey}
+                                      onChange={(e) => setMergeTargetCompKey(e.target.value)}
+                                      className="max-w-xs rounded border border-amber-400 bg-white px-2 py-1 text-[11px] font-bold text-slate-900"
+                                    >
+                                      <option value="">Select target competition...</option>
+                                      {mergeCompCandidates.map((cand) => (
+                                        <option key={cand.key} value={cand.key}>
+                                          {cand.meetName} ({cand.meetDate || 'No date'} •{' '}
+                                          {cand.seasonType} • {cand.markCount} marks)
+                                        </option>
+                                      ))}
+                                    </select>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        handleMergeCompetitions(comp, mergeTargetCompKey)
+                                      }
+                                      disabled={!mergeTargetCompKey || mergingCompInProgress}
+                                      className="inline-flex items-center gap-1 rounded bg-[#E87722] px-2.5 py-1 text-[11px] font-extrabold text-white hover:bg-orange-600 disabled:opacity-40"
+                                    >
+                                      <GitMerge className="h-3 w-3" />
+                                      {mergingCompInProgress ? 'Merging...' : 'Confirm Merge'}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setMergingCompKey(null);
+                                        setMergeTargetCompKey('');
+                                      }}
+                                      className="rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-bold text-slate-600 hover:bg-slate-50"
+                                    >
+                                      Cancel
+                                    </button>
+                                  </div>
                                 ) : (
                                   <>
                                     <button
                                       type="button"
                                       onClick={() => {
+                                        setEditingCompKey(null);
+                                        setMergingCompKey(comp.key);
+                                        const srcSeries = deriveMeetSeriesName(
+                                          comp.meetName
+                                        ).toLowerCase();
+                                        const autoMatch = filteredCompetitions.find(
+                                          (cand) =>
+                                            cand.key !== comp.key &&
+                                            deriveMeetSeriesName(cand.meetName).toLowerCase() ===
+                                              srcSeries
+                                        );
+                                        setMergeTargetCompKey(autoMatch ? autoMatch.key : '');
+                                      }}
+                                      title="Merge all marks from this competition into another"
+                                      className="inline-flex items-center gap-1 rounded border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] font-bold text-amber-900 hover:bg-amber-100"
+                                    >
+                                      <GitMerge className="h-3 w-3 text-[#E87722]" /> Merge
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setMergingCompKey(null);
                                         setEditingCompKey(comp.key);
                                         setEditCompDraft({
                                           meetName: comp.meetName,
