@@ -83,7 +83,6 @@ const CHUNKS_COLLECTION = 'performances_chunks';
 const PERF_COLLECTION = 'performances';
 const ROSTER_COLLECTION = 'master_roster';
 const COMP_COLLECTION = 'master_competitions';
-const VENUES_COLLECTION = 'master_venues';
 const EVENTS_COLLECTION = 'master_events';
 const STANDARDS_COLLECTION = 'qual_standards';
 const ALIASES_COLLECTION = 'master_aliases';
@@ -1958,7 +1957,6 @@ export default function App() {
         rosterSnap,
         legacyRosterSnap,
         compSnap,
-        venuesSnap,
         eventsSnap,
         standardsSnap,
         aliasesSnap
@@ -1972,7 +1970,6 @@ export default function App() {
         getDocs(collection(db, ROSTER_COLLECTION)).catch(() => null),
         getDocs(collection(db, 'roster')).catch(() => null),
         getDocs(collection(db, COMP_COLLECTION)).catch(() => null),
-        getDocs(collection(db, VENUES_COLLECTION)).catch(() => null),
         getDocs(collection(db, EVENTS_COLLECTION)).catch(() => null),
         getDocs(collection(db, STANDARDS_COLLECTION)).catch(() => null),
         getDocs(collection(db, ALIASES_COLLECTION)).catch(() => null)
@@ -2006,27 +2003,22 @@ export default function App() {
       setCompMetadataMap(loadedCompMeta);
 
       const loadedVenueMeta = {};
-      if (venuesSnap && !venuesSnap.empty) {
-        venuesSnap.forEach((d) => {
-          const data = d.data() || {};
-          const vName = String(data.name || '').trim();
-          if (vName) {
-            loadedVenueMeta[vName] = {
-              name: vName,
-              venueType: String(data.venueType || '').trim().toUpperCase()
-            };
-          }
-        });
-      }
-      setVenueMetadataMap(loadedVenueMeta);
-
       const loadedNameAliases = {};
       const loadedEventAliases = {};
       const loadedDismissedDups = {};
       if (aliasesSnap && !aliasesSnap.empty) {
         aliasesSnap.forEach((d) => {
           const data = d.data() || {};
-          if (data.aliasType === 'NAME' && data.sourceKey) {
+          if (data.aliasType === 'VENUE' && data.name) {
+            const vName = String(data.name).trim();
+            if (vName) {
+              loadedVenueMeta[vName] = {
+                docId: d.id,
+                name: vName,
+                venueType: String(data.venueType || '').trim().toUpperCase()
+              };
+            }
+          } else if (data.aliasType === 'NAME' && data.sourceKey) {
             loadedNameAliases[data.sourceKey] = {
               docId: d.id,
               sourceName: data.sourceName || data.sourceKey,
@@ -2050,6 +2042,7 @@ export default function App() {
           }
         });
       }
+      setVenueMetadataMap(loadedVenueMeta);
       setNameAliases(loadedNameAliases);
       setEventAliases(loadedEventAliases);
       setDismissedDuplicateKeys(loadedDismissedDups);
@@ -3179,10 +3172,10 @@ export default function App() {
       }
       await setDoc(doc(db, COMP_COLLECTION, newDocId), newMeta, { merge: true });
       if (trimmedLoc && nextLocationType) {
-        const venueDocId = trimmedLoc.replace(/[\/\\#?[\]]/g, '_');
+        const venueDocId = `VENUE_${trimmedLoc.replace(/[\/\\#?[\]]/g, '_')}`;
         await setDoc(
-          doc(db, VENUES_COLLECTION, venueDocId),
-          { name: trimmedLoc, venueType: nextLocationType },
+          doc(db, ALIASES_COLLECTION, venueDocId),
+          { aliasType: 'VENUE', name: trimmedLoc, venueType: nextLocationType },
           { merge: true }
         );
       }
@@ -3343,10 +3336,10 @@ export default function App() {
       const docId = key.replace(/[\/\\#?[\]]/g, '_');
       await setDoc(doc(db, COMP_COLLECTION, docId), newMeta, { merge: true });
       if (trimmedLoc && nextLocType) {
-        const venueDocId = trimmedLoc.replace(/[\/\\#?[\]]/g, '_');
+        const venueDocId = `VENUE_${trimmedLoc.replace(/[\/\\#?[\]]/g, '_')}`;
         await setDoc(
-          doc(db, VENUES_COLLECTION, venueDocId),
-          { name: trimmedLoc, venueType: nextLocType },
+          doc(db, ALIASES_COLLECTION, venueDocId),
+          { aliasType: 'VENUE', name: trimmedLoc, venueType: nextLocType },
           { merge: true }
         );
       }
@@ -3402,10 +3395,10 @@ export default function App() {
           const savedLoc = nextMetaMap[row.key]?.location;
           const savedLocType = nextMetaMap[row.key]?.locationType;
           if (savedLoc && savedLocType) {
-            const vDocId = savedLoc.replace(/[\/\\#?[\]]/g, '_');
+            const vDocId = `VENUE_${savedLoc.replace(/[\/\\#?[\]]/g, '_')}`;
             batch.set(
-              doc(db, VENUES_COLLECTION, vDocId),
-              { name: savedLoc, venueType: savedLocType },
+              doc(db, ALIASES_COLLECTION, vDocId),
+              { aliasType: 'VENUE', name: savedLoc, venueType: savedLocType },
               { merge: true }
             );
           }
@@ -3439,10 +3432,10 @@ export default function App() {
     }));
 
     try {
-      const vDocId = trimmedName.replace(/[\/\\#?[\]]/g, '_');
+      const vDocId = `VENUE_${trimmedName.replace(/[\/\\#?[\]]/g, '_')}`;
       await setDoc(
-        doc(db, VENUES_COLLECTION, vDocId),
-        { name: trimmedName, venueType: vType },
+        doc(db, ALIASES_COLLECTION, vDocId),
+        { aliasType: 'VENUE', name: trimmedName, venueType: vType },
         { merge: true }
       );
       setQuickAddVenueName('');
@@ -3488,14 +3481,14 @@ export default function App() {
     setEditingVenueName(null);
 
     try {
-      const oldDocId = oldVenueName.replace(/[\/\\#?[\]]/g, '_');
-      const newDocId = newName.replace(/[\/\\#?[\]]/g, '_');
+      const oldDocId = `VENUE_${oldVenueName.replace(/[\/\\#?[\]]/g, '_')}`;
+      const newDocId = `VENUE_${newName.replace(/[\/\\#?[\]]/g, '_')}`;
       if (oldDocId !== newDocId) {
-        await deleteDoc(doc(db, VENUES_COLLECTION, oldDocId)).catch(() => {});
+        await deleteDoc(doc(db, ALIASES_COLLECTION, oldDocId)).catch(() => {});
       }
       await setDoc(
-        doc(db, VENUES_COLLECTION, newDocId),
-        { name: newName, venueType: newType },
+        doc(db, ALIASES_COLLECTION, newDocId),
+        { aliasType: 'VENUE', name: newName, venueType: newType },
         { merge: true }
       );
       for (const [k, meta] of changedComps) {
@@ -3525,8 +3518,8 @@ export default function App() {
     delete updatedVenueMap[venueName];
     setVenueMetadataMap(updatedVenueMap);
     try {
-      const docId = venueName.replace(/[\/\\#?[\]]/g, '_');
-      await deleteDoc(doc(db, VENUES_COLLECTION, docId)).catch(() => {});
+      const docId = `VENUE_${venueName.replace(/[\/\\#?[\]]/g, '_')}`;
+      await deleteDoc(doc(db, ALIASES_COLLECTION, docId)).catch(() => {});
       setCompActionStatus(`✓ Removed "${venueName}" from Master Venues.`);
     } catch (_) {}
   }
@@ -3749,10 +3742,10 @@ export default function App() {
         const savedLoc = updatedMetaMap[newKey]?.location;
         const savedLocType = updatedMetaMap[newKey]?.locationType;
         if (savedLoc && savedLocType) {
-          const vDocId = savedLoc.replace(/[\/\\#?[\]]/g, '_');
+          const vDocId = `VENUE_${savedLoc.replace(/[\/\\#?[\]]/g, '_')}`;
           await setDoc(
-            doc(db, VENUES_COLLECTION, vDocId),
-            { name: savedLoc, venueType: savedLocType },
+            doc(db, ALIASES_COLLECTION, vDocId),
+            { aliasType: 'VENUE', name: savedLoc, venueType: savedLocType },
             { merge: true }
           );
         }
@@ -3806,12 +3799,12 @@ export default function App() {
     setMergeTargetVenueType('');
 
     try {
-      const srcVenueDocId = src.replace(/[\/\\#?[\]]/g, '_');
-      const dstVenueDocId = dst.replace(/[\/\\#?[\]]/g, '_');
-      await deleteDoc(doc(db, VENUES_COLLECTION, srcVenueDocId)).catch(() => {});
+      const srcVenueDocId = `VENUE_${src.replace(/[\/\\#?[\]]/g, '_')}`;
+      const dstVenueDocId = `VENUE_${dst.replace(/[\/\\#?[\]]/g, '_')}`;
+      await deleteDoc(doc(db, ALIASES_COLLECTION, srcVenueDocId)).catch(() => {});
       await setDoc(
-        doc(db, VENUES_COLLECTION, dstVenueDocId),
-        { name: dst, venueType: dstType },
+        doc(db, ALIASES_COLLECTION, dstVenueDocId),
+        { aliasType: 'VENUE', name: dst, venueType: dstType },
         { merge: true }
       );
       for (const [k, meta] of changedMetaEntries) {
