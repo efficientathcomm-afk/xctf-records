@@ -85,7 +85,6 @@ const ROSTER_COLLECTION = 'master_roster';
 const COMP_COLLECTION = 'master_competitions';
 const EVENTS_COLLECTION = 'master_events';
 const STANDARDS_COLLECTION = 'qual_standards';
-const ALIASES_COLLECTION = 'master_aliases';
 const CHUNK_SIZE = 500;
 const CURRENT_SEASON_YEAR = String(new Date().getFullYear());
 
@@ -1958,8 +1957,7 @@ export default function App() {
         legacyRosterSnap,
         compSnap,
         eventsSnap,
-        standardsSnap,
-        aliasesSnap
+        standardsSnap
       ] = await Promise.all([
         getDocs(collection(db, CHUNKS_COLLECTION)).catch(() => null),
         getDocs(collection(db, PERF_COLLECTION)).catch(() => null),
@@ -1971,45 +1969,45 @@ export default function App() {
         getDocs(collection(db, 'roster')).catch(() => null),
         getDocs(collection(db, COMP_COLLECTION)).catch(() => null),
         getDocs(collection(db, EVENTS_COLLECTION)).catch(() => null),
-        getDocs(collection(db, STANDARDS_COLLECTION)).catch(() => null),
-        getDocs(collection(db, ALIASES_COLLECTION)).catch(() => null)
+        getDocs(collection(db, STANDARDS_COLLECTION)).catch(() => null)
       ]);
 
       const overrides = {};
+      const loadedNameAliases = {};
       if (legacyRosterSnap) {
         legacyRosterSnap.forEach((d) => {
-          overrides[d.id] = d.data();
+          const data = d.data() || {};
+          if (data.recordType !== 'NAME_ALIAS') {
+            overrides[d.id] = data;
+          }
         });
       }
       if (rosterSnap) {
         rosterSnap.forEach((d) => {
-          overrides[d.id] = { ...(overrides[d.id] || {}), ...d.data() };
-        });
-      }
-      setRosterOverrides(overrides);
-
-      const loadedCompMeta = {};
-      if (compSnap && !compSnap.empty) {
-        compSnap.forEach((d) => {
           const data = d.data() || {};
-          if (data.meetName) {
-            const k = `${String(data.meetName).trim()}|${String(data.meetDate || '').trim()}|${String(
-              data.seasonType || 'OUTDOOR'
-            ).trim()}`;
-            loadedCompMeta[k] = data;
+          if (data.recordType === 'NAME_ALIAS' && data.sourceKey) {
+            loadedNameAliases[data.sourceKey] = {
+              docId: d.id,
+              sourceName: data.sourceName || data.sourceKey,
+              targetAthleteId: data.targetAthleteId || '',
+              targetName: data.targetName || '',
+              gender: data.gender || 'M'
+            };
+          } else {
+            overrides[d.id] = { ...(overrides[d.id] || {}), ...data };
           }
         });
       }
-      setCompMetadataMap(loadedCompMeta);
+      setRosterOverrides(overrides);
+      setNameAliases(loadedNameAliases);
 
+      const loadedCompMeta = {};
       const loadedVenueMeta = {};
-      const loadedNameAliases = {};
-      const loadedEventAliases = {};
       const loadedDismissedDups = {};
-      if (aliasesSnap && !aliasesSnap.empty) {
-        aliasesSnap.forEach((d) => {
+      if (compSnap && !compSnap.empty) {
+        compSnap.forEach((d) => {
           const data = d.data() || {};
-          if (data.aliasType === 'VENUE' && data.name) {
+          if (data.recordType === 'VENUE' && data.name) {
             const vName = String(data.name).trim();
             if (vName) {
               loadedVenueMeta[vName] = {
@@ -2018,15 +2016,29 @@ export default function App() {
                 venueType: String(data.venueType || '').trim().toUpperCase()
               };
             }
-          } else if (data.aliasType === 'NAME' && data.sourceKey) {
-            loadedNameAliases[data.sourceKey] = {
+          } else if (data.recordType === 'DISMISSED_DUP' && data.clusterKey) {
+            loadedDismissedDups[data.clusterKey] = {
               docId: d.id,
-              sourceName: data.sourceName || data.sourceKey,
-              targetAthleteId: data.targetAthleteId || '',
-              targetName: data.targetName || '',
-              gender: data.gender || 'M'
+              clusterKey: data.clusterKey
             };
-          } else if (data.aliasType === 'EVENT' && data.sourceKey) {
+          } else if (data.meetName) {
+            const k = `${String(data.meetName).trim()}|${String(data.meetDate || '').trim()}|${String(
+              data.seasonType || 'OUTDOOR'
+            ).trim()}`;
+            loadedCompMeta[k] = data;
+          }
+        });
+      }
+      setCompMetadataMap(loadedCompMeta);
+      setVenueMetadataMap(loadedVenueMeta);
+      setDismissedDuplicateKeys(loadedDismissedDups);
+
+      const savedEventsMap = new Map();
+      const loadedEventAliases = {};
+      if (eventsSnap && !eventsSnap.empty) {
+        eventsSnap.forEach((d) => {
+          const data = d.data() || {};
+          if (data.recordType === 'EVENT_ALIAS' && data.sourceKey) {
             loadedEventAliases[data.sourceKey] = {
               docId: d.id,
               sourceLabel: data.sourceLabel || data.sourceKey,
@@ -2034,28 +2046,12 @@ export default function App() {
               targetEventId: data.targetEventId || '',
               targetEventName: data.targetEventName || ''
             };
-          } else if (data.aliasType === 'DISMISSED_DUP' && data.clusterKey) {
-            loadedDismissedDups[data.clusterKey] = {
-              docId: d.id,
-              clusterKey: data.clusterKey
-            };
-          }
-        });
-      }
-      setVenueMetadataMap(loadedVenueMeta);
-      setNameAliases(loadedNameAliases);
-      setEventAliases(loadedEventAliases);
-      setDismissedDuplicateKeys(loadedDismissedDups);
-
-      const savedEventsMap = new Map();
-      if (eventsSnap && !eventsSnap.empty) {
-        eventsSnap.forEach((d) => {
-          const data = d.data();
-          if (data?.gender && data?.eventId) {
+          } else if (data?.gender && data?.eventId) {
             savedEventsMap.set(`${data.gender}-${data.eventId}`, data);
           }
         });
       }
+      setEventAliases(loadedEventAliases);
       const savedStandardsMap = new Map();
       if (standardsSnap && !standardsSnap.empty) {
         standardsSnap.forEach((d) => {
@@ -2882,9 +2878,9 @@ export default function App() {
       for (const rule of Object.values(nextNameAliases)) {
         if (rule.targetAthleteId === athlete.athleteId) {
           await setDoc(
-            doc(db, ALIASES_COLLECTION, rule.docId),
+            doc(db, ROSTER_COLLECTION, rule.docId),
             {
-              aliasType: 'NAME',
+              recordType: 'NAME_ALIAS',
               sourceKey: normalizeNameKey(rule.sourceName),
               sourceName: rule.sourceName,
               targetAthleteId: rule.targetAthleteId,
@@ -2990,9 +2986,9 @@ export default function App() {
       for (const rule of Object.values(nextNameAliases)) {
         if (rule.targetAthleteId === targetId && rule.docId) {
           await setDoc(
-            doc(db, ALIASES_COLLECTION, rule.docId),
+            doc(db, ROSTER_COLLECTION, rule.docId),
             {
-              aliasType: 'NAME',
+              recordType: 'NAME_ALIAS',
               sourceKey: normalizeNameKey(rule.sourceName),
               sourceName: rule.sourceName,
               targetAthleteId: rule.targetAthleteId,
@@ -3174,8 +3170,8 @@ export default function App() {
       if (trimmedLoc && nextLocationType) {
         const venueDocId = `VENUE_${trimmedLoc.replace(/[\/\\#?[\]]/g, '_')}`;
         await setDoc(
-          doc(db, ALIASES_COLLECTION, venueDocId),
-          { aliasType: 'VENUE', name: trimmedLoc, venueType: nextLocationType },
+          doc(db, COMP_COLLECTION, venueDocId),
+          { recordType: 'VENUE', name: trimmedLoc, venueType: nextLocationType },
           { merge: true }
         );
       }
@@ -3338,8 +3334,8 @@ export default function App() {
       if (trimmedLoc && nextLocType) {
         const venueDocId = `VENUE_${trimmedLoc.replace(/[\/\\#?[\]]/g, '_')}`;
         await setDoc(
-          doc(db, ALIASES_COLLECTION, venueDocId),
-          { aliasType: 'VENUE', name: trimmedLoc, venueType: nextLocType },
+          doc(db, COMP_COLLECTION, venueDocId),
+          { recordType: 'VENUE', name: trimmedLoc, venueType: nextLocType },
           { merge: true }
         );
       }
@@ -3397,8 +3393,8 @@ export default function App() {
           if (savedLoc && savedLocType) {
             const vDocId = `VENUE_${savedLoc.replace(/[\/\\#?[\]]/g, '_')}`;
             batch.set(
-              doc(db, ALIASES_COLLECTION, vDocId),
-              { aliasType: 'VENUE', name: savedLoc, venueType: savedLocType },
+              doc(db, COMP_COLLECTION, vDocId),
+              { recordType: 'VENUE', name: savedLoc, venueType: savedLocType },
               { merge: true }
             );
           }
@@ -3434,8 +3430,8 @@ export default function App() {
     try {
       const vDocId = `VENUE_${trimmedName.replace(/[\/\\#?[\]]/g, '_')}`;
       await setDoc(
-        doc(db, ALIASES_COLLECTION, vDocId),
-        { aliasType: 'VENUE', name: trimmedName, venueType: vType },
+        doc(db, COMP_COLLECTION, vDocId),
+        { recordType: 'VENUE', name: trimmedName, venueType: vType },
         { merge: true }
       );
       setQuickAddVenueName('');
@@ -3484,11 +3480,11 @@ export default function App() {
       const oldDocId = `VENUE_${oldVenueName.replace(/[\/\\#?[\]]/g, '_')}`;
       const newDocId = `VENUE_${newName.replace(/[\/\\#?[\]]/g, '_')}`;
       if (oldDocId !== newDocId) {
-        await deleteDoc(doc(db, ALIASES_COLLECTION, oldDocId)).catch(() => {});
+        await deleteDoc(doc(db, COMP_COLLECTION, oldDocId)).catch(() => {});
       }
       await setDoc(
-        doc(db, ALIASES_COLLECTION, newDocId),
-        { aliasType: 'VENUE', name: newName, venueType: newType },
+        doc(db, COMP_COLLECTION, newDocId),
+        { recordType: 'VENUE', name: newName, venueType: newType },
         { merge: true }
       );
       for (const [k, meta] of changedComps) {
@@ -3519,7 +3515,7 @@ export default function App() {
     setVenueMetadataMap(updatedVenueMap);
     try {
       const docId = `VENUE_${venueName.replace(/[\/\\#?[\]]/g, '_')}`;
-      await deleteDoc(doc(db, ALIASES_COLLECTION, docId)).catch(() => {});
+      await deleteDoc(doc(db, COMP_COLLECTION, docId)).catch(() => {});
       setCompActionStatus(`✓ Removed "${venueName}" from Master Venues.`);
     } catch (_) {}
   }
@@ -3744,8 +3740,8 @@ export default function App() {
         if (savedLoc && savedLocType) {
           const vDocId = `VENUE_${savedLoc.replace(/[\/\\#?[\]]/g, '_')}`;
           await setDoc(
-            doc(db, ALIASES_COLLECTION, vDocId),
-            { aliasType: 'VENUE', name: savedLoc, venueType: savedLocType },
+            doc(db, COMP_COLLECTION, vDocId),
+            { recordType: 'VENUE', name: savedLoc, venueType: savedLocType },
             { merge: true }
           );
         }
@@ -3801,10 +3797,10 @@ export default function App() {
     try {
       const srcVenueDocId = `VENUE_${src.replace(/[\/\\#?[\]]/g, '_')}`;
       const dstVenueDocId = `VENUE_${dst.replace(/[\/\\#?[\]]/g, '_')}`;
-      await deleteDoc(doc(db, ALIASES_COLLECTION, srcVenueDocId)).catch(() => {});
+      await deleteDoc(doc(db, COMP_COLLECTION, srcVenueDocId)).catch(() => {});
       await setDoc(
-        doc(db, ALIASES_COLLECTION, dstVenueDocId),
-        { aliasType: 'VENUE', name: dst, venueType: dstType },
+        doc(db, COMP_COLLECTION, dstVenueDocId),
+        { recordType: 'VENUE', name: dst, venueType: dstType },
         { merge: true }
       );
       for (const [k, meta] of changedMetaEntries) {
@@ -4110,9 +4106,9 @@ export default function App() {
     }));
     try {
       await setDoc(
-        doc(db, ALIASES_COLLECTION, docId),
+        doc(db, COMP_COLLECTION, docId),
         {
-          aliasType: 'DISMISSED_DUP',
+          recordType: 'DISMISSED_DUP',
           clusterKey,
           dismissedAt: new Date().toISOString()
         },
@@ -4126,7 +4122,7 @@ export default function App() {
     setDismissedDuplicateKeys({});
     for (const item of entries) {
       if (item?.docId) {
-        await deleteDoc(doc(db, ALIASES_COLLECTION, item.docId)).catch(() => {});
+        await deleteDoc(doc(db, COMP_COLLECTION, item.docId)).catch(() => {});
       }
     }
   }
@@ -5305,9 +5301,9 @@ export default function App() {
       }));
       try {
         await setDoc(
-          doc(db, ALIASES_COLLECTION, aliasDocId),
+          doc(db, ROSTER_COLLECTION, aliasDocId),
           {
-            aliasType: 'NAME',
+            recordType: 'NAME_ALIAS',
             sourceKey: rawNorm,
             sourceName: rawAthleteName,
             targetAthleteId: targetAthlete.athleteId,
@@ -8768,9 +8764,9 @@ ${legRowsHtml}
                                           };
                                           setEventAliases((prev) => ({ ...prev, [sourceKey]: rule }));
                                           await setDoc(
-                                            doc(db, ALIASES_COLLECTION, docId),
+                                            doc(db, EVENTS_COLLECTION, docId),
                                             {
-                                              aliasType: 'EVENT',
+                                              recordType: 'EVENT_ALIAS',
                                               sourceKey,
                                               sourceLabel: rule.sourceLabel,
                                               gender: rule.gender,
