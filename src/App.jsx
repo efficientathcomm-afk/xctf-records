@@ -951,8 +951,17 @@ function parseSmartMeetText(rawText, { seasonType = 'OUTDOOR', meetName = 'Live 
           }
           if (finalName) {
             const matchedRoster = rosterMap?.get(normalizeNameKey(finalName));
-            const eventId = resolveSmartEventId(currentEvent);
-            const eventLabel = resolveSmartEventName(currentEvent);
+            const resolvedGender =
+              seasonType === 'XC' && matchedRoster?.gender
+                ? matchedRoster.gender
+                : currentGender;
+            const effectiveEvForRow =
+              seasonType === 'XC' && !explicitHeaderEvent
+                ? SMART_EVENT_PATTERNS.find((p) => p.code === (resolvedGender === 'W' ? '6K' : '8K')) ||
+                  currentEvent
+                : currentEvent;
+            const eventId = resolveSmartEventId(effectiveEvForRow);
+            const eventLabel = resolveSmartEventName(effectiveEvForRow);
             const isWindAided = wind !== '' && parseFloat(wind) > 2.0;
             const athleteId =
               matchedRoster?.athleteId || `STAGE_${normalizeNameKey(finalName).replace(/\s+/g, '_')}`;
@@ -966,14 +975,14 @@ function parseSmartMeetText(rawText, { seasonType = 'OUTDOOR', meetName = 'Live 
               name: matchedRoster?.name || finalName,
               relayRunners: ptRelayRunners,
               classYear: classYear || matchedRoster?.classYear || '',
-              gender: currentGender,
+              gender: resolvedGender,
               seasonType,
               seasonLabel: `${CURRENT_SEASON_YEAR} ${
                 seasonType === 'INDOOR' ? 'Indoor' : seasonType === 'XC' ? 'Cross Country' : 'Outdoor'
               }`,
               eventId,
               eventName: eventLabel,
-              eventType: currentEvent.type,
+              eventType: effectiveEvForRow.type,
               markDisplay: parsedMark.markDisplay,
               secondaryDisplay: parsedMark.secondaryDisplay,
               sortValue: parsedMark.sortValue,
@@ -996,6 +1005,8 @@ function parseSmartMeetText(rawText, { seasonType = 'OUTDOOR', meetName = 'Live 
     return results;
   }
 
+  let explicitHeaderEvent = false;
+
   // If seasonType is XC and no explicit distance header appeared yet, default to 8K (Men) / 6K (Women)
   if (seasonType === 'XC') {
     const firstHeaderEv = lines
@@ -1005,6 +1016,7 @@ function parseSmartMeetText(rawText, { seasonType = 'OUTDOOR', meetName = 'Live 
       .find((x) => x.ev);
     if (firstHeaderEv) {
       currentEvent = firstHeaderEv.ev;
+      explicitHeaderEvent = true;
       if (/\b(?:women|female)\b/i.test(firstHeaderEv.line)) currentGender = 'W';
       else if (/\b(?:men|male)\b/i.test(firstHeaderEv.line)) currentGender = 'M';
     } else {
@@ -1071,6 +1083,7 @@ function parseSmartMeetText(rawText, { seasonType = 'OUTDOOR', meetName = 'Live 
 
     if (looksLikeHeader) {
       currentEvent = evMatch;
+      explicitHeaderEvent = true;
       currentMultiParent = '';
       inMeetProHeatBreakdown = false;
       if (/\b(?:women|female)\b/i.test(line)) currentGender = 'W';
@@ -1218,8 +1231,17 @@ function parseSmartMeetText(rawText, { seasonType = 'OUTDOOR', meetName = 'Live 
     if (!finalName) continue;
 
     const matchedRoster = rosterMap?.get(normalizeNameKey(finalName));
-    const eventId = resolveSmartEventId(currentEvent);
-    const eventLabel = resolveSmartEventName(currentEvent);
+    const resolvedGender =
+      seasonType === 'XC' && matchedRoster?.gender
+        ? matchedRoster.gender
+        : currentGender;
+    const effectiveEvForRow =
+      seasonType === 'XC' && !explicitHeaderEvent
+        ? SMART_EVENT_PATTERNS.find((p) => p.code === (resolvedGender === 'W' ? '6K' : '8K')) ||
+          currentEvent
+        : currentEvent;
+    const eventId = resolveSmartEventId(effectiveEvForRow);
+    const eventLabel = resolveSmartEventName(effectiveEvForRow);
 
     const isWindAided = wind !== '' && parseFloat(wind) > 2.0;
     const athleteId =
@@ -1239,14 +1261,14 @@ function parseSmartMeetText(rawText, { seasonType = 'OUTDOOR', meetName = 'Live 
       name: matchedRoster?.name || finalName,
       relayRunners,
       classYear: classYear || matchedRoster?.classYear || '',
-      gender: currentGender,
+      gender: resolvedGender,
       seasonType,
       seasonLabel: `${CURRENT_SEASON_YEAR} ${
         seasonType === 'INDOOR' ? 'Indoor' : seasonType === 'XC' ? 'Cross Country' : 'Outdoor'
       }`,
       eventId,
       eventName: shortMulti ? `${eventLabel} (${shortMulti})` : eventLabel,
-      eventType: currentEvent.type,
+      eventType: effectiveEvForRow.type,
       markDisplay: parsedMark.markDisplay,
       secondaryDisplay: parsedMark.secondaryDisplay,
       sortValue: parsedMark.sortValue,
@@ -1277,29 +1299,39 @@ function evaluateMarksAgainstHistory(incomingMarks, historicalPerformances, even
   const marksByGenderEvent = new Map();
   const marksByAthleteEvent = new Map();
 
-  for (let i = 0; i < historicalPerformances.length; i++) {
-    const p = historicalPerformances[i];
+  const registerPoolMark = (p, includeInAthleteHistory) => {
     const val = Number(p.sortValue);
-    if (!Number.isFinite(val) || val <= 0) continue;
+    if (!Number.isFinite(val) || val <= 0) return;
 
     const evKey = `${p.gender}|${p.eventId}`;
     if (!marksByGenderEvent.has(evKey)) marksByGenderEvent.set(evKey, []);
     marksByGenderEvent.get(evKey).push(p);
 
-    if (p.athleteId) {
-      const athIdKey = `${p.athleteId}|${p.eventId}`;
-      if (!marksByAthleteEvent.has(athIdKey)) marksByAthleteEvent.set(athIdKey, []);
-      marksByAthleteEvent.get(athIdKey).push(p);
+    if (includeInAthleteHistory) {
+      if (p.athleteId) {
+        const athIdKey = `${p.athleteId}|${p.eventId}`;
+        if (!marksByAthleteEvent.has(athIdKey)) marksByAthleteEvent.set(athIdKey, []);
+        marksByAthleteEvent.get(athIdKey).push(p);
+      }
+      const normName = normalizeNameKey(p.name);
+      if (normName) {
+        const athNameKey = `NAME:${normName}|${p.eventId}`;
+        if (!marksByAthleteEvent.has(athNameKey)) marksByAthleteEvent.set(athNameKey, []);
+        marksByAthleteEvent.get(athNameKey).push(p);
+      }
     }
-    const normName = normalizeNameKey(p.name);
-    if (normName) {
-      const athNameKey = `NAME:${normName}|${p.eventId}`;
-      if (!marksByAthleteEvent.has(athNameKey)) marksByAthleteEvent.set(athNameKey, []);
-      marksByAthleteEvent.get(athNameKey).push(p);
-    }
+  };
+
+  for (let i = 0; i < historicalPerformances.length; i++) {
+    registerPoolMark(historicalPerformances[i], true);
+  }
+  // Include incoming batch marks in event-level pool so multiple athletes in the same meet are ranked accurately against each other
+  for (let i = 0; i < incomingMarks.length; i++) {
+    registerPoolMark(incomingMarks[i], false);
   }
 
   return incomingMarks.map((m) => {
+    const isXC = m.seasonType === 'XC' || /^XC_/i.test(String(m.eventId || ''));
     const meta = eventMetaMap.get(`${m.gender}|${m.eventId}`);
     const isDesc =
       meta?.type === 'FIELD' ||
@@ -1329,55 +1361,44 @@ function evaluateMarksAgainstHistory(incomingMarks, historicalPerformances, even
     let isSchoolRecord = false;
     let isFreshmanRecord = false;
 
-    const existingAthleteBest =
-      bestByAthlete.get(m.athleteId) ||
-      topPerformers.find((p) => normalizeNameKey(p.name) === normalizeNameKey(m.name)) ||
-      null;
-    const improvesOwnBest =
-      !existingAthleteBest || isBetter(m.sortValue, existingAthleteBest.sortValue);
+    if (!isXC) {
+      const existingAthleteBest =
+        bestByAthlete.get(m.athleteId) ||
+        topPerformers.find((p) => normalizeNameKey(p.name) === normalizeNameKey(m.name)) ||
+        null;
+      const improvesOwnBest =
+        !existingAthleteBest ||
+        Number(existingAthleteBest.sortValue) === Number(m.sortValue) ||
+        isBetter(m.sortValue, existingAthleteBest.sortValue);
 
-    if (!m.isWindAided && improvesOwnBest) {
-      const betterCount = topPerformers.filter(
-        (p) =>
-          (p.athleteId || p.name) !== (m.athleteId || m.name) &&
-          normalizeNameKey(p.name) !== normalizeNameKey(m.name) &&
-          isBetter(p.sortValue, m.sortValue)
-      ).length;
-      const tenthMarkVal = topPerformers[9]?.sortValue;
-      const tiedForTenth =
-        tenthMarkVal !== undefined && Number(m.sortValue) === Number(tenthMarkVal);
-      if (betterCount < 10 || tiedForTenth) allTimeRank = betterCount + 1;
-      if (allTimeRank === 1) isSchoolRecord = true;
-    }
+      if (!m.isWindAided && improvesOwnBest) {
+        const betterCount = topPerformers.filter(
+          (p) =>
+            (p.athleteId || p.name) !== (m.athleteId || m.name) &&
+            normalizeNameKey(p.name) !== normalizeNameKey(m.name) &&
+            isBetter(p.sortValue, m.sortValue)
+        ).length;
+        const tenthMarkVal = topPerformers[9]?.sortValue;
+        const tiedForTenth =
+          tenthMarkVal !== undefined && Number(m.sortValue) === Number(tenthMarkVal);
+        if (betterCount < 10 || tiedForTenth) allTimeRank = betterCount + 1;
+        if (allTimeRank === 1) isSchoolRecord = true;
+      }
 
-    if (!m.isWindAided && /^FR/i.test(String(m.classYear || ''))) {
-      let bestFr = null;
-      for (let i = 0; i < officialEventMarks.length; i++) {
-        const p = officialEventMarks[i];
-        if (/^FR/i.test(String(p.classYear || ''))) {
-          if (!bestFr || isBetter(p.sortValue, bestFr.sortValue)) bestFr = p;
+      if (!m.isWindAided && /^FR/i.test(String(m.classYear || ''))) {
+        let bestFr = null;
+        for (let i = 0; i < officialEventMarks.length; i++) {
+          const p = officialEventMarks[i];
+          if (/^FR/i.test(String(p.classYear || ''))) {
+            if (!bestFr || isBetter(p.sortValue, bestFr.sortValue)) bestFr = p;
+          }
         }
-      }
-      if (!bestFr || isBetter(m.sortValue, bestFr.sortValue)) {
-        isFreshmanRecord = true;
-      }
-    }
-
-    const athleteMarks =
-      marksByAthleteEvent.get(`${m.athleteId}|${m.eventId}`) ||
-      marksByAthleteEvent.get(`NAME:${normalizeNameKey(m.name)}|${m.eventId}`) ||
-      [];
-
-    let careerBest = null;
-    let seasonBest = null;
-    for (let i = 0; i < athleteMarks.length; i++) {
-      const p = athleteMarks[i];
-      if (!careerBest || isBetter(p.sortValue, careerBest.sortValue)) {
-        careerBest = p;
-      }
-      if (String(p.seasonLabel || p.meetDate || '').includes(CURRENT_SEASON_YEAR)) {
-        if (!seasonBest || isBetter(p.sortValue, seasonBest.sortValue)) {
-          seasonBest = p;
+        if (
+          !bestFr ||
+          Number(bestFr.sortValue) === Number(m.sortValue) ||
+          isBetter(m.sortValue, bestFr.sortValue)
+        ) {
+          isFreshmanRecord = true;
         }
       }
     }
