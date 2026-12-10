@@ -1403,6 +1403,28 @@ function evaluateMarksAgainstHistory(incomingMarks, historicalPerformances, even
       }
     }
 
+    const athPoolById = m.athleteId ? marksByAthleteEvent.get(`${m.athleteId}|${m.eventId}`) || [] : [];
+    const normMName = normalizeNameKey(m.name);
+    const athPoolByName = normMName ? marksByAthleteEvent.get(`NAME:${normMName}|${m.eventId}`) || [] : [];
+    const mergedAthMap = new Map();
+    athPoolById.forEach((p) => mergedAthMap.set(p.id || `${p.meetDate}|${p.markDisplay}`, p));
+    athPoolByName.forEach((p) => mergedAthMap.set(p.id || `${p.meetDate}|${p.markDisplay}`, p));
+    const athleteOfficialMarks = Array.from(mergedAthMap.values()).filter((p) => !p.isWindAided);
+
+    let careerBest = null;
+    let seasonBest = null;
+    for (let i = 0; i < athleteOfficialMarks.length; i++) {
+      const p = athleteOfficialMarks[i];
+      if (!careerBest || isBetter(p.sortValue, careerBest.sortValue)) {
+        careerBest = p;
+      }
+      if (String(p.seasonLabel || p.meetDate || '').includes(CURRENT_SEASON_YEAR)) {
+        if (!seasonBest || isBetter(p.sortValue, seasonBest.sortValue)) {
+          seasonBest = p;
+        }
+      }
+    }
+
     const isCareerPR = Boolean(careerBest && isBetter(m.sortValue, careerBest.sortValue));
     const isSeasonBest =
       !isCareerPR && Boolean(seasonBest && isBetter(m.sortValue, seasonBest.sortValue));
