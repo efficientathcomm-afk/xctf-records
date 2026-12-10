@@ -1823,10 +1823,12 @@ export default function App() {
   const [aiSingleLocation, setAiSingleLocation] = useState('');
   const [aiSingleMeetDate, setAiSingleMeetDate] = useState('');
   const [aiSingleSeason, setAiSingleSeason] = useState('OUTDOOR');
+  const [aiSingleDefaultXcEvent, setAiSingleDefaultXcEvent] = useState('AUTO');
   const [aiSingleDefaultGender, setAiSingleDefaultGender] = useState('AUTO');
   const [aiSingleGettysburgOnly, setAiSingleGettysburgOnly] = useState(false);
   const [aiSingleRawText, setAiSingleRawText] = useState('');
   const [aiSingleStagedRows, setAiSingleStagedRows] = useState([]);
+  const [importEventOverrides, setImportEventOverrides] = useState({});
   const [aiSingleParsing, setAiSingleParsing] = useState(false);
   const [aiSingleStatus, setAiSingleStatus] = useState('');
   const [geminiApiKey, setGeminiApiKey] = useState('');
@@ -2312,15 +2314,33 @@ export default function App() {
         )
           .trim()
           .toUpperCase();
+        const resolvedGender = ov?.gender || raw.gender || 'M';
+        const resolvedSeasonType = String(raw.seasonType || 'OUTDOOR').trim().toUpperCase();
+        // Repair any record whose eventName was edited (e.g. "4K") while eventId remained "XC_8K"
+        const cleanRawEvName = String(raw.eventName || '').replace(/\s*\((?:DEC|HEP|PENT|MULTI)\)\s*/gi, '').trim();
+        const repairedEv =
+          cleanRawEvName && raw.eventId
+            ? canonicalizeImportedEvent(cleanRawEvName, cleanRawEvName, resolvedGender, resolvedSeasonType)
+            : null;
+        const finalEventId =
+          repairedEv &&
+          repairedEv.eventId !== raw.eventId &&
+          INITIAL_EVENTS_CATALOG.some(
+            (ev) => ev.gender === resolvedGender && ev.season === resolvedSeasonType && ev.eventId === repairedEv.eventId
+          )
+            ? repairedEv.eventId
+            : raw.eventId;
+
         mergedById.set(id, {
           ...raw,
           id,
+          eventId: finalEventId,
           round: normalizeRoundLabel(raw.round || raw.roundLabel || ''),
           multiParent,
           isMultiSubEvent: Boolean(multiParent) || Boolean(raw.isMultiSubEvent),
           sortValue: Number(raw.sortValue || 0),
           name: ov?.name || raw.name,
-          gender: ov?.gender || raw.gender || 'M',
+          gender: resolvedGender,
           isActive: ov?.isActive !== undefined ? Boolean(ov.isActive) : Boolean(raw.isActive)
         });
       };
@@ -2857,7 +2877,15 @@ export default function App() {
   // Deterministic, zero-API-key parser for any pre-TFRRS single-meet format (PDF, HTML, Hy-Tek, newspaper, tables)
   function parseLegacySingleMeetDeterministic(
     rawInput,
-    { resolvedMeetName, resolvedMeetDate, resolvedLocation, resolvedSeason, defaultGender, gettysburgOnly }
+    {
+      resolvedMeetName,
+      resolvedMeetDate,
+      resolvedLocation,
+      resolvedSeason,
+      defaultGender,
+      defaultXcEvent = 'AUTO',
+      gettysburgOnly
+    }
   ) {
     const LEGACY_EVENT_PATTERNS = [
       ...SMART_EVENT_PATTERNS,
@@ -2875,9 +2903,17 @@ export default function App() {
       .filter(Boolean);
 
     let currentGender = defaultGender === 'W' ? 'W' : 'M';
+    const explicitXcPreset =
+      resolvedSeason === 'XC' && defaultXcEvent && defaultXcEvent !== 'AUTO'
+        ? LEGACY_EVENT_PATTERNS.find(
+            (p) => p.code === defaultXcEvent || `XC_${p.code}` === defaultXcEvent
+          ) || null
+        : null;
     let currentEvent =
       resolvedSeason === 'XC'
-        ? LEGACY_EVENT_PATTERNS.find((p) => p.code === (currentGender === 'W' ? '6K' : '8K')) || null
+        ? explicitXcPreset ||
+          LEGACY_EVENT_PATTERNS.find((p) => p.code === (currentGender === 'W' ? '6K' : '8K')) ||
+          null
         : null;
     let currentRound = resolvedSeason === 'XC' ? '' : 'Finals';
     let currentMultiParent = '';
@@ -3166,9 +3202,11 @@ export default function App() {
         resolvedLocation,
         resolvedSeason,
         defaultGender: aiSingleDefaultGender,
+        defaultXcEvent: aiSingleDefaultXcEvent,
         gettysburgOnly: aiSingleGettysburgOnly
       });
       setAiSingleStagedRows(localRows);
+      setImportEventOverrides({});
       setAiSingleStatus(
         localRows.length > 0
           ? `✓ Extracted ${localRows.length} historical mark(s) for "${resolvedMeetName}" (Local Universal Parser). Review & link athletes below before syncing.`
@@ -3262,9 +3300,11 @@ Rules:
           resolvedLocation,
           resolvedSeason,
           defaultGender: aiSingleDefaultGender,
+          defaultXcEvent: aiSingleDefaultXcEvent,
           gettysburgOnly: aiSingleGettysburgOnly
         });
         setAiSingleStagedRows(fallbackRows);
+        setImportEventOverrides({});
         setAiSingleStatus(
           `Gemini API returned HTTP ${
             response?.status || 'Error'
@@ -3383,6 +3423,7 @@ Rules:
       });
 
       setAiSingleStagedRows(normalizedRows);
+      setImportEventOverrides({});
       setAiSingleStatus(
         `✓ Extracted ${normalizedRows.length} historical mark(s) for "${resolvedMeetName}". Review & link athletes below before syncing.`
       );
@@ -3393,9 +3434,11 @@ Rules:
         resolvedLocation,
         resolvedSeason,
         defaultGender: aiSingleDefaultGender,
+        defaultXcEvent: aiSingleDefaultXcEvent,
         gettysburgOnly: aiSingleGettysburgOnly
       });
       setAiSingleStagedRows(fallbackRows);
+      setImportEventOverrides({});
       setAiSingleStatus(
         `AI Error (${err.message}) — fell back to Local Parser (${fallbackRows.length} mark(s) extracted).`
       );
@@ -4843,16 +4886,32 @@ Rules:
 
     return rawRows.map((row) => {
       const evResolved = resolveEventAlias(row.eventName, row.eventId, row.gender);
+      const manualEvId = importEventOverrides[row.id];
+      const manualEvMeta = manualEvId
+        ? eventsCatalog.find(
+            (ev) =>
+              ev.gender === row.gender &&
+              ev.season === row.seasonType &&
+              ev.eventId === manualEvId
+          )
+        : null;
       const overrideId = aliasOverrides[row.id];
       const byRoster = rosterByName.get(normalizeNameKey(row.name));
       const matchedAth = overrideId
         ? masterRosterList.find((a) => a.athleteId === overrideId)
         : byRoster;
 
+      const finalEvId = manualEvMeta ? manualEvMeta.eventId : evResolved.eventId;
+      const baseEvName = manualEvMeta ? manualEvMeta.name : evResolved.eventName;
+      const finalEvName =
+        row.multiParent && !baseEvName.includes(`(${row.multiParent})`)
+          ? `${baseEvName} (${row.multiParent})`
+          : baseEvName;
+
       return {
         ...row,
-        eventId: evResolved.eventId,
-        eventName: evResolved.eventName,
+        eventId: finalEvId,
+        eventName: finalEvName,
         resolvedAthleteId: matchedAth?.athleteId || row.athleteId,
         matchedName: matchedAth?.name || row.name,
         isReconciled: Boolean(matchedAth)
@@ -4869,6 +4928,7 @@ Rules:
     preTfrrsEventId,
     eventsCatalog,
     eventAliases,
+    importEventOverrides,
     aliasOverrides,
     rosterByName,
     masterRosterList
@@ -4951,22 +5011,52 @@ Rules:
   }
 
   async function handleSaveCommittedRowEdit(row) {
+    const nextGender = editDbDraft.gender || row.gender;
+    const nextSeasonType = editDbDraft.seasonType || row.seasonType;
+    const chosenEvId = String(editDbDraft.eventId || row.eventId || '').trim();
+    const chosenCatalogEv =
+      eventsCatalog.find(
+        (ev) => ev.gender === nextGender && ev.season === nextSeasonType && ev.eventId === chosenEvId
+      ) ||
+      eventsCatalog.find((ev) => ev.gender === nextGender && ev.eventId === chosenEvId) ||
+      null;
+
+    const rawDraftEvName = String(editDbDraft.eventName ?? row.eventName).trim();
+    const canonicalEv = chosenCatalogEv
+      ? {
+          eventId: chosenCatalogEv.eventId,
+          eventName: chosenCatalogEv.name,
+          seasonType: chosenCatalogEv.season
+        }
+      : canonicalizeImportedEvent(chosenEvId, rawDraftEvName, nextGender, nextSeasonType);
+
     const nextMark = String(editDbDraft.markDisplay ?? row.markDisplay).trim();
-    const meta = eventsCatalog.find(
-      (ev) => ev.gender === (editDbDraft.gender || row.gender) && ev.eventId === row.eventId
-    );
+    const meta =
+      chosenCatalogEv ||
+      eventsCatalog.find((ev) => ev.gender === nextGender && ev.eventId === canonicalEv.eventId);
     const parsed = parseMarkValue(nextMark, meta?.type || 'TRACK');
     const nextWind = String(editDbDraft.wind ?? row.wind ?? '').trim();
     const nextRound = normalizeRoundLabel(editDbDraft.round ?? row.round);
+    const finalEventName =
+      row.multiParent && !canonicalEv.eventName.includes(`(${row.multiParent})`)
+        ? `${canonicalEv.eventName} (${row.multiParent})`
+        : canonicalEv.eventName;
+
     const nextPerformances = performances.map((p) => {
       if (p.id !== row.id) return p;
       return {
         ...p,
         meetDate: formatFlexibleMeetDate(String(editDbDraft.meetDate ?? p.meetDate).trim()),
         name: String(editDbDraft.name ?? p.name).trim(),
-        gender: editDbDraft.gender || p.gender,
-        seasonType: editDbDraft.seasonType || p.seasonType,
-        eventName: String(editDbDraft.eventName ?? p.eventName).trim(),
+        gender: nextGender,
+        seasonType: nextSeasonType,
+        seasonLabel: normalizeSeasonLabelFromDate(
+          String(editDbDraft.meetDate ?? p.meetDate).trim(),
+          nextSeasonType,
+          p.seasonLabel
+        ),
+        eventId: canonicalEv.eventId,
+        eventName: finalEventName,
         round: nextRound,
         markDisplay: parsed ? parsed.markDisplay : nextMark,
         secondaryDisplay: parsed ? parsed.secondaryDisplay : p.secondaryDisplay,
@@ -6258,27 +6348,43 @@ Rules:
   function handleSaveStagedRowEdit(row) {
     const updated = stagedPostMarks.map((m) => {
       if (m.id !== row.id) return m;
+      const nextSeason = editStagedDraft.seasonType || m.seasonType;
+      const nextEventId = editStagedDraft.eventId || m.eventId;
+      const evMeta =
+        eventsCatalog.find(
+          (ev) => ev.gender === m.gender && ev.season === nextSeason && ev.eventId === nextEventId
+        ) ||
+        eventsCatalog.find((ev) => ev.gender === m.gender && ev.eventId === nextEventId);
       const nextMark = String(editStagedDraft.markDisplay ?? m.markDisplay).trim();
-      const parsed = parseMarkValue(nextMark, m.eventType || 'TRACK');
+      const parsed = parseMarkValue(nextMark, evMeta?.type || m.eventType || 'TRACK');
       const nextWind = String(editStagedDraft.wind ?? m.wind ?? '').trim();
       const nextRound = normalizeRoundLabel(editStagedDraft.round ?? m.round);
-      const nextSeason = editStagedDraft.seasonType || m.seasonType;
+      const baseEvName = evMeta?.name || m.eventName;
+      const nextEventName =
+        m.multiParent && !baseEvName.includes(`(${m.multiParent})`)
+          ? `${baseEvName} (${m.multiParent})`
+          : baseEvName;
       return {
         ...m,
         name: String(editStagedDraft.name ?? m.name).trim(),
         relayRunners: String(editStagedDraft.relayRunners ?? m.relayRunners ?? '').trim(),
         seasonType: nextSeason,
+        eventId: evMeta?.eventId || nextEventId,
+        eventName: nextEventName,
+        eventType: evMeta?.type || m.eventType,
         markDisplay: parsed ? parsed.markDisplay : nextMark,
         secondaryDisplay: parsed ? parsed.secondaryDisplay : m.secondaryDisplay,
         sortValue: parsed ? parsed.sortValue : m.sortValue,
         wind: nextWind,
         isWindAided: nextWind !== '' && parseFloat(nextWind) > 2.0,
         round: nextRound,
-        roundLabel: nextRound || 'Finals',
+        roundLabel: nextRound || (nextSeason === 'XC' ? '' : 'Finals'),
         place: String(editStagedDraft.place ?? m.place).trim()
       };
     });
-    setStagedPostMarks(evaluateMarksAgainstHistory(updated, effectivePerformances, eventsCatalog));
+    setStagedPostMarks(
+      evaluateMarksAgainstHistory(updated, effectivePerformances, eventsCatalog, compMetadataMap)
+    );
     setEditingStagedId(null);
   }
 
@@ -7795,12 +7901,32 @@ ${legRowsHtml}
                             <option value="W">Women&apos;s Only</option>
                           </select>
 
+                          {aiSingleSeason === 'XC' && (
+                            <select
+                              value={aiSingleDefaultXcEvent}
+                              onChange={(e) => setAiSingleDefaultXcEvent(e.target.value)}
+                              className="rounded-md border border-emerald-300 bg-emerald-50 px-2 py-1 text-xs font-extrabold text-emerald-950"
+                            >
+                              <option value="AUTO">XC Distance: Auto (8K M / 6K W)</option>
+                              <option value="XC_4K">XC Distance: 4K</option>
+                              <option value="XC_5K">XC Distance: 5K</option>
+                              <option value="XC_6K">XC Distance: 6K</option>
+                              <option value="XC_8K">XC Distance: 8K</option>
+                              <option value="XC_10K">XC Distance: 10K</option>
+                              <option value="XC_1.24MI">XC Distance: 1.24 Mile</option>
+                              <option value="XC_3K">XC Distance: 3K</option>
+                              <option value="XC_3.4MI">XC Distance: 3.4 Mile</option>
+                              <option value="XC_4MI">XC Distance: 4 Mile</option>
+                              <option value="XC_5MI">XC Distance: 5 Mile</option>
+                            </select>
+                          )}
+
                           <input
                             type="password"
                             value={geminiApiKey}
                             onChange={(e) => setGeminiApiKey(e.target.value)}
                             placeholder="Optional Gemini API Key (blank = built-in local parser)"
-                            className="w-64 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs text-slate-700 focus:border-indigo-600 focus:outline-none"
+                            className="w-60 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs text-slate-700 focus:border-indigo-600 focus:outline-none"
                           />
                         </div>
 
@@ -7843,33 +7969,6 @@ ${legRowsHtml}
                             className={`h-3.5 w-3.5 ${aiSingleParsing ? 'animate-spin' : ''}`}
                           />
                           {aiSingleParsing ? 'Extracting Marks...' : 'Extract & Stage Meet'}
-                        </button>
-                      </div>
-
-                      <textarea
-                        rows={7}
-                        value={aiSingleRawText}
-                        onChange={(e) => setAiSingleRawText(e.target.value)}
-                        disabled={aiSingleParsing || syncingSheets}
-                        placeholder="Paste ANY pre-TFRRS meet results format here (PDF copy-paste, HTML tables, old Hy-Tek flat text, newspaper box scores, yard distances, imperial field marks, hand times #)..."
-                        className="w-full rounded-xl border border-slate-300 bg-slate-50 p-3 font-mono text-xs text-slate-900 placeholder-slate-400 focus:border-indigo-600 focus:bg-white focus:outline-none"
-                      />
-
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-xs font-semibold text-indigo-900">
-                          {aiSingleStatus ||
-                            'AI normalizes any unstructured pre-TFRRS meet layout into canonical Gettysburg events & marks.'}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={handleParseAiSingleMeetResults}
-                          disabled={aiSingleParsing || syncingSheets || !aiSingleRawText.trim()}
-                          className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-1.5 text-xs font-extrabold text-white shadow-xs hover:bg-indigo-700 disabled:opacity-40"
-                        >
-                          <Sparkles
-                            className={`h-3.5 w-3.5 ${aiSingleParsing ? 'animate-spin' : ''}`}
-                          />
-                          {aiSingleParsing ? 'Extracting Marks...' : 'Extract & Stage with AI'}
                         </button>
                       </div>
                     </div>
@@ -7949,6 +8048,7 @@ ${legRowsHtml}
                             setPreTfrrsText('');
                             setAiSingleRawText('');
                             setAiSingleStagedRows([]);
+                            setImportEventOverrides({});
                             setAiSingleStatus('');
                             setAliasOverrides({});
                             setSheetsSyncProgress('');
@@ -7979,10 +8079,37 @@ ${legRowsHtml}
 
                 {parsedImportRows.length > 0 && (
                   <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
-                    <div className="border-b border-slate-200 bg-slate-50 px-4 py-2.5 text-xs font-extrabold text-slate-700">
-                      Staging &amp; Alias Reconciliation Preview (Showing first{' '}
-                      {Math.min(50, parsedImportRows.length)} of{' '}
-                      {parsedImportRows.length.toLocaleString()})
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-4 py-2.5 text-xs font-extrabold text-slate-700">
+                      <span>
+                        Staging &amp; Alias Reconciliation Preview (Showing first{' '}
+                        {Math.min(50, parsedImportRows.length)} of{' '}
+                        {parsedImportRows.length.toLocaleString()})
+                      </span>
+                      {parsedImportRows.some((r) => r.seasonType === 'XC') && (
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-[11px] font-bold text-slate-500">
+                            Batch Set XC Distance:
+                          </span>
+                          {['XC_4K', 'XC_5K', 'XC_6K', 'XC_8K', 'XC_10K'].map((evCode) => (
+                            <button
+                              key={evCode}
+                              type="button"
+                              onClick={() => {
+                                setImportEventOverrides((prev) => {
+                                  const next = { ...prev };
+                                  parsedImportRows.forEach((r) => {
+                                    if (r.seasonType === 'XC') next[r.id] = evCode;
+                                  });
+                                  return next;
+                                });
+                              }}
+                              className="rounded border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-[11px] font-extrabold text-emerald-900 hover:bg-emerald-100"
+                            >
+                              {evCode.replace('XC_', '')}
+                            </button>
+                          ))}
+                        </div>
+                      )}
                     </div>
                     <div className="overflow-x-auto">
                       <table className="w-full text-left text-xs">
@@ -8026,12 +8153,35 @@ ${legRowsHtml}
                                 )}
                               </td>
                               <td className="px-3 py-2 text-slate-700">
-                                {r.seasonType} • {r.eventName}
-                                {r.multiParent && (
-                                  <span className="ml-1.5 rounded bg-purple-100 px-1.5 py-0.5 text-[10px] font-extrabold text-purple-800">
-                                    {r.multiParent}
-                                  </span>
-                                )}
+                                <div className="inline-flex flex-wrap items-center gap-1.5">
+                                  <span className="font-semibold text-slate-500">{r.seasonType}</span>
+                                  <select
+                                    value={r.eventId}
+                                    onChange={(e) =>
+                                      setImportEventOverrides((prev) => ({
+                                        ...prev,
+                                        [r.id]: e.target.value
+                                      }))
+                                    }
+                                    className="rounded border border-slate-300 bg-white px-1.5 py-0.5 text-[11px] font-bold text-[#002F6C]"
+                                  >
+                                    {eventsCatalog
+                                      .filter(
+                                        (ev) =>
+                                          ev.gender === r.gender && ev.season === r.seasonType
+                                      )
+                                      .map((ev) => (
+                                        <option key={ev.eventId} value={ev.eventId}>
+                                          {ev.name}
+                                        </option>
+                                      ))}
+                                  </select>
+                                  {r.multiParent && (
+                                    <span className="rounded bg-purple-100 px-1.5 py-0.5 text-[10px] font-extrabold text-purple-800">
+                                      {r.multiParent}
+                                    </span>
+                                  )}
+                                </div>
                               </td>
                               <td className="px-3 py-2">
                                 {r.round ? (
@@ -10387,14 +10537,36 @@ ${legRowsHtml}
                               </td>
                               <td className="px-3 py-2 font-bold text-slate-900">
                                 {isEditing ? (
-                                  <input
-                                    type="text"
-                                    value={editDbDraft.eventName}
-                                    onChange={(e) =>
-                                      setEditDbDraft((d) => ({ ...d, eventName: e.target.value }))
-                                    }
-                                    className="w-24 rounded border border-slate-300 bg-white px-1.5 py-0.5 text-xs"
-                                  />
+                                  <select
+                                    value={editDbDraft.eventId || row.eventId}
+                                    onChange={(e) => {
+                                      const nextId = e.target.value;
+                                      const found = eventsCatalog.find(
+                                        (ev) =>
+                                          ev.gender === (editDbDraft.gender || row.gender) &&
+                                          ev.season === (editDbDraft.seasonType || row.seasonType) &&
+                                          ev.eventId === nextId
+                                      );
+                                      setEditDbDraft((d) => ({
+                                        ...d,
+                                        eventId: nextId,
+                                        eventName: found ? found.name : d.eventName
+                                      }));
+                                    }}
+                                    className="w-32 rounded border border-slate-300 bg-white px-1.5 py-0.5 text-xs font-bold text-[#002F6C]"
+                                  >
+                                    {eventsCatalog
+                                      .filter(
+                                        (ev) =>
+                                          ev.gender === (editDbDraft.gender || row.gender) &&
+                                          ev.season === (editDbDraft.seasonType || row.seasonType)
+                                      )
+                                      .map((ev) => (
+                                        <option key={ev.eventId} value={ev.eventId}>
+                                          {ev.name}
+                                        </option>
+                                      ))}
+                                  </select>
                                 ) : (
                                   <span className="inline-flex items-center gap-1.5">
                                     <span>{row.eventName}</span>
@@ -10536,6 +10708,7 @@ ${legRowsHtml}
                                             name: row.name,
                                             gender: row.gender,
                                             seasonType: row.seasonType,
+                                            eventId: row.eventId,
                                             eventName: row.eventName,
                                             round: row.round || '',
                                             markDisplay: row.markDisplay,
@@ -12509,11 +12682,38 @@ ${legRowsHtml}
                             return (
                               <tr key={m.id} className="hover:bg-slate-50">
                                 <td className="px-3 py-2 font-bold text-slate-900">
-                                  {m.gender === 'M' ? 'M' : 'W'} {m.eventName}
-                                  {m.multiParent && (
-                                    <span className="ml-1 rounded bg-purple-100 px-1.5 py-0.5 text-[10px] font-extrabold text-purple-800">
-                                      {m.multiParent}
-                                    </span>
+                                  {isEditing ? (
+                                    <select
+                                      value={editStagedDraft.eventId || m.eventId}
+                                      onChange={(e) =>
+                                        setEditStagedDraft((d) => ({
+                                          ...d,
+                                          eventId: e.target.value
+                                        }))
+                                      }
+                                      className="rounded border border-slate-300 bg-white px-1.5 py-0.5 text-xs font-bold text-[#002F6C]"
+                                    >
+                                      {eventsCatalog
+                                        .filter(
+                                          (ev) =>
+                                            ev.gender === m.gender &&
+                                            ev.season === (editStagedDraft.seasonType || m.seasonType)
+                                        )
+                                        .map((ev) => (
+                                          <option key={ev.eventId} value={ev.eventId}>
+                                            {ev.name}
+                                          </option>
+                                        ))}
+                                    </select>
+                                  ) : (
+                                    <>
+                                      {m.gender === 'M' ? 'M' : 'W'} {m.eventName}
+                                      {m.multiParent && (
+                                        <span className="ml-1 rounded bg-purple-100 px-1.5 py-0.5 text-[10px] font-extrabold text-purple-800">
+                                          {m.multiParent}
+                                        </span>
+                                      )}
+                                    </>
                                   )}
                                 </td>
                                 <td className="px-3 py-2">
@@ -12710,6 +12910,7 @@ ${legRowsHtml}
                                               name: m.name,
                                               relayRunners: m.relayRunners || '',
                                               seasonType: m.seasonType,
+                                              eventId: m.eventId,
                                               round: m.round || 'Finals',
                                               markDisplay: m.markDisplay,
                                               wind: m.wind || '',
