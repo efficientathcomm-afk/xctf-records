@@ -733,6 +733,11 @@ function parsePreTfrrsArchivalText(rawText, { gender = 'M', seasonType = 'OUTDOO
 
 // Universal Smart-Paste parser for raw scoreboard / TFRRS / Flash Results / DirectAthletics text
 const SMART_EVENT_PATTERNS = [
+  { re: /\b1\.24\s*mi(?:le)?s?\b/i, code: 'XC_1.24MI', name: '1.24 Mile', type: 'TRACK', xcOnly: true },
+  { re: /\b3\.4\s*mi(?:le)?s?\b/i, code: 'XC_3.4MI', name: '3.4 Mile', type: 'TRACK', xcOnly: true },
+  { re: /\b4\s*mi(?:le)?s?\b/i, code: 'XC_4MI', name: '4 Mile', type: 'TRACK', xcOnly: true },
+  { re: /\b5\s*mi(?:le)?s?\b/i, code: 'XC_5MI', name: '5 Mile', type: 'TRACK', xcOnly: true },
+  { re: /\b4000\s*m(?:eter)?s?\b|\b4k\b/i, code: 'XC_4K', name: '4K', type: 'TRACK', xcOnly: true },
   { re: /\b55\s*m(?:eter)?s?\s*hurdle|\b55h\b/i, code: '55H', name: '55m Hurdles', type: 'TRACK' },
   { re: /\b55\s*m(?:eter)?s?\b/i, code: '55M', name: '55m', type: 'TRACK' },
   { re: /\b60\s*m(?:eter)?s?\s*hurdle|\b60h\b/i, code: '60H', name: '60m Hurdles', type: 'TRACK' },
@@ -752,10 +757,10 @@ const SMART_EVENT_PATTERNS = [
   { re: /\bmile\b/i, code: 'MILE', name: 'Mile', type: 'TRACK' },
   { re: /\b3000\s*m(?:eter)?s?\s*steeple|\bsteeple/i, code: '3000S', name: '3000m Steeplechase', type: 'TRACK' },
   { re: /\b3000\s*m(?:eter)?s?\b|\b3k\b/i, code: '3000M', name: '3000m', type: 'TRACK' },
-  { re: /\b5000\s*m(?:eter)?s?\b|\b5k\b/i, code: '5000M', name: '5000m', type: 'TRACK' },
-  { re: /\b6000\s*m(?:eter)?s?\b|\b6k\b/i, code: '6K', name: '6K', type: 'TRACK' },
-  { re: /\b8000\s*m(?:eter)?s?\b|\b8k\b/i, code: '8K', name: '8K', type: 'TRACK' },
-  { re: /\b10000\s*m(?:eter)?s?\b|\b10k\b/i, code: '10000M', name: '10000m', type: 'TRACK' },
+  { re: /\b5000\s*m(?:eter)?s?\b|\b5k\b|\b3\.1\s*mi/i, code: '5000M', name: '5000m', type: 'TRACK' },
+  { re: /\b6000\s*m(?:eter)?s?\b|\b6k\b|\b3\.73\s*mi/i, code: '6K', name: '6K', type: 'TRACK' },
+  { re: /\b8000\s*m(?:eter)?s?\b|\b8k\b|\b4\.97\s*mi/i, code: '8K', name: '8K', type: 'TRACK' },
+  { re: /\b10000\s*m(?:eter)?s?\b|\b10k\b|\b6\.2\s*mi/i, code: '10000M', name: '10000m', type: 'TRACK' },
   { re: /4\s*x\s*100/i, code: '4X100', name: '4x100m Relay', type: 'TRACK', isRelay: true },
   { re: /4\s*x\s*200/i, code: '4X200', name: '4x200m Relay', type: 'TRACK', isRelay: true },
   { re: /4\s*x\s*400/i, code: '4X400', name: '4x400m Relay', type: 'TRACK', isRelay: true },
@@ -783,6 +788,44 @@ function parseSmartMeetText(rawText, { seasonType = 'OUTDOOR', meetName = 'Live 
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter(Boolean);
+
+  const resolveSmartEventId = (evObj) => {
+    if (!evObj) return '';
+    if (evObj.xcOnly || /^XC_/.test(evObj.code)) return evObj.code;
+    if (seasonType === 'XC') {
+      if (evObj.code === '3000M') return 'XC_3K';
+      if (evObj.code === '5000M') return 'XC_5K';
+      if (evObj.code === '6K') return 'XC_6K';
+      if (evObj.code === '8K') return 'XC_8K';
+      if (evObj.code === '10000M') return 'XC_10K';
+      return `XC_${evObj.code}`;
+    }
+    const prefix = seasonType === 'INDOOR' ? 'IN' : 'OUT';
+    return `${prefix}_${evObj.code}`;
+  };
+
+  const resolveSmartEventName = (evObj) => {
+    if (!evObj) return '';
+    if (seasonType === 'XC') {
+      if (evObj.code === '3000M') return '3K';
+      if (evObj.code === '5000M') return '5K';
+      if (evObj.code === '10000M') return '10K';
+    }
+    return evObj.name;
+  };
+
+  // Helper for XC rows where both Avg Mile/KM Pace (e.g. 5:18.4) and Total Race Time (e.g. 26:21.5) appear
+  const pickBestRaceTimeMark = (candidates, evType) => {
+    const valid = candidates
+      .map((tok) => ({ tok, parsed: parseMarkValue(tok, evType) }))
+      .filter((x) => x.parsed !== null);
+    if (valid.length === 0) return null;
+    if (seasonType === 'XC' && valid.length > 1) {
+      // Total XC race time is always longer (higher sortValue) than per-mile/per-km pace
+      valid.sort((a, b) => b.parsed.sortValue - a.parsed.sortValue);
+    }
+    return valid[0];
+  };
 
   // Detect PrimeTime Timing (live.pttiming.com / Karmarush) multi-line copy-paste
   const isPtTiming = /PrimeTime Timing|Karmarush|Place\tAthlete\t(?:Result|Mark)/i.test(rawStr);
@@ -883,19 +926,17 @@ function parseSmartMeetText(rawText, { seasonType = 'OUTDOOR', meetName = 'Live 
 
       if (currentEvent) {
         const nextLine = i + 1 < lines.length ? lines[i + 1] : '';
-        const markCol =
-          curCols.find(
-            (c) => !/gettysburg/i.test(c) && parseMarkValue(c, currentEvent.type) !== null
-          ) ||
-          (parseMarkValue(nextLine.split('\t')[0], currentEvent.type) !== null
-            ? nextLine.split('\t')[0].trim()
-            : '');
-        if (markCol) rawMark = markCol;
+        const markCandidates = [
+          ...curCols.filter((c) => !/gettysburg/i.test(c)),
+          nextLine.split('\t')[0]?.trim() || ''
+        ];
+        const picked = pickBestRaceTimeMark(markCandidates, currentEvent.type);
+        if (picked) rawMark = picked.tok;
 
         const windMatch = `${line} ${nextLine}`.match(/\(?([+-]?\d\.\d)\)?/);
         if (windMatch && windMatch[1] !== rawMark) wind = windMatch[1];
 
-        const parsedMark = parseMarkValue(rawMark, currentEvent.type);
+        const parsedMark = picked ? picked.parsed : parseMarkValue(rawMark, currentEvent.type);
         if (parsedMark) {
           const finalName = currentEvent.isRelay ? athleteName || 'Gettysburg Relay' : athleteName;
           let ptRelayRunners = '';
@@ -910,11 +951,8 @@ function parseSmartMeetText(rawText, { seasonType = 'OUTDOOR', meetName = 'Live 
           }
           if (finalName) {
             const matchedRoster = rosterMap?.get(normalizeNameKey(finalName));
-            const prefix = seasonType === 'XC' ? 'XC' : seasonType === 'INDOOR' ? 'IN' : 'OUT';
-            const eventId =
-              seasonType === 'XC' && /^XC_/.test(currentEvent.code)
-                ? currentEvent.code
-                : `${prefix}_${currentEvent.code}`;
+            const eventId = resolveSmartEventId(currentEvent);
+            const eventLabel = resolveSmartEventName(currentEvent);
             const isWindAided = wind !== '' && parseFloat(wind) > 2.0;
             const athleteId =
               matchedRoster?.athleteId || `STAGE_${normalizeNameKey(finalName).replace(/\s+/g, '_')}`;
@@ -934,15 +972,15 @@ function parseSmartMeetText(rawText, { seasonType = 'OUTDOOR', meetName = 'Live 
                 seasonType === 'INDOOR' ? 'Indoor' : seasonType === 'XC' ? 'Cross Country' : 'Outdoor'
               }`,
               eventId,
-              eventName: currentEvent.name,
+              eventName: eventLabel,
               eventType: currentEvent.type,
               markDisplay: parsedMark.markDisplay,
               secondaryDisplay: parsedMark.secondaryDisplay,
               sortValue: parsedMark.sortValue,
               wind,
               isWindAided,
-              round: currentRound,
-              roundLabel: currentRound,
+              round: seasonType === 'XC' ? '' : currentRound,
+              roundLabel: seasonType === 'XC' ? '' : currentRound,
               multiParent: '',
               isMultiSubEvent: false,
               parentMultiEvent: '',
@@ -956,6 +994,30 @@ function parseSmartMeetText(rawText, { seasonType = 'OUTDOOR', meetName = 'Live 
       }
     }
     return results;
+  }
+
+  // If seasonType is XC and no explicit distance header appeared yet, default to 8K (Men) / 6K (Women)
+  if (seasonType === 'XC') {
+    const firstHeaderEv = lines
+      .slice(0, 15)
+      .filter((l) => !/\bgettysburg\b/i.test(l))
+      .map((l) => ({ line: l, ev: SMART_EVENT_PATTERNS.find((p) => p.re.test(l)) }))
+      .find((x) => x.ev);
+    if (firstHeaderEv) {
+      currentEvent = firstHeaderEv.ev;
+      if (/\b(?:women|female)\b/i.test(firstHeaderEv.line)) currentGender = 'W';
+      else if (/\b(?:men|male)\b/i.test(firstHeaderEv.line)) currentGender = 'M';
+    } else {
+      const topStr = lines.slice(0, 12).join(' ');
+      if (/\b(?:women|female)\b/i.test(topStr)) {
+        currentGender = 'W';
+        currentEvent = SMART_EVENT_PATTERNS.find((p) => p.code === '6K') || null;
+      } else {
+        currentGender = 'M';
+        currentEvent = SMART_EVENT_PATTERNS.find((p) => p.code === '8K') || null;
+      }
+    }
+    currentRound = '';
   }
 
   for (let idx = 0; idx < lines.length; idx++) {
@@ -1002,7 +1064,10 @@ function parseSmartMeetText(rawText, { seasonType = 'OUTDOOR', meetName = 'Live 
       evMatch &&
       !/\bgettysburg\b/i.test(line) &&
       !/^\d+\)/.test(line) &&
-      (line.length < 60 || /\b(?:men|women|prelim|semi|final|event|heptathlon|decathlon|pentathlon)\b/i.test(line));
+      (line.length < 75 ||
+        /\b(?:men|women|varsity|championship|open|prelim|semi|final|event|heptathlon|decathlon|pentathlon|cross\s*country|xc)\b/i.test(
+          line
+        ));
 
     if (looksLikeHeader) {
       currentEvent = evMatch;
@@ -1010,11 +1075,36 @@ function parseSmartMeetText(rawText, { seasonType = 'OUTDOOR', meetName = 'Live 
       inMeetProHeatBreakdown = false;
       if (/\b(?:women|female)\b/i.test(line)) currentGender = 'W';
       else if (/\b(?:men|male)\b/i.test(line)) currentGender = 'M';
-      currentRound = /semi/i.test(line)
-        ? 'Semifinals'
-        : /prelim|trial/i.test(line) && !/final/i.test(line)
-        ? 'Prelims'
-        : 'Finals';
+      currentRound =
+        seasonType === 'XC'
+          ? ''
+          : /semi/i.test(line)
+          ? 'Semifinals'
+          : /prelim|trial/i.test(line) && !/final/i.test(line)
+          ? 'Prelims'
+          : 'Finals';
+      continue;
+    }
+
+    // Also detect standalone gender headers in XC results (e.g., "Women's Results" / "Men's Individual Results")
+    if (
+      seasonType === 'XC' &&
+      !/\bgettysburg\b/i.test(line) &&
+      line.length < 55 &&
+      /\b(?:women|men)(?:'s)?\b/i.test(line) &&
+      !/\d{1,2}:\d{2}/.test(line)
+    ) {
+      if (/\bwomen\b/i.test(line)) {
+        currentGender = 'W';
+        if (!currentEvent || currentEvent.code === '8K') {
+          currentEvent = SMART_EVENT_PATTERNS.find((p) => p.code === '6K') || currentEvent;
+        }
+      } else if (/\bmen\b/i.test(line)) {
+        currentGender = 'M';
+        if (!currentEvent || currentEvent.code === '6K') {
+          currentEvent = SMART_EVENT_PATTERNS.find((p) => p.code === '8K') || currentEvent;
+        }
+      }
       continue;
     }
 
@@ -1038,22 +1128,20 @@ function parseSmartMeetText(rawText, { seasonType = 'OUTDOOR', meetName = 'Live 
       place = /^\d+/.test(cols[0]) ? cols[0] : '';
       const nameCandidate = cols.find(
         (c, ci) =>
-          ci <= 2 &&
+          ci <= 3 &&
           /[a-zA-Z]{2,}/.test(c) &&
           !/gettysburg/i.test(c) &&
-          !/^(?:FR|SO|JR|SR)(?:-\d)?$/i.test(c)
+          !/^(?:FR|SO|JR|SR)(?:-\d)?$/i.test(c) &&
+          !/^\d+$/.test(c)
       );
       athleteName = nameCandidate || '';
       const yrCol = cols.find((c) => /^(?:FR|SO|JR|SR)(?:-\d)?$/i.test(c));
       classYear = yrCol || '';
-      const markCol = cols.find(
-        (c) =>
-          c !== place &&
-          c !== athleteName &&
-          !/gettysburg/i.test(c) &&
-          parseMarkValue(c, currentEvent.type) !== null
+      const markCandidates = cols.filter(
+        (c) => c !== place && c !== athleteName && !/gettysburg/i.test(c)
       );
-      rawMark = markCol || '';
+      const picked = pickBestRaceTimeMark(markCandidates, currentEvent.type);
+      rawMark = picked ? picked.tok : '';
       const windCol = cols.find((c) => /^[+-]?\d\.\d$/.test(c) && c !== rawMark);
       wind = windCol || '';
     } else {
@@ -1097,17 +1185,20 @@ function parseSmartMeetText(rawText, { seasonType = 'OUTDOOR', meetName = 'Live 
         const yrMatch = beforeTeam.match(/\b((?:FR|SO|JR|SR)(?:-\d)?)\b/i);
         if (yrMatch) classYear = yrMatch[1].toUpperCase();
 
+        // Strip trailing bib/team-score numbers between athlete name and Gettysburg in XC lines
         athleteName = beforeTeam
           .replace(/\b(?:FR|SO|JR|SR)(?:-\d)?\b/gi, ' ')
+          .replace(/\b\d+\b/g, ' ')
           .replace(/\s+/g, ' ')
           .trim();
 
         const afterTokens = afterTeam.split(/\s+/).filter(Boolean);
-        const markIdx = afterTokens.findIndex((tok) => parseMarkValue(tok, currentEvent.type) !== null);
-        if (markIdx === -1) continue;
-        rawMark = afterTokens[markIdx];
+        const picked = pickBestRaceTimeMark(afterTokens, currentEvent.type);
+        if (!picked) continue;
+        rawMark = picked.tok;
 
-        const nextTok = afterTokens[markIdx + 1] || '';
+        const markIdx = afterTokens.indexOf(rawMark);
+        const nextTok = markIdx >= 0 ? afterTokens[markIdx + 1] || '' : '';
         const windClean = nextTok.replace(/[()]/g, '');
         if (/^[+-]?\d\.\d$/.test(windClean)) {
           wind = windClean;
@@ -1127,11 +1218,8 @@ function parseSmartMeetText(rawText, { seasonType = 'OUTDOOR', meetName = 'Live 
     if (!finalName) continue;
 
     const matchedRoster = rosterMap?.get(normalizeNameKey(finalName));
-    const prefix = seasonType === 'XC' ? 'XC' : seasonType === 'INDOOR' ? 'IN' : 'OUT';
-    const eventId =
-      seasonType === 'XC' && /^XC_/.test(currentEvent.code)
-        ? currentEvent.code
-        : `${prefix}_${currentEvent.code}`;
+    const eventId = resolveSmartEventId(currentEvent);
+    const eventLabel = resolveSmartEventName(currentEvent);
 
     const isWindAided = wind !== '' && parseFloat(wind) > 2.0;
     const athleteId =
@@ -1157,15 +1245,15 @@ function parseSmartMeetText(rawText, { seasonType = 'OUTDOOR', meetName = 'Live 
         seasonType === 'INDOOR' ? 'Indoor' : seasonType === 'XC' ? 'Cross Country' : 'Outdoor'
       }`,
       eventId,
-      eventName: shortMulti ? `${currentEvent.name} (${shortMulti})` : currentEvent.name,
+      eventName: shortMulti ? `${eventLabel} (${shortMulti})` : eventLabel,
       eventType: currentEvent.type,
       markDisplay: parsedMark.markDisplay,
       secondaryDisplay: parsedMark.secondaryDisplay,
       sortValue: parsedMark.sortValue,
       wind,
       isWindAided,
-      round: currentRound,
-      roundLabel: currentRound,
+      round: seasonType === 'XC' ? '' : currentRound,
+      roundLabel: seasonType === 'XC' ? '' : currentRound,
       multiParent: shortMulti,
       isMultiSubEvent,
       parentMultiEvent: currentMultiParent,
