@@ -1306,13 +1306,28 @@ function parseSmartMeetText(rawText, { seasonType = 'OUTDOOR', meetName = 'Live 
 }
 
 // Evaluate live or staged marks against historical database for SR / FR / Top-10 / PR / SB / CC badges
-function evaluateMarksAgainstHistory(incomingMarks, historicalPerformances, eventsCatalog) {
+function evaluateMarksAgainstHistory(
+  incomingMarks,
+  historicalPerformances,
+  eventsCatalog,
+  compMetadataMap = {}
+) {
   if (!Array.isArray(incomingMarks) || incomingMarks.length === 0) return [];
 
   const eventMetaMap = new Map();
   eventsCatalog.forEach((ev) => eventMetaMap.set(`${ev.gender}|${ev.eventId}`, ev));
 
+  const resolveMarkLocation = (rec) => {
+    const directLoc = String(rec.location || '').trim();
+    if (directLoc) return directLoc;
+    const compKey = `${String(rec.meetName || '').trim()}|${String(rec.meetDate || '').trim()}|${String(
+      rec.seasonType || 'OUTDOOR'
+    ).trim()}`;
+    return String(compMetadataMap[compKey]?.location || '').trim();
+  };
+
   const marksByGenderEvent = new Map();
+  const marksByCourseGenderEvent = new Map();
   const marksByAthleteEvent = new Map();
 
   const registerPoolMark = (p, includeInAthleteHistory) => {
@@ -1322,6 +1337,13 @@ function evaluateMarksAgainstHistory(incomingMarks, historicalPerformances, even
     const evKey = `${p.gender}|${p.eventId}`;
     if (!marksByGenderEvent.has(evKey)) marksByGenderEvent.set(evKey, []);
     marksByGenderEvent.get(evKey).push(p);
+
+    const loc = resolveMarkLocation(p).toLowerCase();
+    if (loc) {
+      const courseEvKey = `${loc}|${p.gender}|${p.eventId}`;
+      if (!marksByCourseGenderEvent.has(courseEvKey)) marksByCourseGenderEvent.set(courseEvKey, []);
+      marksByCourseGenderEvent.get(courseEvKey).push(p);
+    }
 
     if (includeInAthleteHistory) {
       if (p.athleteId) {
@@ -1377,6 +1399,44 @@ function evaluateMarksAgainstHistory(incomingMarks, historicalPerformances, even
     let allTimeRank = null;
     let isSchoolRecord = false;
     let isFreshmanRecord = false;
+    let courseRank = null;
+    const markLoc = resolveMarkLocation(m);
+
+    if (isXC && markLoc) {
+      const coursePool = marksByCourseGenderEvent.get(`${markLoc.toLowerCase()}|${m.gender}|${m.eventId}`) || [];
+      const bestOnCourseByAth = new Map();
+      for (let i = 0; i < coursePool.length; i++) {
+        const p = coursePool[i];
+        const key = p.athleteId || normalizeNameKey(p.name) || p.name;
+        const prev = bestOnCourseByAth.get(key);
+        if (!prev || isBetter(p.sortValue, prev.sortValue)) {
+          bestOnCourseByAth.set(key, p);
+        }
+      }
+      const courseTopPerformers = Array.from(bestOnCourseByAth.values()).sort((a, b) =>
+        a.sortValue - b.sortValue
+      );
+      const existingCourseBest =
+        bestOnCourseByAth.get(m.athleteId) ||
+        courseTopPerformers.find((p) => normalizeNameKey(p.name) === normalizeNameKey(m.name)) ||
+        null;
+      const improvesCourseBest =
+        !existingCourseBest ||
+        Number(existingCourseBest.sortValue) === Number(m.sortValue) ||
+        isBetter(m.sortValue, existingCourseBest.sortValue);
+
+      if (improvesCourseBest) {
+        const betterOnCourse = courseTopPerformers.filter(
+          (p) =>
+            (p.athleteId || p.name) !== (m.athleteId || m.name) &&
+            normalizeNameKey(p.name) !== normalizeNameKey(m.name) &&
+            isBetter(p.sortValue, m.sortValue)
+        ).length;
+        if (betterOnCourse < 20) {
+          courseRank = betterOnCourse + 1;
+        }
+      }
+    }
 
     if (!isXC) {
       const existingAthleteBest =
@@ -1453,9 +1513,12 @@ function evaluateMarksAgainstHistory(incomingMarks, historicalPerformances, even
 
     return {
       ...m,
+      location: markLoc,
       isSchoolRecord,
       isFreshmanRecord,
       allTimeRank,
+      courseRank,
+      courseName: markLoc,
       isCareerPR,
       isSeasonBest,
       meetsCC,
@@ -1925,6 +1988,8 @@ export default function App() {
   const [fetchingLive, setFetchingLive] = useState(false);
   const [liveError, setLiveError] = useState('');
   const [liveMeetTitle, setLiveMeetTitle] = useState('AthleticLIVE Meet');
+  const [liveMeetDate, setLiveMeetDate] = useState(CURRENT_SEASON_YEAR);
+  const [liveLocation, setLiveLocation] = useState('');
   const [liveSeasonType, setLiveSeasonType] = useState('OUTDOOR');
   const [liveSmartPaste, setLiveSmartPaste] = useState('');
   const [liveRawMarks, setLiveRawMarks] = useState([]);
@@ -1944,6 +2009,7 @@ export default function App() {
   // Section 4: Post-Meet & SID State
   const [postMeetName, setPostMeetName] = useState('');
   const [postMeetDate, setPostMeetDate] = useState(CURRENT_SEASON_YEAR);
+  const [postMeetLocation, setPostMeetLocation] = useState('');
   const [postMeetSeason, setPostMeetSeason] = useState('OUTDOOR');
   const [postMeetPaste, setPostMeetPaste] = useState('');
   const [stagedPostMarks, setStagedPostMarks] = useState([]);
@@ -4117,137 +4183,108 @@ export default function App() {
       'XC_10K'
     ]);
 
-    const raw =
-      importMode === 'sheets'
-        ? parseMasterTsv(sheetsPasteText)
-        : parsePreTfrrsArchivalText(preTfrrsText, {
-            gender: preTfrrsGender,
-            seasonType: preTfrrsSeason,
-            eventMeta: eventsCatalog.find(
-              (ev) => ev.gender === preTfrrsGender && ev.eventId === preTfrrsEventId
-            )
-          });
-
-    return raw
-      .filter((row) => {
-        if (!nonTradOnlyImport) return true;
-        if (specialtyEventIds.has(row.eventId)) return true;
-        if (row.seasonType === 'XC' && !/^(?:XC_4K|XC_5K|XC_6K|XC_8K)$/i.test(row.eventId)) {
-          return true;
-        }
-        return false;
-      })
-      .map((row) => {
-        const resolvedEv = resolveEventAlias(row.eventName, row.eventId, row.gender);
-        const manualTargetId = aliasOverrides[row.id];
-        const manualAthlete = manualTargetId
-          ? masterRosterList.find((a) => a.athleteId === manualTargetId)
-          : null;
-        const autoAthlete = rosterByName.get(normalizeNameKey(row.name));
-        const linkedAthlete = manualAthlete || autoAthlete || null;
-        const multiSuffix = row.multiParent ? ` (${row.multiParent})` : '';
-
-        return {
-          ...row,
-          eventId: resolvedEv.eventId,
-          eventName: `${resolvedEv.eventName}${multiSuffix}`,
-          resolvedAthleteId: linkedAthlete?.athleteId || row.athleteId,
-          matchedName: linkedAthlete?.name || row.name,
-          isReconciled: Boolean(linkedAthlete)
-        };
+    let rawRows = [];
+    if (importMode === 'sheets') {
+      rawRows = parseMasterTsv(sheetsPasteText);
+      if (nonTradOnlyImport) {
+        rawRows = rawRows.filter((r) => specialtyEventIds.has(r.eventId));
+      }
+    } else {
+      const evMeta = eventsCatalog.find(
+        (ev) => ev.gender === preTfrrsGender && ev.eventId === preTfrrsEventId
+      );
+      rawRows = parsePreTfrrsArchivalText(preTfrrsText, {
+        gender: preTfrrsGender,
+        seasonType: preTfrrsSeason,
+        eventMeta: evMeta
       });
+    }
+
+    return rawRows.map((row) => {
+      const evResolved = resolveEventAlias(row.eventName, row.eventId, row.gender);
+      const overrideId = aliasOverrides[row.id];
+      const byRoster = rosterByName.get(normalizeNameKey(row.name));
+      const matchedAth = overrideId
+        ? masterRosterList.find((a) => a.athleteId === overrideId)
+        : byRoster;
+
+      return {
+        ...row,
+        eventId: evResolved.eventId,
+        eventName: evResolved.eventName,
+        resolvedAthleteId: matchedAth?.athleteId || row.athleteId,
+        matchedName: matchedAth?.name || row.name,
+        isReconciled: Boolean(matchedAth)
+      };
+    });
   }, [
     importMode,
-    nonTradOnlyImport,
     sheetsPasteText,
+    nonTradOnlyImport,
     preTfrrsText,
     preTfrrsGender,
     preTfrrsSeason,
     preTfrrsEventId,
     eventsCatalog,
+    eventAliases,
     aliasOverrides,
     rosterByName,
-    masterRosterList,
-    eventAliases
+    masterRosterList
   ]);
 
-  // Committed DB Filtering, Sorting, Inline Edit, Delete & Find Duplicates Scanner
+  // Filtered Committed DB Rows
   const filteredCommittedDb = useMemo(() => {
     const q = dbSearch.trim().toLowerCase();
     const list = effectivePerformances.filter((p) => {
       if (dbSeasonFilter !== 'ALL' && p.seasonType !== dbSeasonFilter) return false;
-      if (
-        q &&
-        !String(p.name || '').toLowerCase().includes(q) &&
-        !String(p.eventName || '').toLowerCase().includes(q) &&
-        !String(p.meetName || '').toLowerCase().includes(q) &&
-        !String(p.markDisplay || '').toLowerCase().includes(q) &&
-        !String(p.meetDate || '').toLowerCase().includes(q)
-      ) {
-        return false;
+      if (q) {
+        const hay = `${p.name} ${p.eventName} ${p.markDisplay} ${p.meetName} ${p.meetDate}`.toLowerCase();
+        if (!hay.includes(q)) return false;
       }
       return true;
     });
-
     const mult = dbSort.dir === 'asc' ? 1 : -1;
     return [...list].sort((a, b) => {
-      if (dbSort.key === 'meetDate') {
-        const da = Date.parse(a.meetDate);
-        const dbDate = Date.parse(b.meetDate);
-        if (Number.isFinite(da) && Number.isFinite(dbDate)) {
-          return mult * (da - dbDate);
-        }
-        return mult * String(a.meetDate || '').localeCompare(String(b.meetDate || ''));
-      }
-      if (dbSort.key === 'name') {
-        return mult * String(a.name || '').localeCompare(String(b.name || ''));
-      }
-      if (dbSort.key === 'gender') {
-        return mult * String(a.gender || '').localeCompare(String(b.gender || ''));
-      }
-      if (dbSort.key === 'seasonType') {
+      if (dbSort.key === 'name') return mult * String(a.name || '').localeCompare(String(b.name || ''));
+      if (dbSort.key === 'gender') return mult * String(a.gender || '').localeCompare(String(b.gender || ''));
+      if (dbSort.key === 'seasonType')
         return mult * String(a.seasonType || '').localeCompare(String(b.seasonType || ''));
-      }
-      if (dbSort.key === 'eventName') {
+      if (dbSort.key === 'eventName')
         return mult * String(a.eventName || '').localeCompare(String(b.eventName || ''));
-      }
-      if (dbSort.key === 'sortValue') {
-        return mult * (Number(a.sortValue || 0) - Number(b.sortValue || 0));
-      }
-      if (dbSort.key === 'meetName') {
+      if (dbSort.key === 'sortValue') return mult * (Number(a.sortValue || 0) - Number(b.sortValue || 0));
+      if (dbSort.key === 'meetName')
         return mult * String(a.meetName || '').localeCompare(String(b.meetName || ''));
-      }
-      if (dbSort.key === 'place') {
-        const pa = parseInt(String(a.place || '').replace(/[^\d]/g, ''), 10) || 9999;
-        const pb = parseInt(String(b.place || '').replace(/[^\d]/g, ''), 10) || 9999;
-        return mult * (pa - pb);
-      }
-      return 0;
+      if (dbSort.key === 'place') return mult * String(a.place || '').localeCompare(String(b.place || ''));
+      const da = Date.parse(String(a.meetDate || '').replace(/(\b[A-Za-z]+\.?\s+\d{1,2})\s*-\s*\d{1,2}/, '$1'));
+      const dbDate = Date.parse(
+        String(b.meetDate || '').replace(/(\b[A-Za-z]+\.?\s+\d{1,2})\s*-\s*\d{1,2}/, '$1')
+      );
+      if (Number.isFinite(da) && Number.isFinite(dbDate)) return mult * (da - dbDate);
+      return mult * String(a.meetDate || '').localeCompare(String(b.meetDate || ''));
     });
   }, [effectivePerformances, dbSearch, dbSeasonFilter, dbSort]);
 
-  // Find Duplicates Scanner: clusters by (Athlete + Event + Round + Multi/Open + Date) so Prelims vs Finals never collide
+  // Duplicate Scanner Clusters
   const duplicateClusters = useMemo(() => {
     const groups = new Map();
     effectivePerformances.forEach((p) => {
-      const athKey = p.athleteId || normalizeNameKey(p.name);
-      const dateKey = String(p.meetDate || '').trim().toLowerCase();
-      const evKey = String(p.eventId || '').trim();
-      const roundKey = String(p.round || 'FINAL').trim().toUpperCase();
-      const multiKey = String(p.multiParent || 'OPEN').trim().toUpperCase();
-      const markKey = exactMarkDuplicatesOnly ? `|${String(p.markDisplay || '').trim()}` : '';
-      const clusterKey = `${athKey}|${evKey}|${roundKey}|${multiKey}|${dateKey}${markKey}`;
-      if (dismissedDuplicateKeys[clusterKey]) return;
-      if (!groups.has(clusterKey)) groups.set(clusterKey, []);
-      groups.get(clusterKey).push(p);
+      const athKey = p.athleteId || normalizeNameKey(p.name) || p.name;
+      const markPart = exactMarkDuplicatesOnly ? `|${p.markDisplay}` : '';
+      const key = `${athKey}|${p.eventId}|${p.round || 'Finals'}|${p.meetDate}${markPart}`;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(p);
     });
-    return Array.from(groups.entries())
-      .filter(([, rows]) => rows.length > 1)
-      .map(([key, rows]) => ({ key, rows }));
-  }, [effectivePerformances, dismissedDuplicateKeys, exactMarkDuplicatesOnly]);
+    const clusters = [];
+    groups.forEach((rows, key) => {
+      if (rows.length > 1 && !dismissedDuplicateKeys[key]) {
+        clusters.push({ key, rows });
+      }
+    });
+    return clusters;
+  }, [effectivePerformances, exactMarkDuplicatesOnly, dismissedDuplicateKeys]);
 
   async function handleDismissDuplicateCluster(clusterKey) {
-    const docId = `DUP_${clusterKey}`.replace(/[\/\\#?[\]]/g, '_').slice(0, 140);
+    const docId = `DUP_${clusterKey.replace(/[\/\\#?[\]]/g, '_')}`;
     setDismissedDuplicateKeys((prev) => ({
       ...prev,
       [clusterKey]: { docId, clusterKey }
@@ -4255,11 +4292,7 @@ export default function App() {
     try {
       await setDoc(
         doc(db, COMP_COLLECTION, docId),
-        {
-          recordType: 'DISMISSED_DUP',
-          clusterKey,
-          dismissedAt: new Date().toISOString()
-        },
+        { recordType: 'DISMISSED_DUP', clusterKey, updatedAt: new Date().toISOString() },
         { merge: true }
       );
     } catch (_) {}
@@ -4276,33 +4309,34 @@ export default function App() {
   }
 
   async function handleSaveCommittedRowEdit(row) {
-    const updated = {
-      ...row,
-      meetDate: String(editDbDraft.meetDate ?? row.meetDate).trim(),
-      name: String(editDbDraft.name ?? row.name).trim(),
-      gender: editDbDraft.gender || row.gender,
-      seasonType: editDbDraft.seasonType || row.seasonType,
-      eventName: String(editDbDraft.eventName ?? row.eventName).trim(),
-      markDisplay: String(editDbDraft.markDisplay ?? row.markDisplay).trim(),
-      round: normalizeRoundLabel(editDbDraft.round ?? row.round),
-      wind: String(editDbDraft.wind ?? row.wind).trim(),
-      meetName: String(editDbDraft.meetName ?? row.meetName).trim(),
-      place: String(editDbDraft.place ?? row.place).trim()
-    };
+    const nextMark = String(editDbDraft.markDisplay ?? row.markDisplay).trim();
     const meta = eventsCatalog.find(
-      (ev) => ev.gender === updated.gender && ev.eventId === updated.eventId
+      (ev) => ev.gender === (editDbDraft.gender || row.gender) && ev.eventId === row.eventId
     );
-    const reparsed = parseMarkValue(updated.markDisplay, meta?.type || 'TRACK');
-    if (reparsed) {
-      updated.sortValue = reparsed.sortValue;
-      updated.secondaryDisplay = reparsed.secondaryDisplay;
-    }
-    updated.isWindAided = updated.wind !== '' && parseFloat(updated.wind) > 2.0;
-
-    const nextPerformances = performances.map((p) => (p.id === row.id ? updated : p));
+    const parsed = parseMarkValue(nextMark, meta?.type || 'TRACK');
+    const nextWind = String(editDbDraft.wind ?? row.wind ?? '').trim();
+    const nextRound = normalizeRoundLabel(editDbDraft.round ?? row.round);
+    const nextPerformances = performances.map((p) => {
+      if (p.id !== row.id) return p;
+      return {
+        ...p,
+        meetDate: formatFlexibleMeetDate(String(editDbDraft.meetDate ?? p.meetDate).trim()),
+        name: String(editDbDraft.name ?? p.name).trim(),
+        gender: editDbDraft.gender || p.gender,
+        seasonType: editDbDraft.seasonType || p.seasonType,
+        eventName: String(editDbDraft.eventName ?? p.eventName).trim(),
+        round: nextRound,
+        markDisplay: parsed ? parsed.markDisplay : nextMark,
+        secondaryDisplay: parsed ? parsed.secondaryDisplay : p.secondaryDisplay,
+        sortValue: parsed ? parsed.sortValue : p.sortValue,
+        wind: nextWind,
+        isWindAided: nextWind !== '' && parseFloat(nextWind) > 2.0,
+        meetName: String(editDbDraft.meetName ?? p.meetName).trim(),
+        place: String(editDbDraft.place ?? p.place).trim()
+      };
+    });
     setPerformances(nextPerformances);
     setEditingDbRowId(null);
-
     if (!isFallbackMode) {
       setCloudStatus('syncing');
       try {
@@ -4310,20 +4344,18 @@ export default function App() {
         setCloudStatus('synced');
       } catch (err) {
         setCloudStatus('error');
-        setCloudSourceDetail(`Save Error: ${err.message}`);
+        setCloudSourceDetail(`Edit Error: ${err.message}`);
       }
     }
   }
 
   async function handleDeleteCommittedRow(rowId) {
-    if (!rowId) return;
     const remaining = performances.filter((p) => p.id !== rowId);
     setPerformances(remaining);
     if (!isFallbackMode) {
       setCloudStatus('syncing');
       try {
         await persistMasterChunksToFirebase(remaining, performances);
-        await deleteDoc(doc(db, PERF_COLLECTION, rowId)).catch(() => {});
         setCloudStatus('synced');
       } catch (err) {
         setCloudStatus('error');
@@ -4332,9 +4364,7 @@ export default function App() {
     }
   }
 
-  // ==========================================================================
-  // SECTION 2 COMPUTATIONS (RECORD BOOK)
-  // ==========================================================================
+  // Section 2 Record Book Active Event & Leaderboard
   const filteredEvents = useMemo(() => {
     return eventsCatalog.filter((ev) => {
       if (ev.gender !== gender || ev.season !== season) return false;
@@ -4343,30 +4373,30 @@ export default function App() {
     });
   }, [eventsCatalog, gender, season, category]);
 
+  const markCountByEventId = useMemo(() => {
+    const counts = new Map();
+    effectivePerformances.forEach((p) => {
+      if (p.gender !== gender || p.seasonType !== season) return;
+      counts.set(p.eventId, (counts.get(p.eventId) || 0) + 1);
+    });
+    return counts;
+  }, [effectivePerformances, gender, season]);
+
   useEffect(() => {
-    if (!filteredEvents.some((ev) => ev.eventId === eventId) && filteredEvents.length > 0) {
+    if (filteredEvents.length > 0 && !filteredEvents.some((ev) => ev.eventId === eventId)) {
       setEventId(filteredEvents[0].eventId);
     }
   }, [filteredEvents, eventId]);
 
-  const activeEventMeta = useMemo(
-    () =>
-      eventsCatalog.find((ev) => ev.gender === gender && ev.eventId === eventId) ||
-      filteredEvents[0],
-    [eventsCatalog, gender, eventId, filteredEvents]
-  );
+  const activeEventMeta = useMemo(() => {
+    return (
+      filteredEvents.find((ev) => ev.eventId === eventId) ||
+      filteredEvents[0] ||
+      eventsCatalog[0]
+    );
+  }, [filteredEvents, eventId, eventsCatalog]);
 
-  const markCountByEventId = useMemo(() => {
-    const counts = new Map();
-    effectivePerformances.forEach((p) => {
-      if (p.gender === gender) {
-        counts.set(p.eventId, (counts.get(p.eventId) || 0) + 1);
-      }
-    });
-    return counts;
-  }, [effectivePerformances, gender]);
-
-  const { rows, schoolRecord, freshmanRecord, ccQualifiersCount } = useMemo(
+  const { rows, schoolRecord, freshmanRecord } = useMemo(
     () =>
       computeRecordBook({
         performances: effectivePerformances,
@@ -4377,14 +4407,7 @@ export default function App() {
         currentYear: CURRENT_SEASON_YEAR,
         limit: topLimit
       }),
-    [
-      effectivePerformances,
-      activeEventMeta,
-      scope,
-      windLegalOnly,
-      currentSeasonOnly,
-      topLimit
-    ]
+    [effectivePerformances, activeEventMeta, scope, windLegalOnly, currentSeasonOnly, topLimit]
   );
 
   // Available season labels (normalized so "5/2/2026 Outdoor" merges cleanly into "2026 Outdoor")
@@ -4742,16 +4765,37 @@ export default function App() {
         });
       }
 
+      const resolvedMeetName = data.meetName || 'AthleticLIVE Meet';
+      const resolvedMeetDate = formatFlexibleMeetDate(data.meetDate || CURRENT_SEASON_YEAR);
+      const resolvedSeasonType =
+        data.seasonType || (data.isXC ? 'XC' : data.isIndoor ? 'INDOOR' : 'OUTDOOR');
+      const existingCompMatch = Object.values(compMetadataMap).find(
+        (c) =>
+          String(c?.meetName || '').trim().toLowerCase() === resolvedMeetName.toLowerCase() &&
+          c?.location
+      );
+      const resolvedLocation = String(
+        data.location || existingCompMatch?.location || ''
+      ).trim();
+
+      setLiveMeetTitle(resolvedMeetName);
+      setLiveMeetDate(resolvedMeetDate);
+      setLiveLocation(resolvedLocation);
+      setLiveSeasonType(resolvedSeasonType);
+      setPostMeetName(resolvedMeetName);
+      setPostMeetDate(resolvedMeetDate);
+      if (resolvedLocation) setPostMeetLocation(resolvedLocation);
+      setPostMeetSeason(resolvedSeasonType);
+
       if (!data.teamFound && rawEntries.length === 0) {
-        setLiveError(`Gettysburg was not found on ${data.meetName || 'this meet'} (no results or entries returned).`);
+        setLiveError(`Gettysburg was not found on ${resolvedMeetName} (no results or entries returned).`);
         setLiveRawMarks([]);
         setLiveUpcomingEntries([]);
         return;
       }
-      setLiveMeetTitle(data.meetName || 'AthleticLIVE Meet');
-      setLiveSeasonType(data.isIndoor ? 'INDOOR' : 'OUTDOOR');
 
-      const prefix = data.isIndoor ? 'IN' : 'OUT';
+      const prefix =
+        resolvedSeasonType === 'XC' ? 'XC' : resolvedSeasonType === 'INDOOR' ? 'IN' : 'OUT';
       const normalized = [];
       const upcomingList = [];
       const scratchedEntryKeys = new Set();
@@ -4778,7 +4822,23 @@ export default function App() {
           ? String(entry.relay_runners || '').trim()
           : '';
         const matchedAth = rosterByName.get(normalizeNameKey(athleteName));
-        const evId = `${prefix}_${matchedEv.code}`;
+        const evCode =
+          resolvedSeasonType === 'XC' && matchedEv.code === '5000M'
+            ? '5K'
+            : resolvedSeasonType === 'XC' && matchedEv.code === '3000M'
+            ? '3K'
+            : resolvedSeasonType === 'XC' && matchedEv.code === '10000M'
+            ? '10K'
+            : matchedEv.code;
+        const evId = matchedEv.xcOnly || /^XC_/.test(evCode) ? evCode : `${prefix}_${evCode}`;
+        const evDisplayName =
+          resolvedSeasonType === 'XC' && evCode === '5K'
+            ? '5K'
+            : resolvedSeasonType === 'XC' && evCode === '3K'
+            ? '3K'
+            : resolvedSeasonType === 'XC' && evCode === '10K'
+            ? '10K'
+            : matchedEv.name;
         const parentMulti =
           entry.parent_multi ||
           (/\bdecathlon\b/i.test(rawEvName)
@@ -4789,11 +4849,14 @@ export default function App() {
             ? 'IN_PENT'
             : '');
         const shortMulti = parentMulti.replace(/^(?:IN|OUT)_/, '');
-        const roundStr = /semi/i.test(`${rawEvName} ${evObj.round || entry.round || ''}`)
-          ? 'Semifinals'
-          : /prelim|trial/i.test(`${rawEvName} ${evObj.round || entry.round || ''}`)
-          ? 'Prelims'
-          : 'Finals';
+        const roundStr =
+          resolvedSeasonType === 'XC'
+            ? ''
+            : /semi/i.test(`${rawEvName} ${evObj.round || entry.round || ''}`)
+            ? 'Semifinals'
+            : /prelim|trial/i.test(`${rawEvName} ${evObj.round || entry.round || ''}`)
+            ? 'Prelims'
+            : 'Finals';
 
         const rawCompletedToken = String(entry.mark || entry.time || entry.distance || '').trim();
         const rawFallbackResult = String(entry.result || '').trim();
@@ -4834,7 +4897,7 @@ export default function App() {
             relayRunners,
             gender: g,
             eventId: evId,
-            eventName: shortMulti ? `${matchedEv.name} (${shortMulti})` : matchedEv.name,
+            eventName: shortMulti ? `${evDisplayName} (${shortMulti})` : evDisplayName,
             roundLabel: roundStr,
             seedMark,
             heatLaneLabel: heatLaneParts.join(' • '),
@@ -4853,10 +4916,20 @@ export default function App() {
           relayRunners,
           classYear: entry.year || '',
           gender: g,
-          seasonType: data.isIndoor ? 'INDOOR' : 'OUTDOOR',
-          seasonLabel: `${CURRENT_SEASON_YEAR} ${data.isIndoor ? 'Indoor' : 'Outdoor'}`,
+          seasonType: resolvedSeasonType,
+          seasonLabel: normalizeSeasonLabelFromDate(
+            resolvedMeetDate,
+            resolvedSeasonType,
+            `${CURRENT_SEASON_YEAR} ${
+              resolvedSeasonType === 'INDOOR'
+                ? 'Indoor'
+                : resolvedSeasonType === 'XC'
+                ? 'Cross Country'
+                : 'Outdoor'
+            }`
+          ),
           eventId: evId,
-          eventName: shortMulti ? `${matchedEv.name} (${shortMulti})` : matchedEv.name,
+          eventName: shortMulti ? `${evDisplayName} (${shortMulti})` : evDisplayName,
           eventType: matchedEv.type,
           markDisplay: parsed.markDisplay,
           secondaryDisplay: parsed.secondaryDisplay,
@@ -4877,8 +4950,9 @@ export default function App() {
           diiiRankNum: Number.isFinite(Number(entry.diii_rank_num))
             ? Number(entry.diii_rank_num)
             : null,
-          meetName: data.meetName || 'AthleticLIVE Meet',
-          meetDate: data.meetDate || CURRENT_SEASON_YEAR,
+          meetName: resolvedMeetName,
+          meetDate: resolvedMeetDate,
+          location: resolvedLocation,
           place: entry.place ? String(entry.place) : '',
           isActive: true
         });
@@ -4892,8 +4966,6 @@ export default function App() {
           scratchedKeys: allScratched
         }))
       );
-      if (data.meetName) setPostMeetName(data.meetName);
-      if (data.meetDate) setPostMeetDate(formatFlexibleMeetDate(data.meetDate));
     } catch (err) {
       setLiveError(err.message || 'Failed to fetch AthleticLIVE meet.');
     } finally {
@@ -4905,30 +4977,75 @@ export default function App() {
     const parsed = parseSmartMeetText(liveSmartPaste, {
       seasonType: liveSeasonType,
       meetName: liveMeetTitle,
-      meetDate: CURRENT_SEASON_YEAR,
+      meetDate: liveMeetDate || CURRENT_SEASON_YEAR,
       rosterMap: rosterByName
     });
-    if (parsed.length > 0 && parsed[0].seasonType === 'XC' && liveSeasonType !== 'XC') {
+    const detectedSeason = parsed[0]?.seasonType || liveSeasonType;
+    const detectedName = parsed[0]?.meetName || liveMeetTitle;
+    const detectedDate = parsed[0]?.meetDate || liveMeetDate || CURRENT_SEASON_YEAR;
+    if (parsed.length > 0 && detectedSeason === 'XC' && liveSeasonType !== 'XC') {
       setLiveSeasonType('XC');
     }
+    if (detectedName && detectedName !== liveMeetTitle) {
+      setLiveMeetTitle(detectedName);
+    }
+    if (detectedDate && detectedDate !== liveMeetDate) {
+      setLiveMeetDate(detectedDate);
+    }
+    const existingComp = Object.values(compMetadataMap).find(
+      (c) =>
+        String(c?.meetName || '').trim().toLowerCase() === detectedName.trim().toLowerCase() &&
+        c?.location
+    );
+    const resolvedLoc = liveLocation.trim() || existingComp?.location || '';
+    if (!liveLocation.trim() && resolvedLoc) {
+      setLiveLocation(resolvedLoc);
+    }
+
+    const withContext = parsed.map((m) => ({
+      ...m,
+      location: resolvedLoc
+    }));
+
     if (appendMode && liveRawMarks.length > 0) {
       const mergedMap = new Map();
       liveRawMarks.forEach((m) =>
         mergedMap.set(`${m.athleteId}|${m.eventId}|${m.roundLabel}|${m.markDisplay}`, m)
       );
-      parsed.forEach((m) =>
+      withContext.forEach((m) =>
         mergedMap.set(`${m.athleteId}|${m.eventId}|${m.roundLabel}|${m.markDisplay}`, m)
       );
       setLiveRawMarks(Array.from(mergedMap.values()));
     } else {
-      setLiveRawMarks(parsed);
+      setLiveRawMarks(withContext);
     }
     setLiveSmartPaste('');
   }
 
   const evaluatedLiveMarks = useMemo(
-    () => evaluateMarksAgainstHistory(liveRawMarks, effectivePerformances, eventsCatalog),
-    [liveRawMarks, effectivePerformances, eventsCatalog]
+    () =>
+      evaluateMarksAgainstHistory(
+        liveRawMarks.map((m) => ({
+          ...m,
+          meetName: liveMeetTitle.trim() || m.meetName,
+          meetDate: formatFlexibleMeetDate(liveMeetDate.trim()) || m.meetDate,
+          location: liveLocation.trim() || m.location || '',
+          seasonType: liveSeasonType || m.seasonType
+        })),
+        effectivePerformances,
+        eventsCatalog,
+        compMetadataMap
+      ),
+    [
+      liveRawMarks,
+      liveMeetTitle,
+      liveMeetDate,
+      liveLocation,
+      liveSeasonType,
+      effectivePerformances,
+      eventsCatalog,
+      compMetadataMap
+    ]
   );
 
   const enrichedUpcomingEntries = useMemo(() => {
@@ -5355,10 +5472,52 @@ export default function App() {
       meetDate: postMeetDate || CURRENT_SEASON_YEAR,
       rosterMap: rosterByName
     });
-    if (parsed.length > 0 && parsed[0].seasonType === 'XC' && postMeetSeason !== 'XC') {
+    const detectedSeason = parsed[0]?.seasonType || postMeetSeason;
+    const detectedName =
+      parsed[0]?.meetName && parsed[0].meetName !== 'Staged Meet'
+        ? parsed[0].meetName
+        : postMeetName;
+    const detectedDate =
+      parsed[0]?.meetDate && parsed[0].meetDate !== CURRENT_SEASON_YEAR
+        ? parsed[0].meetDate
+        : postMeetDate;
+
+    if (parsed.length > 0 && detectedSeason === 'XC' && postMeetSeason !== 'XC') {
       setPostMeetSeason('XC');
     }
-    setStagedPostMarks(evaluateMarksAgainstHistory(parsed, effectivePerformances, eventsCatalog));
+    if (detectedName && !postMeetName.trim()) {
+      setPostMeetName(detectedName);
+    }
+    if (detectedDate && postMeetDate === CURRENT_SEASON_YEAR) {
+      setPostMeetDate(formatFlexibleMeetDate(detectedDate));
+    }
+
+    const existingComp = Object.values(compMetadataMap).find(
+      (c) =>
+        String(c?.meetName || '').trim().toLowerCase() ===
+          String(detectedName || '').trim().toLowerCase() && c?.location
+    );
+    const resolvedLoc = postMeetLocation.trim() || existingComp?.location || '';
+    if (!postMeetLocation.trim() && resolvedLoc) {
+      setPostMeetLocation(resolvedLoc);
+    }
+
+    const withContext = parsed.map((m) => ({
+      ...m,
+      meetName: detectedName || m.meetName,
+      meetDate: formatFlexibleMeetDate(detectedDate) || m.meetDate,
+      location: resolvedLoc,
+      seasonType: detectedSeason
+    }));
+
+    setStagedPostMarks(
+      evaluateMarksAgainstHistory(
+        withContext,
+        effectivePerformances,
+        eventsCatalog,
+        compMetadataMap
+      )
+    );
     setPostGenderFilter('ALL');
     setPostBadgeFilter('ALL');
     setPostCommitMessage('');
@@ -5366,24 +5525,33 @@ export default function App() {
 
   function handlePromoteLiveToPostMeet() {
     if (evaluatedLiveMarks.length === 0) return;
-    const resolvedMeetName = postMeetName.trim() || evaluatedLiveMarks[0]?.meetName || 'Staged Meet';
+    const resolvedMeetName =
+      liveMeetTitle.trim() || postMeetName.trim() || evaluatedLiveMarks[0]?.meetName || 'Staged Meet';
     const resolvedMeetDate =
+      formatFlexibleMeetDate(liveMeetDate.trim()) ||
       formatFlexibleMeetDate(postMeetDate.trim()) ||
       formatFlexibleMeetDate(evaluatedLiveMarks[0]?.meetDate) ||
       CURRENT_SEASON_YEAR;
+    const resolvedLocation =
+      liveLocation.trim() || postMeetLocation.trim() || evaluatedLiveMarks[0]?.location || '';
     const resolvedSeason = liveSeasonType || postMeetSeason;
+
     setPostMeetName(resolvedMeetName);
     setPostMeetDate(resolvedMeetDate);
+    setPostMeetLocation(resolvedLocation);
     setPostMeetSeason(resolvedSeason);
 
     const updated = evaluatedLiveMarks.map((m) => ({
       ...m,
       meetName: resolvedMeetName,
       meetDate: resolvedMeetDate,
+      location: resolvedLocation,
       seasonType: resolvedSeason,
       seasonLabel: normalizeSeasonLabelFromDate(resolvedMeetDate, resolvedSeason, m.seasonLabel)
     }));
-    setStagedPostMarks(evaluateMarksAgainstHistory(updated, effectivePerformances, eventsCatalog));
+    setStagedPostMarks(
+      evaluateMarksAgainstHistory(updated, effectivePerformances, eventsCatalog, compMetadataMap)
+    );
     setPostGenderFilter('ALL');
     setPostBadgeFilter('ALL');
     setPostCommitMessage('');
@@ -5509,6 +5677,7 @@ export default function App() {
     try {
       const overrideMeetName = postMeetName.trim();
       const overrideMeetDate = formatFlexibleMeetDate(postMeetDate.trim());
+      const overrideLocation = postMeetLocation.trim();
       const overrideSeason = postMeetSeason;
 
       const baseMap = new Map();
@@ -5520,6 +5689,8 @@ export default function App() {
           isSchoolRecord,
           isFreshmanRecord,
           allTimeRank,
+          courseRank,
+          courseName,
           isCareerPR,
           isSeasonBest,
           meetsCC,
@@ -5540,6 +5711,7 @@ export default function App() {
 
         const finalMeetName = overrideMeetName || clean.meetName;
         const finalMeetDate = overrideMeetDate || formatFlexibleMeetDate(clean.meetDate);
+        const finalLocation = overrideLocation || clean.location || '';
         const finalSeasonType = overrideSeason || clean.seasonType;
         const finalSeasonLabel = normalizeSeasonLabelFromDate(
           finalMeetDate,
@@ -5551,6 +5723,7 @@ export default function App() {
           ...clean,
           meetName: finalMeetName,
           meetDate: finalMeetDate,
+          location: finalLocation,
           seasonType: finalSeasonType,
           seasonLabel: finalSeasonLabel
         });
@@ -5558,10 +5731,47 @@ export default function App() {
 
       const mergedAll = Array.from(baseMap.values());
       await persistMasterChunksToFirebase(mergedAll, isFallbackMode ? null : performances);
+
+      const savedMeetName = overrideMeetName || stagedPostMarks[0]?.meetName || 'Meet';
+      const savedMeetDate = overrideMeetDate || stagedPostMarks[0]?.meetDate || CURRENT_SEASON_YEAR;
+      const savedSeason = overrideSeason || stagedPostMarks[0]?.seasonType || 'OUTDOOR';
+      const savedLocation = overrideLocation || stagedPostMarks[0]?.location || '';
+      const compKey = `${savedMeetName}|${savedMeetDate}|${savedSeason}`;
+      const compDocId = compKey.replace(/[\/\\#?[\]]/g, '_');
+      const existingComp = compMetadataMap[compKey] || {};
+      const nextCompMeta = {
+        meetName: savedMeetName,
+        location: savedLocation || existingComp.location || '',
+        locationType:
+          savedLocation || existingComp.location
+            ? existingComp.locationType ||
+              venueTypeByName.get(savedLocation || existingComp.location) ||
+              savedSeason
+            : '',
+        meetDate: savedMeetDate,
+        seasonType: savedSeason,
+        aliases: Array.isArray(existingComp.aliases) ? existingComp.aliases : []
+      };
+      await setDoc(doc(db, COMP_COLLECTION, compDocId), nextCompMeta, { merge: true }).catch(
+        () => {}
+      );
+      if (nextCompMeta.location && nextCompMeta.locationType) {
+        const vDocId = `VENUE_${nextCompMeta.location.replace(/[\/\\#?[\]]/g, '_')}`;
+        await setDoc(
+          doc(db, COMP_COLLECTION, vDocId),
+          {
+            recordType: 'VENUE',
+            name: nextCompMeta.location,
+            venueType: nextCompMeta.locationType
+          },
+          { merge: true }
+        ).catch(() => {});
+      }
+
       setPostCommitMessage(
-        `✓ Committed ${stagedPostMarks.length} verified marks for "${
-          overrideMeetName || stagedPostMarks[0]?.meetName
-        }" (${overrideMeetDate || stagedPostMarks[0]?.meetDate}) to Firestore (${mergedAll.length.toLocaleString()} total in DB).`
+        `✓ Committed ${stagedPostMarks.length} verified marks for "${savedMeetName}" (${savedMeetDate}${
+          savedLocation ? ` • ${savedLocation}` : ''
+        }) to Firestore (${mergedAll.length.toLocaleString()} total in DB).`
       );
       setStagedPostMarks([]);
       await fetchFromFirebase();
@@ -10345,33 +10555,54 @@ ${legRowsHtml}
                   <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs lg:col-span-7">
                     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
                       <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#002F6C]">
-                        2. Universal Live Smart-Paste (Hy-Tek / PT Timing / Flash Results)
+                        2. Meet Context &amp; Live Smart-Paste
                       </h3>
-                      <div className="flex items-center gap-1.5">
-                        <input
-                          type="text"
-                          value={liveMeetTitle}
-                          onChange={(e) => setLiveMeetTitle(e.target.value)}
-                          placeholder="Meet Name"
-                          className="w-40 rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1 text-[11px] font-bold text-slate-800"
-                        />
-                        <div className="inline-flex rounded-lg bg-slate-100 p-0.5 text-[11px]">
-                          {['INDOOR', 'OUTDOOR', 'XC'].map((s) => (
-                            <button
-                              key={s}
-                              type="button"
-                              onClick={() => setLiveSeasonType(s)}
-                              className={`rounded-md px-2 py-0.5 font-bold ${
-                                liveSeasonType === s
-                                  ? 'bg-[#002F6C] text-white'
-                                  : 'text-slate-600 hover:text-slate-900'
-                              }`}
-                            >
-                              {s}
-                            </button>
-                          ))}
-                        </div>
+                      <div className="inline-flex rounded-lg bg-slate-100 p-0.5 text-[11px]">
+                        {['INDOOR', 'OUTDOOR', 'XC'].map((s) => (
+                          <button
+                            key={s}
+                            type="button"
+                            onClick={() => setLiveSeasonType(s)}
+                            className={`rounded-md px-2 py-0.5 font-bold ${
+                              liveSeasonType === s
+                                ? 'bg-[#002F6C] text-white'
+                                : 'text-slate-600 hover:text-slate-900'
+                            }`}
+                          >
+                            {s}
+                          </button>
+                        ))}
                       </div>
+                    </div>
+
+                    <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-3">
+                      <input
+                        type="text"
+                        value={liveMeetTitle}
+                        onChange={(e) => setLiveMeetTitle(e.target.value)}
+                        placeholder="Meet Name (auto-fills from URL)"
+                        className="rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-xs font-bold text-slate-800 focus:border-indigo-600 focus:bg-white focus:outline-none"
+                      />
+                      <input
+                        type="text"
+                        list="live-canonical-venues"
+                        value={liveLocation}
+                        onChange={(e) => setLiveLocation(e.target.value)}
+                        placeholder="Venue / XC Course (e.g. Goodman Campus)"
+                        className="rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-800 focus:border-indigo-600 focus:bg-white focus:outline-none"
+                      />
+                      <input
+                        type="text"
+                        value={liveMeetDate}
+                        onChange={(e) => setLiveMeetDate(e.target.value)}
+                        placeholder="Meet Date (e.g. Oct 3, 2026)"
+                        className="rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1.5 font-mono text-xs text-slate-800 focus:border-indigo-600 focus:bg-white focus:outline-none"
+                      />
+                      <datalist id="live-canonical-venues">
+                        {canonicalLocationsList.map((loc) => (
+                          <option key={loc.name} value={loc.name} />
+                        ))}
+                      </datalist>
                     </div>
 
                     <textarea
@@ -10694,6 +10925,11 @@ ${legRowsHtml}
                                   {m.isFreshmanRecord && (
                                     <span className="rounded bg-sky-600 px-1.5 py-0.5 text-[10px] font-black text-white">
                                       FR
+                                    </span>
+                                  )}
+                                  {m.courseRank && (
+                                    <span className="rounded bg-emerald-700 px-1.5 py-0.5 text-[10px] font-extrabold text-white">
+                                      #{m.courseRank} on Course
                                     </span>
                                   )}
                                   {m.allTimeRank && (
@@ -11074,12 +11310,13 @@ ${legRowsHtml}
                       Load {evaluatedLiveMarks.length} Live Marks
                     </button>
                   )}
-                  <div className="inline-flex rounded-lg bg-slate-100 p-1 text-xs">
+                  <div className="inline-flex rounded-lg bg-slate-100 p-0.5 text-xs">
                     {['INDOOR', 'OUTDOOR', 'XC'].map((s) => (
                       <button
                         key={s}
+                        type="button"
                         onClick={() => setPostMeetSeason(s)}
-                        className={`rounded-md px-3 py-1 font-bold ${
+                        className={`rounded-md px-2.5 py-1 font-bold ${
                           postMeetSeason === s
                             ? 'bg-[#002F6C] text-white'
                             : 'text-slate-600 hover:text-slate-900'
@@ -11092,7 +11329,7 @@ ${legRowsHtml}
                 </div>
               </div>
 
-              <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div>
                   <label className="mb-1 block text-[11px] font-bold uppercase text-slate-500">
                     Official Meet Name
@@ -11101,9 +11338,27 @@ ${legRowsHtml}
                     type="text"
                     value={postMeetName}
                     onChange={(e) => setPostMeetName(e.target.value)}
-                    placeholder="e.g., Centennial Conference Outdoor Championships"
+                    placeholder="e.g., Paul Short Run or Centennial Championships"
                     className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-900 focus:border-[#002F6C] focus:bg-white focus:outline-none"
                   />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-bold uppercase text-slate-500">
+                    Venue / XC Course
+                  </label>
+                  <input
+                    type="text"
+                    list="postmeet-canonical-venues"
+                    value={postMeetLocation}
+                    onChange={(e) => setPostMeetLocation(e.target.value)}
+                    placeholder="e.g., Goodman Campus (Lehigh) or Big Spring HS"
+                    className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-900 focus:border-[#002F6C] focus:bg-white focus:outline-none"
+                  />
+                  <datalist id="postmeet-canonical-venues">
+                    {canonicalLocationsList.map((loc) => (
+                      <option key={loc.name} value={loc.name} />
+                    ))}
+                  </datalist>
                 </div>
                 <div>
                   <label className="mb-1 block text-[11px] font-bold uppercase text-slate-500">
@@ -11113,7 +11368,7 @@ ${legRowsHtml}
                     type="text"
                     value={postMeetDate}
                     onChange={(e) => setPostMeetDate(e.target.value)}
-                    placeholder="e.g., May 1-3, 2026"
+                    placeholder="e.g., Oct 3, 2026"
                     className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-900 focus:border-[#002F6C] focus:bg-white focus:outline-none"
                   />
                 </div>
@@ -11444,6 +11699,11 @@ ${legRowsHtml}
                                     {m.isFreshmanRecord && (
                                       <span className="rounded bg-sky-600 px-1.5 py-0.5 text-[10px] font-black text-white">
                                         FR
+                                      </span>
+                                    )}
+                                    {m.courseRank && (
+                                      <span className="rounded bg-emerald-700 px-1.5 py-0.5 text-[10px] font-extrabold text-white">
+                                        #{m.courseRank} Course
                                       </span>
                                     )}
                                     {m.allTimeRank && (
