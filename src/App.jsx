@@ -2053,6 +2053,8 @@ export default function App() {
   // Global Athlete Search & Modal State
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedAthlete, setSelectedAthlete] = useState(null);
+  const [pendingDeleteAction, setPendingDeleteAction] = useState(null);
+  // pendingDeleteAction shape: { title, description, badgeText, onConfirm }
 
   // ==========================================================================
   // CHUNKED FIRESTORE WRITER (Saves ~20,000 marks across safe sub-1MB batches)
@@ -8670,10 +8672,9 @@ ${legRowsHtml}
                                         handleMergeRosterAthletes(ath, mergeTargetAthleteId)
                                       }
                                       disabled={!mergeTargetAthleteId || mergingInProgress}
-                                      className="inline-flex items-center gap-1 rounded bg-[#E87722] px-2.5 py-1 text-[11px] font-extrabold text-white hover:bg-orange-600 disabled:opacity-40"
+                                      className="rounded bg-amber-600 px-2.5 py-1 text-[11px] font-extrabold text-white hover:bg-amber-700 disabled:opacity-40"
                                     >
-                                      <GitMerge className="h-3 w-3" />
-                                      {mergingInProgress ? 'Merging...' : 'Confirm'}
+                                      {mergingInProgress ? 'Merging...' : 'Merge'}
                                     </button>
                                     <button
                                       type="button"
@@ -8691,27 +8692,17 @@ ${legRowsHtml}
                                     <button
                                       type="button"
                                       onClick={() => {
-                                        setEditingRosterId(null);
                                         setMergingRosterId(ath.athleteId);
-                                        const autoMatch = masterRosterList.find(
-                                          (cand) =>
-                                            cand.athleteId !== ath.athleteId &&
-                                            normalizeNameKey(cand.name) ===
-                                              normalizeNameKey(ath.name)
-                                        );
-                                        setMergeTargetAthleteId(
-                                          autoMatch ? autoMatch.athleteId : ''
-                                        );
+                                        setMergeTargetAthleteId('');
                                       }}
-                                      title="Merge duplicate athlete records"
-                                      className="inline-flex items-center gap-1 rounded border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] font-bold text-amber-900 hover:bg-amber-100"
+                                      title="Merge duplicate athlete into another roster entry"
+                                      className="rounded p-1.5 text-slate-500 hover:bg-amber-50 hover:text-amber-700"
                                     >
-                                      <GitMerge className="h-3 w-3 text-[#E87722]" /> Merge
+                                      <GitMerge className="h-3.5 w-3.5" />
                                     </button>
                                     <button
                                       type="button"
                                       onClick={() => {
-                                        setMergingRosterId(null);
                                         setEditingRosterId(ath.athleteId);
                                         setEditRosterDraft({
                                           name: ath.name,
@@ -8720,13 +8711,23 @@ ${legRowsHtml}
                                           aliasesText: savedAliases.join('; ')
                                         });
                                       }}
+                                      title="Edit athlete"
                                       className="rounded p-1.5 text-slate-500 hover:bg-slate-100 hover:text-[#002F6C]"
                                     >
                                       <Edit3 className="h-3.5 w-3.5" />
                                     </button>
                                     <button
                                       type="button"
-                                      onClick={() => handleDeleteRosterAthlete(ath)}
+                                      onClick={() =>
+                                        setPendingDeleteAction({
+                                          title: 'Delete Athlete from Master Roster?',
+                                          badgeText: `${ath.name} (${ath.gender}) • ${ath.markCount} mark(s)`,
+                                          description:
+                                            'This will permanently remove this athlete from the Master Roster and delete all of their recorded performances from Firestore.',
+                                          onConfirm: () => handleDeleteRosterAthlete(ath)
+                                        })
+                                      }
+                                      title="Delete athlete"
                                       className="rounded p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
                                     >
                                       <Trash2 className="h-3.5 w-3.5" />
@@ -9108,7 +9109,15 @@ ${legRowsHtml}
                                           {v.meetCount === 0 && (
                                             <button
                                               type="button"
-                                              onClick={() => handleDeleteVenue(v.name)}
+                                              onClick={() =>
+                                                setPendingDeleteAction({
+                                                  title: 'Remove Venue from Master Venues?',
+                                                  badgeText: `${v.name} [${v.venueType}]`,
+                                                  description:
+                                                    'This unused venue will be removed from your canonical Venues & Courses list.',
+                                                  onConfirm: () => handleDeleteVenue(v.name)
+                                                })
+                                              }
                                               title="Delete unused venue"
                                               className="rounded p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
                                             >
@@ -9867,10 +9876,9 @@ ${legRowsHtml}
                                             handleMergeCompetitions(comp, mergeTargetCompKey)
                                           }
                                           disabled={!mergeTargetCompKey || mergingCompInProgress}
-                                          className="inline-flex items-center gap-1 rounded bg-[#E87722] px-2.5 py-1 text-[11px] font-extrabold text-white hover:bg-orange-600 disabled:opacity-40"
+                                          className="rounded bg-amber-600 px-2.5 py-1 text-[11px] font-extrabold text-white hover:bg-amber-700 disabled:opacity-40"
                                         >
-                                          <GitMerge className="h-3 w-3" />
-                                          {mergingCompInProgress ? 'Merging...' : 'Confirm Merge'}
+                                          {mergingCompInProgress ? 'Merging...' : 'Merge'}
                                         </button>
                                         <button
                                           type="button"
@@ -9878,7 +9886,7 @@ ${legRowsHtml}
                                             setMergingCompKey(null);
                                             setMergeTargetCompKey('');
                                           }}
-                                          className="rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-bold text-slate-600 hover:bg-slate-50"
+                                          className="rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-bold text-slate-600"
                                         >
                                           Cancel
                                         </button>
@@ -9888,51 +9896,51 @@ ${legRowsHtml}
                                         <button
                                           type="button"
                                           onClick={() => {
-                                            setEditingCompKey(null);
                                             setMergingCompKey(comp.key);
-                                            const srcSeries = deriveMeetSeriesName(
-                                              comp.meetName
-                                            ).toLowerCase();
-                                            const autoMatch = filteredCompetitions.find(
-                                              (cand) =>
-                                                cand.key !== comp.key &&
-                                                deriveMeetSeriesName(cand.meetName).toLowerCase() ===
-                                                  srcSeries
-                                            );
-                                            setMergeTargetCompKey(autoMatch ? autoMatch.key : '');
+                                            setMergeTargetCompKey('');
                                           }}
-                                          title="Merge all marks from this competition into another"
-                                          className="inline-flex items-center gap-1 rounded border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] font-bold text-amber-900 hover:bg-amber-100"
+                                          title="Merge duplicate competition into another meet"
+                                          className="rounded p-1.5 text-slate-500 hover:bg-amber-50 hover:text-amber-700"
                                         >
-                                          <GitMerge className="h-3 w-3 text-[#E87722]" /> Merge
+                                          <GitMerge className="h-3.5 w-3.5" />
                                         </button>
                                         <button
                                           type="button"
                                           onClick={() => {
-                                            setMergingCompKey(null);
                                             setEditingCompKey(comp.key);
                                             setEditCompDraft({
                                               meetName: comp.meetName,
                                               location: comp.location || '',
                                               locationType:
                                                 compMetadataMap[comp.key]?.locationType ||
-                                                venueTypeByName.get(comp.location || '') ||
-                                                comp.seasonType ||
-                                                'OUTDOOR',
+                                                venueTypeByName.get(comp.location) ||
+                                                comp.seasonType,
                                               meetDate: comp.meetDate || '',
-                                              seasonType: comp.seasonType || 'OUTDOOR',
+                                              seasonType: comp.seasonType,
                                               aliasesText: Array.isArray(comp.aliases)
                                                 ? comp.aliases.join('; ')
                                                 : ''
                                             });
                                           }}
+                                          title="Edit competition"
                                           className="rounded p-1.5 text-slate-500 hover:bg-slate-100 hover:text-[#002F6C]"
                                         >
                                           <Edit3 className="h-3.5 w-3.5" />
                                         </button>
                                         <button
                                           type="button"
-                                          onClick={() => handleDeleteCompetition(comp)}
+                                          onClick={() =>
+                                            setPendingDeleteAction({
+                                              title: 'Delete Competition & All Its Marks?',
+                                              badgeText: `${comp.meetName} (${
+                                                comp.meetDate || 'No date'
+                                              }) • ${comp.markCount} mark(s)`,
+                                              description:
+                                                'This will remove this meet edition from Master Competitions and permanently delete all associated marks from the database.',
+                                              onConfirm: () => handleDeleteCompetition(comp)
+                                            })
+                                          }
+                                          title="Delete competition"
                                           className="rounded p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
                                         >
                                           <Trash2 className="h-3.5 w-3.5" />
@@ -10200,7 +10208,18 @@ ${legRowsHtml}
                                       <Edit3 className="h-3.5 w-3.5" />
                                     </button>
                                     <button
-                                      onClick={() => handleDeleteEvent(ev)}
+                                      onClick={() =>
+                                        setPendingDeleteAction({
+                                          title: 'Delete Event from Master Catalog?',
+                                          badgeText: `${ev.gender === 'M' ? "Men's" : "Women's"} ${
+                                            ev.season
+                                          } • ${ev.name}`,
+                                          description:
+                                            'This will remove this event and any saved qualifying standard from your Master Events catalog.',
+                                          onConfirm: () => handleDeleteEvent(ev)
+                                        })
+                                      }
+                                      title="Delete event"
                                       className="rounded p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
                                     >
                                       <Trash2 className="h-3.5 w-3.5" />
@@ -10360,7 +10379,15 @@ ${legRowsHtml}
                                       )}
                                     </div>
                                     <button
-                                      onClick={() => handleDeleteCommittedRow(dupRow.id)}
+                                      onClick={() =>
+                                        setPendingDeleteAction({
+                                          title: 'Delete Duplicate Performance Entry?',
+                                          badgeText: `${dupRow.name} • ${dupRow.eventName}: ${dupRow.markDisplay} (${dupRow.meetName}, ${dupRow.meetDate})`,
+                                          description:
+                                            'This specific performance record will be permanently removed from Firestore.',
+                                          onConfirm: () => handleDeleteCommittedRow(dupRow.id)
+                                        })
+                                      }
                                       className="inline-flex items-center gap-1 rounded bg-rose-50 px-2 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-600 hover:text-white"
                                     >
                                       <Trash2 className="h-3 w-3" /> Delete Entry
@@ -10723,7 +10750,15 @@ ${legRowsHtml}
                                         <Edit3 className="h-3.5 w-3.5" />
                                       </button>
                                       <button
-                                        onClick={() => handleDeleteCommittedRow(row.id)}
+                                        onClick={() =>
+                                          setPendingDeleteAction({
+                                            title: 'Delete Committed Performance?',
+                                            badgeText: `${row.name} • ${row.eventName}: ${row.markDisplay} (${row.meetName}, ${row.meetDate})`,
+                                            description:
+                                              'This performance record will be permanently deleted from your Firestore database.',
+                                            onConfirm: () => handleDeleteCommittedRow(row.id)
+                                          })
+                                        }
                                         title="Delete row"
                                         className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
                                       >
@@ -13293,6 +13328,72 @@ ${legRowsHtml}
                     </tbody>
                   </table>
                 </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* =================================================================== */}
+      {/* DELETE CONFIRMATION MODAL                                           */}
+      {/* =================================================================== */}
+      {pendingDeleteAction && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs"
+          onClick={() => setPendingDeleteAction(null)}
+        >
+          <div
+            className="w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white text-slate-900 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-rose-200 bg-rose-50 px-5 py-3.5">
+              <div className="flex items-center gap-2">
+                <AlertTriangle className="h-5 w-5 text-rose-600" />
+                <h3 className="text-sm font-extrabold text-rose-950">
+                  {pendingDeleteAction.title}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPendingDeleteAction(null)}
+                className="rounded-lg p-1 text-rose-700 hover:bg-rose-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3 p-5">
+              {pendingDeleteAction.badgeText && (
+                <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-xs font-bold text-slate-800">
+                  {pendingDeleteAction.badgeText}
+                </div>
+              )}
+              <p className="text-xs leading-relaxed text-slate-600">
+                {pendingDeleteAction.description}
+              </p>
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setPendingDeleteAction(null)}
+                  className="rounded-lg border border-slate-300 bg-white px-4 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const action = pendingDeleteAction;
+                    setPendingDeleteAction(null);
+                    if (action?.onConfirm) {
+                      await action.onConfirm();
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-4 py-1.5 text-xs font-extrabold text-white shadow-xs hover:bg-rose-700"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Yes, Delete Permanently
+                </button>
               </div>
             </div>
           </div>
