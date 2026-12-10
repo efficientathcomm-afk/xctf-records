@@ -789,10 +789,18 @@ function parseSmartMeetText(rawText, { seasonType = 'OUTDOOR', meetName = 'Live 
     .map((l) => l.trim())
     .filter(Boolean);
 
+  // Auto-detect Cross Country when pasted text or meet name contains XC markers or 6K/8K distances
+  const hasExplicitXcSignal =
+    seasonType === 'XC' ||
+    /\b(?:xc|cross\s*country|6k|8k|6000\s*m|8000\s*m|1\.24\s*mi|3\.4\s*mi|4\s*mi|5\s*mi)\b/i.test(
+      `${meetName}\n${lines.slice(0, 25).join('\n')}`
+    );
+  const effectiveSeasonType = hasExplicitXcSignal ? 'XC' : seasonType;
+
   const resolveSmartEventId = (evObj) => {
     if (!evObj) return '';
     if (evObj.xcOnly || /^XC_/.test(evObj.code)) return evObj.code;
-    if (seasonType === 'XC') {
+    if (effectiveSeasonType === 'XC') {
       if (evObj.code === '3000M') return 'XC_3K';
       if (evObj.code === '5000M') return 'XC_5K';
       if (evObj.code === '6K') return 'XC_6K';
@@ -800,13 +808,13 @@ function parseSmartMeetText(rawText, { seasonType = 'OUTDOOR', meetName = 'Live 
       if (evObj.code === '10000M') return 'XC_10K';
       return `XC_${evObj.code}`;
     }
-    const prefix = seasonType === 'INDOOR' ? 'IN' : 'OUT';
+    const prefix = effectiveSeasonType === 'INDOOR' ? 'IN' : 'OUT';
     return `${prefix}_${evObj.code}`;
   };
 
   const resolveSmartEventName = (evObj) => {
     if (!evObj) return '';
-    if (seasonType === 'XC') {
+    if (effectiveSeasonType === 'XC') {
       if (evObj.code === '3000M') return '3K';
       if (evObj.code === '5000M') return '5K';
       if (evObj.code === '10000M') return '10K';
@@ -820,7 +828,7 @@ function parseSmartMeetText(rawText, { seasonType = 'OUTDOOR', meetName = 'Live 
       .map((tok) => ({ tok, parsed: parseMarkValue(tok, evType) }))
       .filter((x) => x.parsed !== null);
     if (valid.length === 0) return null;
-    if (seasonType === 'XC' && valid.length > 1) {
+    if (effectiveSeasonType === 'XC' && valid.length > 1) {
       // Total XC race time is always longer (higher sortValue) than per-mile/per-km pace
       valid.sort((a, b) => b.parsed.sortValue - a.parsed.sortValue);
     }
@@ -952,11 +960,11 @@ function parseSmartMeetText(rawText, { seasonType = 'OUTDOOR', meetName = 'Live 
           if (finalName) {
             const matchedRoster = rosterMap?.get(normalizeNameKey(finalName));
             const resolvedGender =
-              seasonType === 'XC' && matchedRoster?.gender
+              effectiveSeasonType === 'XC' && matchedRoster?.gender
                 ? matchedRoster.gender
                 : currentGender;
             const effectiveEvForRow =
-              seasonType === 'XC' && !explicitHeaderEvent
+              effectiveSeasonType === 'XC' && !explicitHeaderEvent
                 ? SMART_EVENT_PATTERNS.find((p) => p.code === (resolvedGender === 'W' ? '6K' : '8K')) ||
                   currentEvent
                 : currentEvent;
@@ -976,9 +984,13 @@ function parseSmartMeetText(rawText, { seasonType = 'OUTDOOR', meetName = 'Live 
               relayRunners: ptRelayRunners,
               classYear: classYear || matchedRoster?.classYear || '',
               gender: resolvedGender,
-              seasonType,
+              seasonType: effectiveSeasonType,
               seasonLabel: `${CURRENT_SEASON_YEAR} ${
-                seasonType === 'INDOOR' ? 'Indoor' : seasonType === 'XC' ? 'Cross Country' : 'Outdoor'
+                effectiveSeasonType === 'INDOOR'
+                  ? 'Indoor'
+                  : effectiveSeasonType === 'XC'
+                  ? 'Cross Country'
+                  : 'Outdoor'
               }`,
               eventId,
               eventName: eventLabel,
@@ -988,8 +1000,8 @@ function parseSmartMeetText(rawText, { seasonType = 'OUTDOOR', meetName = 'Live 
               sortValue: parsedMark.sortValue,
               wind,
               isWindAided,
-              round: seasonType === 'XC' ? '' : currentRound,
-              roundLabel: seasonType === 'XC' ? '' : currentRound,
+              round: effectiveSeasonType === 'XC' ? '' : currentRound,
+              roundLabel: effectiveSeasonType === 'XC' ? '' : currentRound,
               multiParent: '',
               isMultiSubEvent: false,
               parentMultiEvent: '',
@@ -1007,8 +1019,8 @@ function parseSmartMeetText(rawText, { seasonType = 'OUTDOOR', meetName = 'Live 
 
   let explicitHeaderEvent = false;
 
-  // If seasonType is XC and no explicit distance header appeared yet, default to 8K (Men) / 6K (Women)
-  if (seasonType === 'XC') {
+  // If effectiveSeasonType is XC and no explicit distance header appeared yet, default to 8K (Men) / 6K (Women)
+  if (effectiveSeasonType === 'XC') {
     const firstHeaderEv = lines
       .slice(0, 15)
       .filter((l) => !/\bgettysburg\b/i.test(l))
@@ -1089,7 +1101,7 @@ function parseSmartMeetText(rawText, { seasonType = 'OUTDOOR', meetName = 'Live 
       if (/\b(?:women|female)\b/i.test(line)) currentGender = 'W';
       else if (/\b(?:men|male)\b/i.test(line)) currentGender = 'M';
       currentRound =
-        seasonType === 'XC'
+        effectiveSeasonType === 'XC'
           ? ''
           : /semi/i.test(line)
           ? 'Semifinals'
@@ -1101,7 +1113,7 @@ function parseSmartMeetText(rawText, { seasonType = 'OUTDOOR', meetName = 'Live 
 
     // Also detect standalone gender headers in XC results (e.g., "Women's Results" / "Men's Individual Results")
     if (
-      seasonType === 'XC' &&
+      effectiveSeasonType === 'XC' &&
       !/\bgettysburg\b/i.test(line) &&
       line.length < 55 &&
       /\b(?:women|men)(?:'s)?\b/i.test(line) &&
@@ -1232,11 +1244,11 @@ function parseSmartMeetText(rawText, { seasonType = 'OUTDOOR', meetName = 'Live 
 
     const matchedRoster = rosterMap?.get(normalizeNameKey(finalName));
     const resolvedGender =
-      seasonType === 'XC' && matchedRoster?.gender
+      effectiveSeasonType === 'XC' && matchedRoster?.gender
         ? matchedRoster.gender
         : currentGender;
     const effectiveEvForRow =
-      seasonType === 'XC' && !explicitHeaderEvent
+      effectiveSeasonType === 'XC' && !explicitHeaderEvent
         ? SMART_EVENT_PATTERNS.find((p) => p.code === (resolvedGender === 'W' ? '6K' : '8K')) ||
           currentEvent
         : currentEvent;
@@ -1262,9 +1274,13 @@ function parseSmartMeetText(rawText, { seasonType = 'OUTDOOR', meetName = 'Live 
       relayRunners,
       classYear: classYear || matchedRoster?.classYear || '',
       gender: resolvedGender,
-      seasonType,
+      seasonType: effectiveSeasonType,
       seasonLabel: `${CURRENT_SEASON_YEAR} ${
-        seasonType === 'INDOOR' ? 'Indoor' : seasonType === 'XC' ? 'Cross Country' : 'Outdoor'
+        effectiveSeasonType === 'INDOOR'
+          ? 'Indoor'
+          : effectiveSeasonType === 'XC'
+          ? 'Cross Country'
+          : 'Outdoor'
       }`,
       eventId,
       eventName: shortMulti ? `${eventLabel} (${shortMulti})` : eventLabel,
@@ -1274,8 +1290,8 @@ function parseSmartMeetText(rawText, { seasonType = 'OUTDOOR', meetName = 'Live 
       sortValue: parsedMark.sortValue,
       wind,
       isWindAided,
-      round: seasonType === 'XC' ? '' : currentRound,
-      roundLabel: seasonType === 'XC' ? '' : currentRound,
+      round: effectiveSeasonType === 'XC' ? '' : currentRound,
+      roundLabel: effectiveSeasonType === 'XC' ? '' : currentRound,
       multiParent: shortMulti,
       isMultiSubEvent,
       parentMultiEvent: currentMultiParent,
@@ -1331,7 +1347,8 @@ function evaluateMarksAgainstHistory(incomingMarks, historicalPerformances, even
   }
 
   return incomingMarks.map((m) => {
-    const isXC = m.seasonType === 'XC' || /^XC_/i.test(String(m.eventId || ''));
+    const isXC =
+      m.seasonType === 'XC' || /^(?:XC_|(?:IN|OUT)_(?:6K|8K)$)/i.test(String(m.eventId || ''));
     const meta = eventMetaMap.get(`${m.gender}|${m.eventId}`);
     const isDesc =
       meta?.type === 'FIELD' ||
@@ -4891,6 +4908,9 @@ export default function App() {
       meetDate: CURRENT_SEASON_YEAR,
       rosterMap: rosterByName
     });
+    if (parsed.length > 0 && parsed[0].seasonType === 'XC' && liveSeasonType !== 'XC') {
+      setLiveSeasonType('XC');
+    }
     if (appendMode && liveRawMarks.length > 0) {
       const mergedMap = new Map();
       liveRawMarks.forEach((m) =>
@@ -5335,6 +5355,9 @@ export default function App() {
       meetDate: postMeetDate || CURRENT_SEASON_YEAR,
       rosterMap: rosterByName
     });
+    if (parsed.length > 0 && parsed[0].seasonType === 'XC' && postMeetSeason !== 'XC') {
+      setPostMeetSeason('XC');
+    }
     setStagedPostMarks(evaluateMarksAgainstHistory(parsed, effectivePerformances, eventsCatalog));
     setPostGenderFilter('ALL');
     setPostBadgeFilter('ALL');
