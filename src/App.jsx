@@ -1991,6 +1991,7 @@ export default function App() {
   const [liveMeetDate, setLiveMeetDate] = useState(CURRENT_SEASON_YEAR);
   const [liveLocation, setLiveLocation] = useState('');
   const [liveSeasonType, setLiveSeasonType] = useState('OUTDOOR');
+  const [liveSelectedCompKey, setLiveSelectedCompKey] = useState('');
   const [liveSmartPaste, setLiveSmartPaste] = useState('');
   const [liveRawMarks, setLiveRawMarks] = useState([]);
   const [liveUpcomingEntries, setLiveUpcomingEntries] = useState([]);
@@ -2011,6 +2012,7 @@ export default function App() {
   const [postMeetDate, setPostMeetDate] = useState(CURRENT_SEASON_YEAR);
   const [postMeetLocation, setPostMeetLocation] = useState('');
   const [postMeetSeason, setPostMeetSeason] = useState('OUTDOOR');
+  const [postSelectedCompKey, setPostSelectedCompKey] = useState('');
   const [postMeetPaste, setPostMeetPaste] = useState('');
   const [stagedPostMarks, setStagedPostMarks] = useState([]);
   const [postGenderFilter, setPostGenderFilter] = useState('ALL');
@@ -2764,6 +2766,70 @@ export default function App() {
     canonicalLocationsList.forEach((loc) => map.set(loc.name, loc.venueType));
     return map;
   }, [canonicalLocationsList]);
+
+  const scheduledCompetitionsOptions = useMemo(() => {
+    const byKey = new Map();
+    Object.entries(compMetadataMap).forEach(([key, meta]) => {
+      if (!meta?.meetName) return;
+      byKey.set(key, {
+        key,
+        meetName: String(meta.meetName || '').trim(),
+        location: String(meta.location || '').trim(),
+        meetDate: String(meta.meetDate || '').trim(),
+        seasonType: String(meta.seasonType || 'OUTDOOR').trim()
+      });
+    });
+    effectivePerformances.forEach((p) => {
+      const meetName = String(p.meetName || '').trim();
+      const meetDate = String(p.meetDate || '').trim();
+      const seasonType = String(p.seasonType || 'OUTDOOR').trim();
+      if (!meetName) return;
+      const key = `${meetName}|${meetDate}|${seasonType}`;
+      if (!byKey.has(key)) {
+        byKey.set(key, {
+          key,
+          meetName,
+          location: String(p.location || compMetadataMap[key]?.location || '').trim(),
+          meetDate,
+          seasonType
+        });
+      }
+    });
+
+    const cleanDateForSort = (dStr) =>
+      String(dStr || '').replace(/(\b[A-Za-z]+\.?\s+\d{1,2})\s*-\s*\d{1,2}/, '$1');
+
+    return Array.from(byKey.values()).sort((a, b) => {
+      const da = Date.parse(cleanDateForSort(a.meetDate));
+      const dbDate = Date.parse(cleanDateForSort(b.meetDate));
+      if (Number.isFinite(da) && Number.isFinite(dbDate) && da !== dbDate) {
+        return dbDate - da;
+      }
+      return a.meetName.localeCompare(b.meetName);
+    });
+  }, [compMetadataMap, effectivePerformances]);
+
+  function handleSelectLiveScheduledCompetition(compKey) {
+    setLiveSelectedCompKey(compKey);
+    if (!compKey) return;
+    const found = scheduledCompetitionsOptions.find((c) => c.key === compKey);
+    if (!found) return;
+    setLiveMeetTitle(found.meetName);
+    setLiveMeetDate(found.meetDate || CURRENT_SEASON_YEAR);
+    setLiveLocation(found.location || '');
+    setLiveSeasonType(found.seasonType || 'OUTDOOR');
+  }
+
+  function handleSelectPostScheduledCompetition(compKey) {
+    setPostSelectedCompKey(compKey);
+    if (!compKey) return;
+    const found = scheduledCompetitionsOptions.find((c) => c.key === compKey);
+    if (!found) return;
+    setPostMeetName(found.meetName);
+    setPostMeetDate(found.meetDate || CURRENT_SEASON_YEAR);
+    setPostMeetLocation(found.location || '');
+    setPostMeetSeason(found.seasonType || 'OUTDOOR');
+  }
 
   const enrichedVenuesList = useMemo(() => {
     const q = venueSearch.trim().toLowerCase();
@@ -4722,73 +4788,99 @@ export default function App() {
     setTimeout(() => setCopiedHtml(false), 2000);
   }
 
-  // ==========================================================================
-  // SECTION 3 COMPUTATIONS (IN-MEET TOOLS, ATHLETICLIVE & QUALIFYING STANDARDS)
-  // ==========================================================================
-  async function handleFetchAthleticLive() {
-    if (!athleticLiveUrl.trim()) return;
+  async function handleFetchAthleticLive(e) {
+    if (e && e.preventDefault) e.preventDefault();
+    const trimmedUrl = athleticLiveUrl.trim();
+    if (!trimmedUrl) return;
     setFetchingLive(true);
     setLiveError('');
+
     try {
-      const res = await fetch(
-        `/api/athleticlive?url=${encodeURIComponent(athleticLiveUrl.trim())}&team=Gettysburg`
+      const apiRes = await fetch(
+        `/api/athleticlive?url=${encodeURIComponent(trimmedUrl)}&team=Gettysburg`
       );
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Proxy error');
+      const data = await apiRes.json();
+      if (!apiRes.ok || data.error) {
+        throw new Error(data.error || `Proxy HTTP ${apiRes.status}`);
+      }
 
-      const rawEntries = [];
       const payload = data.rawTeamPayload || {};
-      if (Array.isArray(payload.results)) {
-        payload.results.forEach((r) => rawEntries.push(r));
-      }
-      if (Array.isArray(payload.entries)) {
-        payload.entries.forEach((r) => rawEntries.push({ ...r, is_entry_only: true }));
-      }
-      if (Array.isArray(payload.scratches)) {
-        payload.scratches.forEach((r) => rawEntries.push({ ...r, is_scratch: true }));
-      }
-      if (Array.isArray(payload.heat_sheets)) {
-        payload.heat_sheets.forEach((r) => rawEntries.push({ ...r, is_entry_only: true }));
-      }
-      if (Array.isArray(payload.start_lists)) {
-        payload.start_lists.forEach((r) => rawEntries.push({ ...r, is_entry_only: true }));
-      }
-      if (Array.isArray(data.entries)) {
-        data.entries.forEach((r) => rawEntries.push({ ...r, is_entry_only: true }));
-      }
-      if (Array.isArray(payload.events)) {
-        payload.events.forEach((ev) => {
-          (ev.results || []).forEach((r) => rawEntries.push({ ...r, event: ev }));
-          (ev.entries || ev.heat_sheets || []).forEach((r) =>
-            rawEntries.push({ ...r, event: ev, is_entry_only: true })
-          );
-        });
-      }
+      const rawResults = Array.isArray(payload.results) ? payload.results : [];
+      const rawUpcoming = Array.isArray(payload.entries)
+        ? payload.entries.map((ent) => ({ ...ent, is_entry_only: true }))
+        : [];
+      const rawScratches = Array.isArray(payload.scratches)
+        ? payload.scratches.map((sc) => ({ ...sc, is_scratch: true }))
+        : [];
+      const rawEntries = [...rawResults, ...rawUpcoming, ...rawScratches];
 
-      const resolvedMeetName = data.meetName || 'AthleticLIVE Meet';
-      const resolvedMeetDate = formatFlexibleMeetDate(data.meetDate || CURRENT_SEASON_YEAR);
-      const resolvedSeasonType =
-        data.seasonType || (data.isXC ? 'XC' : data.isIndoor ? 'INDOOR' : 'OUTDOOR');
-      const existingCompMatch = Object.values(compMetadataMap).find(
-        (c) =>
-          String(c?.meetName || '').trim().toLowerCase() === resolvedMeetName.toLowerCase() &&
-          c?.location
+      const selectedLiveComp = liveSelectedCompKey
+        ? scheduledCompetitionsOptions.find((c) => c.key === liveSelectedCompKey) || null
+        : null;
+      const proxyMeetName = String(data.meetName || '').trim();
+      const isGenericProxyName = !proxyMeetName || /^AthleticLIVE Meet #\d+$/i.test(proxyMeetName);
+      const hasManualLiveTitle =
+        Boolean(liveMeetTitle.trim()) &&
+        liveMeetTitle.trim() !== 'AthleticLIVE Meet' &&
+        !/^AthleticLIVE Meet #\d+$/i.test(liveMeetTitle.trim());
+
+      const resolvedMeetName =
+        selectedLiveComp?.meetName ||
+        (hasManualLiveTitle ? liveMeetTitle.trim() : '') ||
+        (!isGenericProxyName ? proxyMeetName : '') ||
+        proxyMeetName ||
+        'AthleticLIVE Meet';
+
+      const proxyMeetDate = String(data.meetDate || '').trim();
+      const hasManualLiveDate =
+        Boolean(liveMeetDate.trim()) && liveMeetDate.trim() !== CURRENT_SEASON_YEAR;
+      const resolvedMeetDate = formatFlexibleMeetDate(
+        selectedLiveComp?.meetDate ||
+          (hasManualLiveDate ? liveMeetDate.trim() : '') ||
+          (proxyMeetDate && proxyMeetDate !== '2026' ? proxyMeetDate : '') ||
+          liveMeetDate.trim() ||
+          proxyMeetDate ||
+          CURRENT_SEASON_YEAR
       );
+
+      const resolvedSeasonType =
+        selectedLiveComp?.seasonType ||
+        (liveSelectedCompKey ? liveSeasonType : '') ||
+        (data.isXC ? 'XC' : '') ||
+        (liveSeasonType !== 'OUTDOOR' ? liveSeasonType : '') ||
+        data.seasonType ||
+        (data.isIndoor ? 'INDOOR' : 'OUTDOOR');
+
+      const existingCompMatch =
+        selectedLiveComp ||
+        scheduledCompetitionsOptions.find(
+          (c) =>
+            c.meetName.toLowerCase() === resolvedMeetName.toLowerCase() &&
+            Boolean(c.location)
+        ) ||
+        null;
       const resolvedLocation = String(
-        data.location || existingCompMatch?.location || ''
+        selectedLiveComp?.location ||
+          liveLocation.trim() ||
+          data.location ||
+          existingCompMatch?.location ||
+          ''
       ).trim();
 
       setLiveMeetTitle(resolvedMeetName);
       setLiveMeetDate(resolvedMeetDate);
       setLiveLocation(resolvedLocation);
       setLiveSeasonType(resolvedSeasonType);
+      if (selectedLiveComp) setPostSelectedCompKey(selectedLiveComp.key);
       setPostMeetName(resolvedMeetName);
       setPostMeetDate(resolvedMeetDate);
       if (resolvedLocation) setPostMeetLocation(resolvedLocation);
       setPostMeetSeason(resolvedSeasonType);
 
       if (!data.teamFound && rawEntries.length === 0) {
-        setLiveError(`Gettysburg was not found on ${resolvedMeetName} (no results or entries returned).`);
+        setLiveError(
+          `Gettysburg was not found on ${resolvedMeetName} (no results or entries returned).`
+        );
         setLiveRawMarks([]);
         setLiveUpcomingEntries([]);
         return;
@@ -4974,36 +5066,48 @@ export default function App() {
   }
 
   function handleParseLiveSmartPaste(appendMode = false) {
+    const selectedLiveComp = liveSelectedCompKey
+      ? scheduledCompetitionsOptions.find((c) => c.key === liveSelectedCompKey) || null
+      : null;
+    const effectiveInputSeason = selectedLiveComp?.seasonType || liveSeasonType;
+    const effectiveInputName = selectedLiveComp?.meetName || liveMeetTitle;
+    const effectiveInputDate = selectedLiveComp?.meetDate || liveMeetDate || CURRENT_SEASON_YEAR;
+
     const parsed = parseSmartMeetText(liveSmartPaste, {
-      seasonType: liveSeasonType,
-      meetName: liveMeetTitle,
-      meetDate: liveMeetDate || CURRENT_SEASON_YEAR,
+      seasonType: effectiveInputSeason,
+      meetName: effectiveInputName,
+      meetDate: effectiveInputDate,
       rosterMap: rosterByName
     });
-    const detectedSeason = parsed[0]?.seasonType || liveSeasonType;
-    const detectedName = parsed[0]?.meetName || liveMeetTitle;
-    const detectedDate = parsed[0]?.meetDate || liveMeetDate || CURRENT_SEASON_YEAR;
-    if (parsed.length > 0 && detectedSeason === 'XC' && liveSeasonType !== 'XC') {
+    const detectedSeason = selectedLiveComp?.seasonType || parsed[0]?.seasonType || liveSeasonType;
+    const detectedName = selectedLiveComp?.meetName || parsed[0]?.meetName || liveMeetTitle;
+    const detectedDate =
+      selectedLiveComp?.meetDate || parsed[0]?.meetDate || liveMeetDate || CURRENT_SEASON_YEAR;
+    if (!selectedLiveComp && parsed.length > 0 && detectedSeason === 'XC' && liveSeasonType !== 'XC') {
       setLiveSeasonType('XC');
     }
-    if (detectedName && detectedName !== liveMeetTitle) {
+    if (!selectedLiveComp && detectedName && detectedName !== liveMeetTitle) {
       setLiveMeetTitle(detectedName);
     }
-    if (detectedDate && detectedDate !== liveMeetDate) {
+    if (!selectedLiveComp && detectedDate && detectedDate !== liveMeetDate) {
       setLiveMeetDate(detectedDate);
     }
-    const existingComp = Object.values(compMetadataMap).find(
-      (c) =>
-        String(c?.meetName || '').trim().toLowerCase() === detectedName.trim().toLowerCase() &&
-        c?.location
-    );
-    const resolvedLoc = liveLocation.trim() || existingComp?.location || '';
+    const existingComp =
+      selectedLiveComp ||
+      scheduledCompetitionsOptions.find(
+        (c) => c.meetName.toLowerCase() === detectedName.trim().toLowerCase() && Boolean(c.location)
+      );
+    const resolvedLoc =
+      selectedLiveComp?.location || liveLocation.trim() || existingComp?.location || '';
     if (!liveLocation.trim() && resolvedLoc) {
       setLiveLocation(resolvedLoc);
     }
 
     const withContext = parsed.map((m) => ({
       ...m,
+      meetName: detectedName,
+      meetDate: detectedDate,
+      seasonType: detectedSeason,
       location: resolvedLoc
     }));
 
@@ -5466,38 +5570,50 @@ export default function App() {
   // SECTION 4 COMPUTATIONS (POST-MEET IMPORT, COMMIT & SID RECAP)
   // ==========================================================================
   function handleStagePostMeetPaste() {
+    const selectedPostComp = postSelectedCompKey
+      ? scheduledCompetitionsOptions.find((c) => c.key === postSelectedCompKey) || null
+      : null;
+    const effectiveInputSeason = selectedPostComp?.seasonType || postMeetSeason;
+    const effectiveInputName = selectedPostComp?.meetName || postMeetName || 'Staged Meet';
+    const effectiveInputDate = selectedPostComp?.meetDate || postMeetDate || CURRENT_SEASON_YEAR;
+
     const parsed = parseSmartMeetText(postMeetPaste, {
-      seasonType: postMeetSeason,
-      meetName: postMeetName || 'Staged Meet',
-      meetDate: postMeetDate || CURRENT_SEASON_YEAR,
+      seasonType: effectiveInputSeason,
+      meetName: effectiveInputName,
+      meetDate: effectiveInputDate,
       rosterMap: rosterByName
     });
-    const detectedSeason = parsed[0]?.seasonType || postMeetSeason;
+    const detectedSeason = selectedPostComp?.seasonType || parsed[0]?.seasonType || postMeetSeason;
     const detectedName =
-      parsed[0]?.meetName && parsed[0].meetName !== 'Staged Meet'
+      selectedPostComp?.meetName ||
+      (parsed[0]?.meetName && parsed[0].meetName !== 'Staged Meet'
         ? parsed[0].meetName
-        : postMeetName;
+        : postMeetName);
     const detectedDate =
-      parsed[0]?.meetDate && parsed[0].meetDate !== CURRENT_SEASON_YEAR
+      selectedPostComp?.meetDate ||
+      (parsed[0]?.meetDate && parsed[0].meetDate !== CURRENT_SEASON_YEAR
         ? parsed[0].meetDate
-        : postMeetDate;
+        : postMeetDate);
 
-    if (parsed.length > 0 && detectedSeason === 'XC' && postMeetSeason !== 'XC') {
+    if (!selectedPostComp && parsed.length > 0 && detectedSeason === 'XC' && postMeetSeason !== 'XC') {
       setPostMeetSeason('XC');
     }
-    if (detectedName && !postMeetName.trim()) {
+    if (!selectedPostComp && detectedName && !postMeetName.trim()) {
       setPostMeetName(detectedName);
     }
-    if (detectedDate && postMeetDate === CURRENT_SEASON_YEAR) {
+    if (!selectedPostComp && detectedDate && postMeetDate === CURRENT_SEASON_YEAR) {
       setPostMeetDate(formatFlexibleMeetDate(detectedDate));
     }
 
-    const existingComp = Object.values(compMetadataMap).find(
-      (c) =>
-        String(c?.meetName || '').trim().toLowerCase() ===
-          String(detectedName || '').trim().toLowerCase() && c?.location
-    );
-    const resolvedLoc = postMeetLocation.trim() || existingComp?.location || '';
+    const existingComp =
+      selectedPostComp ||
+      scheduledCompetitionsOptions.find(
+        (c) =>
+          c.meetName.toLowerCase() === String(detectedName || '').trim().toLowerCase() &&
+          Boolean(c.location)
+      );
+    const resolvedLoc =
+      selectedPostComp?.location || postMeetLocation.trim() || existingComp?.location || '';
     if (!postMeetLocation.trim() && resolvedLoc) {
       setPostMeetLocation(resolvedLoc);
     }
@@ -10526,27 +10642,26 @@ ${legRowsHtml}
                       <code>https://live.athletic.net/meets/45120</code>) to pull live Gettysburg
                       marks, splits, and DIII list rankings.
                     </p>
-                    <div className="mt-3 flex gap-2">
+                    <form onSubmit={handleFetchAthleticLive} className="mt-3 flex gap-2">
                       <input
                         type="url"
                         value={athleticLiveUrl}
                         onChange={(e) => setAthleticLiveUrl(e.target.value)}
                         placeholder="https://live.athletic.net/meets/..."
-                        className="flex-1 rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-900 focus:border-indigo-600 focus:bg-white focus:outline-none"
+                        className="flex-1 rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs text-slate-900 focus:border-indigo-600 focus:bg-white focus:outline-none"
                       />
                       <button
-                        type="button"
-                        onClick={handleFetchAthleticLive}
+                        type="submit"
                         disabled={fetchingLive || !athleticLiveUrl.trim()}
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-extrabold text-white shadow-xs hover:bg-indigo-700 disabled:opacity-40"
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-extrabold text-white shadow-xs hover:bg-indigo-700 disabled:opacity-40"
                       >
                         <RefreshCw className={`h-3.5 w-3.5 ${fetchingLive ? 'animate-spin' : ''}`} />
-                        {fetchingLive ? 'Fetching...' : 'Pull Live'}
+                        {fetchingLive ? 'Polling...' : 'Pull Live'}
                       </button>
-                    </div>
+                    </form>
                     {liveError && (
-                      <div className="mt-2.5 flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-800">
-                        <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-rose-600" />
+                      <div className="mt-2.5 flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-800">
+                        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
                         <span>{liveError}</span>
                       </div>
                     )}
@@ -10554,19 +10669,20 @@ ${legRowsHtml}
 
                   <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs lg:col-span-7">
                     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
-                      <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#002F6C]">
-                        2. Meet Context &amp; Live Smart-Paste
+                      <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-800">
+                        2. Live Smart-Paste (TFRRS / Flash Results / Hy-Tek / PT Timing)
                       </h3>
                       <div className="inline-flex rounded-lg bg-slate-100 p-0.5 text-[11px]">
                         {['INDOOR', 'OUTDOOR', 'XC'].map((s) => (
                           <button
                             key={s}
                             type="button"
-                            onClick={() => setLiveSeasonType(s)}
-                            className={`rounded-md px-2 py-0.5 font-bold ${
-                              liveSeasonType === s
-                                ? 'bg-[#002F6C] text-white'
-                                : 'text-slate-600 hover:text-slate-900'
+                            onClick={() => {
+                              setLiveSelectedCompKey('');
+                              setLiveSeasonType(s);
+                            }}
+                            className={`rounded-md px-2.5 py-0.5 font-bold ${
+                              liveSeasonType === s ? 'bg-[#002F6C] text-white' : 'text-slate-600'
                             }`}
                           >
                             {s}
@@ -10575,11 +10691,48 @@ ${legRowsHtml}
                       </div>
                     </div>
 
+                    <div className="mt-2.5 rounded-xl border border-indigo-200 bg-indigo-50/60 p-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <label className="text-[11px] font-extrabold uppercase tracking-wider text-indigo-950">
+                          Scheduled Competition (Locks Meet, Course, Date &amp; Season):
+                        </label>
+                        {liveSelectedCompKey && (
+                          <button
+                            type="button"
+                            onClick={() => setLiveSelectedCompKey('')}
+                            className="text-[11px] font-bold text-indigo-700 hover:underline"
+                          >
+                            Unlock / Manual Edit
+                          </button>
+                        )}
+                      </div>
+                      <select
+                        value={liveSelectedCompKey}
+                        onChange={(e) => handleSelectLiveScheduledCompetition(e.target.value)}
+                        className="mt-1.5 w-full rounded-lg border border-indigo-300 bg-white px-2.5 py-1.5 text-xs font-extrabold text-[#002F6C] focus:border-indigo-600 focus:outline-none"
+                      >
+                        <option value="">
+                          -- Select Pre-Entered Competition ({scheduledCompetitionsOptions.length}{' '}
+                          available) or Enter Manually Below --
+                        </option>
+                        {scheduledCompetitionsOptions.map((c) => (
+                          <option key={c.key} value={c.key}>
+                            [{c.seasonType}] {c.meetName}
+                            {c.meetDate ? ` — ${c.meetDate}` : ''}
+                            {c.location ? ` (${c.location})` : ''}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
                     <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-3">
                       <input
                         type="text"
                         value={liveMeetTitle}
-                        onChange={(e) => setLiveMeetTitle(e.target.value)}
+                        onChange={(e) => {
+                          setLiveSelectedCompKey('');
+                          setLiveMeetTitle(e.target.value);
+                        }}
                         placeholder="Meet Name (auto-fills from URL)"
                         className="rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-xs font-bold text-slate-800 focus:border-indigo-600 focus:bg-white focus:outline-none"
                       />
@@ -10587,14 +10740,20 @@ ${legRowsHtml}
                         type="text"
                         list="live-canonical-venues"
                         value={liveLocation}
-                        onChange={(e) => setLiveLocation(e.target.value)}
+                        onChange={(e) => {
+                          setLiveSelectedCompKey('');
+                          setLiveLocation(e.target.value);
+                        }}
                         placeholder="Venue / XC Course (e.g. Goodman Campus)"
                         className="rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-800 focus:border-indigo-600 focus:bg-white focus:outline-none"
                       />
                       <input
                         type="text"
                         value={liveMeetDate}
-                        onChange={(e) => setLiveMeetDate(e.target.value)}
+                        onChange={(e) => {
+                          setLiveSelectedCompKey('');
+                          setLiveMeetDate(e.target.value);
+                        }}
                         placeholder="Meet Date (e.g. Oct 3, 2026)"
                         className="rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1.5 font-mono text-xs text-slate-800 focus:border-indigo-600 focus:bg-white focus:outline-none"
                       />
@@ -11296,30 +11455,22 @@ ${legRowsHtml}
                     Section 4 • Post-Meet Audit &amp; SID Recap
                   </div>
                   <h2 className="text-base font-extrabold text-slate-900">
-                    Stage Final Meet Results, Verify Rounds &amp; Commit to Firestore
+                    Verify Final Marks, Generate Gettysburg SID Recap &amp; Commit to DB
                   </h2>
                 </div>
+
                 <div className="flex flex-wrap items-center gap-2">
-                  {evaluatedLiveMarks.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={handlePromoteLiveToPostMeet}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1 text-xs font-extrabold text-indigo-800 hover:bg-indigo-100"
-                    >
-                      <Radio className="h-3.5 w-3.5 text-indigo-600" />
-                      Load {evaluatedLiveMarks.length} Live Marks
-                    </button>
-                  )}
-                  <div className="inline-flex rounded-lg bg-slate-100 p-0.5 text-xs">
+                  <div className="inline-flex rounded-lg bg-slate-100 p-1 text-xs">
                     {['INDOOR', 'OUTDOOR', 'XC'].map((s) => (
                       <button
                         key={s}
                         type="button"
-                        onClick={() => setPostMeetSeason(s)}
-                        className={`rounded-md px-2.5 py-1 font-bold ${
-                          postMeetSeason === s
-                            ? 'bg-[#002F6C] text-white'
-                            : 'text-slate-600 hover:text-slate-900'
+                        onClick={() => {
+                          setPostSelectedCompKey('');
+                          setPostMeetSeason(s);
+                        }}
+                        className={`rounded-md px-3 py-1 font-bold ${
+                          postMeetSeason === s ? 'bg-[#002F6C] text-white' : 'text-slate-600'
                         }`}
                       >
                         {s}
@@ -11327,6 +11478,40 @@ ${legRowsHtml}
                     ))}
                   </div>
                 </div>
+              </div>
+
+              <div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50/60 p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="text-[11px] font-extrabold uppercase tracking-wider text-emerald-950">
+                    Select Pre-Entered Competition from Schedule (Locks Meet, Course, Date &amp; Season):
+                  </label>
+                  {postSelectedCompKey && (
+                    <button
+                      type="button"
+                      onClick={() => setPostSelectedCompKey('')}
+                      className="text-[11px] font-bold text-emerald-800 hover:underline"
+                    >
+                      Unlock / Manual Edit
+                    </button>
+                  )}
+                </div>
+                <select
+                  value={postSelectedCompKey}
+                  onChange={(e) => handleSelectPostScheduledCompetition(e.target.value)}
+                  className="mt-1.5 w-full rounded-lg border border-emerald-300 bg-white px-3 py-2 text-xs font-extrabold text-[#002F6C] focus:border-[#002F6C] focus:outline-none"
+                >
+                  <option value="">
+                    -- Select Pre-Entered Competition ({scheduledCompetitionsOptions.length}{' '}
+                    available) or Enter Manually Below --
+                  </option>
+                  {scheduledCompetitionsOptions.map((c) => (
+                    <option key={c.key} value={c.key}>
+                      [{c.seasonType}] {c.meetName}
+                      {c.meetDate ? ` — ${c.meetDate}` : ''}
+                      {c.location ? ` (${c.location})` : ''}
+                    </option>
+                  ))}
+                </select>
               </div>
 
               <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -11337,7 +11522,10 @@ ${legRowsHtml}
                   <input
                     type="text"
                     value={postMeetName}
-                    onChange={(e) => setPostMeetName(e.target.value)}
+                    onChange={(e) => {
+                      setPostSelectedCompKey('');
+                      setPostMeetName(e.target.value);
+                    }}
                     placeholder="e.g., Paul Short Run or Centennial Championships"
                     className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-900 focus:border-[#002F6C] focus:bg-white focus:outline-none"
                   />
@@ -11350,7 +11538,10 @@ ${legRowsHtml}
                     type="text"
                     list="postmeet-canonical-venues"
                     value={postMeetLocation}
-                    onChange={(e) => setPostMeetLocation(e.target.value)}
+                    onChange={(e) => {
+                      setPostSelectedCompKey('');
+                      setPostMeetLocation(e.target.value);
+                    }}
                     placeholder="e.g., Goodman Campus (Lehigh) or Big Spring HS"
                     className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-900 focus:border-[#002F6C] focus:bg-white focus:outline-none"
                   />
@@ -11367,7 +11558,10 @@ ${legRowsHtml}
                   <input
                     type="text"
                     value={postMeetDate}
-                    onChange={(e) => setPostMeetDate(e.target.value)}
+                    onChange={(e) => {
+                      setPostSelectedCompKey('');
+                      setPostMeetDate(e.target.value);
+                    }}
                     placeholder="e.g., Oct 3, 2026"
                     className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-900 focus:border-[#002F6C] focus:bg-white focus:outline-none"
                   />
