@@ -182,65 +182,6 @@ export default async function handler(req, res) {
       if (/\bindoor\b/i.test(out.meetName)) out.isIndoor = true;
       if (/\b(?:xc|cross\s*country)\b/i.test(out.meetName)) out.isXC = true;
     }
-      }
-      const mDate = meetSource.sd || meetSource.start_date || meetSource.d || meetSource.date || '';
-      if (mDate) {
-        out.meetDate = String(mDate).slice(0, 10);
-      }
-
-      const teamsArr = meetSource.tms || meetSource.teams || meetSource.t || [];
-      if (!teamId && Array.isArray(teamsArr)) {
-        const teamRegex = new RegExp(team.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
-        const matchedTeam = teamsArr.find((t) =>
-          teamRegex.test(String(t.n || t.name || t.sn || t.team_name || ''))
-        );
-        if (matchedTeam) {
-          teamId = String(matchedTeam.i || matchedTeam.id || matchedTeam.team_id || matchedTeam._id);
-          out.teamName = matchedTeam.n || matchedTeam.name || team;
-        }
-      }
-    }
-
-    if (!teamId) {
-      return res.status(200).json({
-        meetId,
-        meetName: out.meetName || `AthleticLIVE Meet #${meetId}`,
-        meetDate: out.meetDate,
-        isIndoor: out.isIndoor,
-        teamFound: false,
-        teamId: null,
-        teamName: team,
-        rawTeamPayload: { results: [], entries: [] }
-      });
-    }
-
-    // 2. Fetch team_detail directly from data.athletic.live/team_detail/_doc/{teamId}
-    const teamDoc = await fetchJsonDoc(`https://data.athletic.live/team_detail/_doc/${teamId}`);
-    const teamSource = teamDoc.data?._source || teamDoc.data || null;
-
-    if (!teamSource) {
-      return res.status(502).json({
-        error: `data.athletic.live returned HTTP ${teamDoc.status} for team_detail #${teamId}`
-      });
-    }
-
-    if (teamSource.n || teamSource.name) out.teamName = teamSource.n || teamSource.name;
-    const meetInfo = teamSource.mi && typeof teamSource.mi === 'object' ? teamSource.mi : null;
-    if (meetInfo) {
-      const mInfoName = meetInfo.n || meetInfo.name || meetInfo.mn || '';
-      if (mInfoName && !out.meetName) {
-        out.meetName = String(mInfoName);
-        if (/\bindoor\b/i.test(out.meetName) || meetInfo.ii === true) out.isIndoor = true;
-      }
-      const mInfoDate = meetInfo.sd || meetInfo.start_date || meetInfo.d || '';
-      if (mInfoDate && out.meetDate === '2026') {
-        out.meetDate = String(mInfoDate).slice(0, 10);
-      }
-    }
-    if (teamSource.mn && !out.meetName) {
-      out.meetName = String(teamSource.mn);
-      if (/\bindoor\b/i.test(out.meetName)) out.isIndoor = true;
-    }
 
     const formatRunnerNames = (arr) => {
       if (!Array.isArray(arr) || arr.length === 0) return '';
@@ -584,6 +525,17 @@ export default async function handler(req, res) {
         event_name: `${gender} ${cleanEventName}`,
         gender,
         round,
+        athlete_name: `Gettysburg Relay${squadSuffix}`,
+        relay_runners: relayRunners,
+        year: '',
+        mark: markStr,
+        wind: '',
+        place: placeStr,
+        diii_rank_label: diiiRankLabel,
+        diii_rank_num: diiiRankNum
+      });
+    });
+
     // Infer indoor or XC season from event names if meet title didn't specify
     if (!out.isXC && !out.isIndoor) {
       const hasXcEv = [...out.results, ...out.entries].some((item) =>
