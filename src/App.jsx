@@ -1829,6 +1829,7 @@ export default function App() {
   const [aiSingleStagedRows, setAiSingleStagedRows] = useState([]);
   const [aiSingleParsing, setAiSingleParsing] = useState(false);
   const [aiSingleStatus, setAiSingleStatus] = useState('');
+  const [geminiApiKey, setGeminiApiKey] = useState('');
   const [aliasOverrides, setAliasOverrides] = useState({});
   const [syncingSheets, setSyncingSheets] = useState(false);
   const [sheetsSyncProgress, setSheetsSyncProgress] = useState('');
@@ -2853,12 +2854,298 @@ export default function App() {
     setAiSingleSeason(found.seasonType || 'OUTDOOR');
   }
 
+  // Deterministic, zero-API-key parser for any pre-TFRRS single-meet format (PDF, HTML, Hy-Tek, newspaper, tables)
+  function parseLegacySingleMeetDeterministic(
+    rawInput,
+    { resolvedMeetName, resolvedMeetDate, resolvedLocation, resolvedSeason, defaultGender, gettysburgOnly }
+  ) {
+    const LEGACY_EVENT_PATTERNS = [
+      ...SMART_EVENT_PATTERNS,
+      { re: /\b100\s*y(?:d|ard)?s?\b/i, code: '100M', name: '100m', type: 'TRACK', converted: true },
+      { re: /\b220\s*y(?:d|ard)?s?\b/i, code: '200M', name: '200m', type: 'TRACK', converted: true },
+      { re: /\b440\s*y(?:d|ard)?s?\b/i, code: '400M', name: '400m', type: 'TRACK', converted: true },
+      { re: /\b880\s*y(?:d|ard)?s?\b/i, code: '800M', name: '800m', type: 'TRACK', converted: true },
+      { re: /\b2[\s-]*mi(?:le)?s?\b/i, code: '3000M', name: '3000m', type: 'TRACK', converted: true },
+      { re: /\b3[\s-]*mi(?:le)?s?\b/i, code: '5000M', name: '5000m', type: 'TRACK', converted: true }
+    ];
+
+    const lines = String(rawInput || '')
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+
+    let currentGender = defaultGender === 'W' ? 'W' : 'M';
+    let currentEvent =
+      resolvedSeason === 'XC'
+        ? LEGACY_EVENT_PATTERNS.find((p) => p.code === (currentGender === 'W' ? '6K' : '8K')) || null
+        : null;
+    let currentRound = resolvedSeason === 'XC' ? '' : 'Finals';
+    let currentMultiParent = '';
+
+    const seasonLabel = normalizeSeasonLabelFromDate(
+      resolvedMeetDate,
+      resolvedSeason,
+      `${resolvedMeetDate} ${
+        resolvedSeason === 'INDOOR'
+          ? 'Indoor'
+          : resolvedSeason === 'XC'
+          ? 'Cross Country'
+          : 'Outdoor'
+      }`
+    );
+
+    const extracted = [];
+
+    lines.forEach((rawLine, idx) => {
+      // Skip obvious table column headers
+      if (
+        /^(?:pl(?:ace)?|rank|pos|#)\s*[\t|,]\s*(?:name|athlete|runner|team)/i.test(rawLine) ||
+        /^(?:name|athlete)\s*[\t|,]\s*(?:event|mark|time|result|place)/i.test(rawLine)
+      ) {
+        return;
+      }
+
+      // Check for section / event header lines
+      const multiHeaderMatch = rawLine.match(/^(Decathlon|Heptathlon|Pentathlon):\s*#\d+\s+(.+)$/i);
+      if (multiHeaderMatch) {
+        const multiKind = multiHeaderMatch[1].toLowerCase();
+        const subTitle = multiHeaderMatch[2]
+          .replace(/\b(?:decathlon|heptathlon|pentathlon)\b/gi, '')
+          .trim();
+        const subEv = LEGACY_EVENT_PATTERNS.find((p) => p.re.test(subTitle));
+        if (subEv) {
+          currentEvent = subEv;
+          currentMultiParent =
+            multiKind === 'decathlon' ? 'DEC' : multiKind === 'heptathlon' ? 'HEP' : 'PENT';
+          if (defaultGender === 'AUTO') {
+            if (/\b(?:women|female|girls)\b/i.test(subTitle)) currentGender = 'W';
+            else if (/\b(?:men|male|boys)\b/i.test(subTitle)) currentGender = 'M';
+          }
+          currentRound = 'Finals';
+          return;
+        }
+      }
+
+      const evMatch = LEGACY_EVENT_PATTERNS.find((p) => p.re.test(rawLine));
+      const hasMarkOnLine =
+        /(?:\d{1,2}:\d{2}\.\d{1,2}|\b\d{1,2}\.\d{2}\s*m?\b|\d{1,3}['\-]\s*\d{1,2})/.test(rawLine);
+      const isEventHeader =
+        evMatch &&
+        !hasMarkOnLine &&
+        !/\bgettysburg\b/i.test(rawLine) &&
+        rawLine.length < 90;
+
+      if (isEventHeader) {
+        currentEvent = evMatch;
+        currentMultiParent = '';
+        if (defaultGender === 'AUTO') {
+          if (/\b(?:women|female|girls)\b/i.test(rawLine)) currentGender = 'W';
+          else if (/\b(?:men|male|boys)\b/i.test(rawLine)) currentGender = 'M';
+        }
+        currentRound =
+          resolvedSeason === 'XC'
+            ? ''
+            : /semi/i.test(rawLine)
+            ? 'Semifinals'
+            : /prelim|trial/i.test(rawLine) && !/final/i.test(rawLine)
+            ? 'Prelims'
+            : 'Finals';
+        return;
+      }
+
+      // Gender-only section header (e.g. "WOMEN'S RESULTS" or "Men's Events")
+      if (
+        !hasMarkOnLine &&
+        rawLine.length < 55 &&
+        /\b(?:women|men|female|male)(?:'s)?\b/i.test(rawLine) &&
+        defaultGender === 'AUTO'
+      ) {
+        if (/\b(?:women|female)\b/i.test(rawLine)) {
+          currentGender = 'W';
+          if (resolvedSeason === 'XC' && (!currentEvent || currentEvent.code === '8K')) {
+            currentEvent = LEGACY_EVENT_PATTERNS.find((p) => p.code === '6K') || currentEvent;
+          }
+        } else if (/\b(?:men|male)\b/i.test(rawLine)) {
+          currentGender = 'M';
+          if (resolvedSeason === 'XC' && (!currentEvent || currentEvent.code === '6K')) {
+            currentEvent = LEGACY_EVENT_PATTERNS.find((p) => p.code === '8K') || currentEvent;
+          }
+        }
+        return;
+      }
+
+      if (gettysburgOnly && !/\bgettysburg\b/i.test(rawLine)) return;
+
+      // Split into columns (tab, pipe, or 2+ spaces)
+      const cols = rawLine.includes('\t')
+        ? rawLine.split('\t').map((c) => c.trim()).filter(Boolean)
+        : rawLine.includes('|')
+        ? rawLine.split('|').map((c) => c.trim()).filter(Boolean)
+        : rawLine.split(/\s{2,}/).map((c) => c.trim()).filter(Boolean);
+
+      // Check if an inline event appears inside a tabular row (e.g. "100m | John Doe | 11.04 | 1st")
+      let rowEvent = currentEvent;
+      let inlineEvColIdx = -1;
+      if (cols.length >= 3) {
+        inlineEvColIdx = cols.findIndex(
+          (c) =>
+            c.length < 32 &&
+            !/\d{1,2}:\d{2}/.test(c) &&
+            LEGACY_EVENT_PATTERNS.some((p) => p.re.test(c))
+        );
+        if (inlineEvColIdx !== -1) {
+          rowEvent = LEGACY_EVENT_PATTERNS.find((p) => p.re.test(cols[inlineEvColIdx])) || rowEvent;
+        }
+      }
+
+      if (!rowEvent) return;
+
+      let place = '';
+      let athleteName = '';
+      let rawMarkToken = '';
+      let wind = '';
+
+      if (cols.length >= 2) {
+        // Detect place token
+        const placeColIdx = cols.findIndex(
+          (c, ci) => ci <= 1 && /^(?:[T=]?\d{1,3}(?:st|nd|rd|th|\.)?)$/i.test(c)
+        );
+        if (placeColIdx !== -1) {
+          place = cols[placeColIdx].replace(/[^\d]/g, '');
+        }
+
+        // Detect mark token
+        const markCandidates = cols
+          .map((tok, ci) => ({ tok, ci, parsed: parseMarkValue(tok, rowEvent.type) }))
+          .filter((x) => x.parsed !== null && x.ci !== placeColIdx && x.ci !== inlineEvColIdx);
+
+        if (markCandidates.length === 0) return;
+        if (resolvedSeason === 'XC' && markCandidates.length > 1) {
+          markCandidates.sort((a, b) => b.parsed.sortValue - a.parsed.sortValue);
+        }
+        rawMarkToken = markCandidates[0].tok;
+        const markColIdx = markCandidates[0].ci;
+
+        // Detect wind token
+        const windCol = cols.find(
+          (c, ci) =>
+            ci !== markColIdx &&
+            ci !== placeColIdx &&
+            /^\(?[+-]?\d\.\d\)?$/.test(c)
+        );
+        if (windCol) wind = windCol.replace(/[()]/g, '');
+
+        // Detect athlete/relay name column
+        const nameCol = cols.find(
+          (c, ci) =>
+            ci !== placeColIdx &&
+            ci !== markColIdx &&
+            ci !== inlineEvColIdx &&
+            !/^gettysburg(?:\s+college)?$/i.test(c) &&
+            !/^(?:FR|SO|JR|SR)(?:-\d)?$/i.test(c) &&
+            !/^\(?[+-]?\d\.\d\)?$/.test(c) &&
+            !/^\d+$/.test(c) &&
+            /[a-zA-Z]{2,}/.test(c)
+        );
+        athleteName =
+          nameCol || (rowEvent.isRelay ? 'Gettysburg Relay' : '');
+      } else {
+        // Single space-delimited line fallback (e.g., "1. Arif Husain Gettysburg 10.64# +1.2")
+        const placeM = rawLine.match(/^(\d{1,3})(?:st|nd|rd|th|\.)?\s+/i);
+        if (placeM) place = placeM[1];
+        const withoutPlace = rawLine.replace(/^(\d{1,3})(?:st|nd|rd|th|\.)?\s+/i, '');
+        const withoutTeam = withoutPlace.replace(/\bGettysburg(?:\s+College)?\b/gi, ' ');
+        const tokens = withoutTeam.split(/\s+/).filter(Boolean);
+        const markCand = tokens
+          .map((tok, ti) => ({ tok, ti, parsed: parseMarkValue(tok, rowEvent.type) }))
+          .filter((x) => x.parsed !== null);
+        if (markCand.length === 0) return;
+        if (resolvedSeason === 'XC' && markCand.length > 1) {
+          markCand.sort((a, b) => b.parsed.sortValue - a.parsed.sortValue);
+        }
+        rawMarkToken = markCand[0].tok;
+        const markTi = markCand[0].ti;
+        const nameTokens = tokens
+          .slice(0, markTi)
+          .filter((t) => !/^(?:FR|SO|JR|SR)(?:-\d)?$/i.test(t) && !/^\d+$/.test(t));
+        athleteName = nameTokens.join(' ').trim() || (rowEvent.isRelay ? 'Gettysburg Relay' : '');
+        const nextTok = (tokens[markTi + 1] || '').replace(/[()]/g, '');
+        if (/^[+-]?\d\.\d$/.test(nextTok)) wind = nextTok;
+      }
+
+      if (!athleteName || !rawMarkToken) return;
+      if (athleteName.includes(',')) {
+        const [last, first] = athleteName.split(',').map((s) => s.trim());
+        if (first && last) athleteName = `${first} ${last}`;
+      }
+
+      const isHandTimed = rawMarkToken.includes('#');
+      const isConverted = rawMarkToken.includes('^') || Boolean(rowEvent.converted);
+      const parsedMark = parseMarkValue(rawMarkToken, rowEvent.type);
+      if (!parsedMark) return;
+
+      const canonicalEv = canonicalizeImportedEvent(
+        rowEvent.code,
+        rowEvent.name,
+        currentGender,
+        resolvedSeason
+      );
+      const displaySuffix = `${isHandTimed ? '#' : ''}${isConverted ? '^' : ''}`;
+      const isWindAided = wind !== '' && parseFloat(wind) > 2.0;
+      const cleanHistId = `HIST_${normalizeNameKey(athleteName).toUpperCase().replace(/\s+/g, '_')}`;
+      const parentMultiEvent = currentMultiParent
+        ? currentMultiParent === 'DEC'
+          ? 'OUT_DEC'
+          : currentMultiParent === 'PENT'
+          ? 'IN_PENT'
+          : resolvedSeason === 'INDOOR'
+          ? 'IN_HEP'
+          : 'OUT_HEP'
+        : '';
+
+      extracted.push({
+        id: `${cleanHistId}|${resolvedMeetDate}|${canonicalEv.eventId}|${
+          currentRound || 'FINAL'
+        }|${parsedMark.markDisplay}|${idx}`.replace(/[\/\\#?[\]]/g, '_'),
+        athleteId: cleanHistId,
+        name: athleteName,
+        relayRunners: '',
+        classYear: '',
+        gender: currentGender,
+        seasonType: canonicalEv.seasonType || resolvedSeason,
+        seasonLabel,
+        eventId: canonicalEv.eventId,
+        eventName: currentMultiParent
+          ? `${canonicalEv.eventName} (${currentMultiParent})`
+          : canonicalEv.eventName,
+        markDisplay: `${parsedMark.markDisplay}${displaySuffix}`,
+        secondaryDisplay: parsedMark.secondaryDisplay,
+        sortValue: parsedMark.sortValue,
+        wind,
+        isWindAided,
+        isHandTimed,
+        isConverted,
+        round: currentRound,
+        multiParent: currentMultiParent,
+        isMultiSubEvent: Boolean(currentMultiParent),
+        parentMultiEvent,
+        meetName: resolvedMeetName,
+        location: resolvedLocation,
+        meetDate: resolvedMeetDate,
+        place,
+        isActive: false
+      });
+    });
+
+    return extracted;
+  }
+
   async function handleParseAiSingleMeetResults() {
     const rawInput = String(aiSingleRawText || '').trim();
     if (!rawInput) return;
 
     setAiSingleParsing(true);
-    setAiSingleStatus('Analyzing pre-TFRRS meet results with AI...');
+    setAiSingleStatus('Extracting pre-TFRRS meet results...');
 
     const selectedComp = aiSingleCompKey
       ? scheduledCompetitionsOptions.find((c) => c.key === aiSingleCompKey) || null
@@ -2869,6 +3156,27 @@ export default function App() {
     );
     const resolvedLocation = (selectedComp?.location || aiSingleLocation || '').trim();
     const resolvedSeason = selectedComp?.seasonType || aiSingleSeason || 'OUTDOOR';
+    const userApiKey = String(geminiApiKey || '').trim();
+
+    // If no Gemini API key is provided, run the built-in zero-key universal parser directly (avoids HTTP 403)
+    if (!userApiKey) {
+      const localRows = parseLegacySingleMeetDeterministic(rawInput, {
+        resolvedMeetName,
+        resolvedMeetDate,
+        resolvedLocation,
+        resolvedSeason,
+        defaultGender: aiSingleDefaultGender,
+        gettysburgOnly: aiSingleGettysburgOnly
+      });
+      setAiSingleStagedRows(localRows);
+      setAiSingleStatus(
+        localRows.length > 0
+          ? `✓ Extracted ${localRows.length} historical mark(s) for "${resolvedMeetName}" (Local Universal Parser). Review & link athletes below before syncing.`
+          : 'No marks matched with the local parser. Make sure event headers (e.g. "Men 100m") are included, or paste a Gemini API key for unstructured text.'
+      );
+      setAiSingleParsing(false);
+      return;
+    }
 
     const catalogPromptList = eventsCatalog
       .filter((ev) => ev.season === resolvedSeason)
@@ -2931,8 +3239,9 @@ Rules:
     };
 
     try {
-      const apiKey = '';
-      const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`;
+      const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${encodeURIComponent(
+        userApiKey
+      )}`;
 
       let response = null;
       const delays = [1000, 2000, 4000];
@@ -2947,7 +3256,21 @@ Rules:
       }
 
       if (!response || !response.ok) {
-        throw new Error(`AI Parser HTTP ${response?.status || 'Error'}`);
+        const fallbackRows = parseLegacySingleMeetDeterministic(rawInput, {
+          resolvedMeetName,
+          resolvedMeetDate,
+          resolvedLocation,
+          resolvedSeason,
+          defaultGender: aiSingleDefaultGender,
+          gettysburgOnly: aiSingleGettysburgOnly
+        });
+        setAiSingleStagedRows(fallbackRows);
+        setAiSingleStatus(
+          `Gemini API returned HTTP ${
+            response?.status || 'Error'
+          } — automatically fell back to Local Parser (${fallbackRows.length} mark(s) extracted).`
+        );
+        return;
       }
 
       const result = await response.json();
@@ -3064,7 +3387,18 @@ Rules:
         `✓ Extracted ${normalizedRows.length} historical mark(s) for "${resolvedMeetName}". Review & link athletes below before syncing.`
       );
     } catch (err) {
-      setAiSingleStatus(`AI Extraction Error: ${err.message}`);
+      const fallbackRows = parseLegacySingleMeetDeterministic(rawInput, {
+        resolvedMeetName,
+        resolvedMeetDate,
+        resolvedLocation,
+        resolvedSeason,
+        defaultGender: aiSingleDefaultGender,
+        gettysburgOnly: aiSingleGettysburgOnly
+      });
+      setAiSingleStagedRows(fallbackRows);
+      setAiSingleStatus(
+        `AI Error (${err.message}) — fell back to Local Parser (${fallbackRows.length} mark(s) extracted).`
+      );
     } finally {
       setAiSingleParsing(false);
     }
@@ -7460,6 +7794,14 @@ ${legRowsHtml}
                             <option value="M">Men&apos;s Only</option>
                             <option value="W">Women&apos;s Only</option>
                           </select>
+
+                          <input
+                            type="password"
+                            value={geminiApiKey}
+                            onChange={(e) => setGeminiApiKey(e.target.value)}
+                            placeholder="Optional Gemini API Key (blank = built-in local parser)"
+                            className="w-64 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs text-slate-700 focus:border-indigo-600 focus:outline-none"
+                          />
                         </div>
 
                         <button
@@ -7474,6 +7816,33 @@ ${legRowsHtml}
                           {aiSingleGettysburgOnly
                             ? 'Filter: Gettysburg Rows Only (Multi-Team Paste)'
                             : 'Filter: Extract All Rows (Gettysburg-Only Paste)'}
+                        </button>
+                      </div>
+
+                      <textarea
+                        rows={7}
+                        value={aiSingleRawText}
+                        onChange={(e) => setAiSingleRawText(e.target.value)}
+                        disabled={aiSingleParsing || syncingSheets}
+                        placeholder="Paste ANY pre-TFRRS meet results format here (PDF copy-paste, HTML tables, old Hy-Tek flat text, newspaper box scores, yard distances, imperial field marks, hand times #)..."
+                        className="w-full rounded-xl border border-slate-300 bg-slate-50 p-3 font-mono text-xs text-slate-900 placeholder-slate-400 focus:border-indigo-600 focus:bg-white focus:outline-none"
+                      />
+
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-indigo-900">
+                          {aiSingleStatus ||
+                            'Works out-of-the-box with zero API key (or paste a Gemini key for unstructured newspaper/OCR layouts).'}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={handleParseAiSingleMeetResults}
+                          disabled={aiSingleParsing || syncingSheets || !aiSingleRawText.trim()}
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-1.5 text-xs font-extrabold text-white shadow-xs hover:bg-indigo-700 disabled:opacity-40"
+                        >
+                          <Sparkles
+                            className={`h-3.5 w-3.5 ${aiSingleParsing ? 'animate-spin' : ''}`}
+                          />
+                          {aiSingleParsing ? 'Extracting Marks...' : 'Extract & Stage Meet'}
                         </button>
                       </div>
 
