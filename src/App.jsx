@@ -1811,13 +1811,24 @@ export default function App() {
 
   // Section 1: Master Data State
   const [historyTab, setHistoryTab] = useState('import'); // 'import' | 'roster' | 'competitions' | 'events' | 'committed'
-  const [importMode, setImportMode] = useState('sheets'); // 'sheets' | 'pretfrrs'
+  const [importMode, setImportMode] = useState('sheets'); // 'sheets' | 'pretfrrs' | 'ai_single_meet'
   const [nonTradOnlyImport, setNonTradOnlyImport] = useState(false);
   const [sheetsPasteText, setSheetsPasteText] = useState('');
   const [preTfrrsGender, setPreTfrrsGender] = useState('M');
   const [preTfrrsSeason, setPreTfrrsSeason] = useState('OUTDOOR');
   const [preTfrrsEventId, setPreTfrrsEventId] = useState('OUT_100M');
   const [preTfrrsText, setPreTfrrsText] = useState('');
+  const [aiSingleCompKey, setAiSingleCompKey] = useState('');
+  const [aiSingleMeetName, setAiSingleMeetName] = useState('');
+  const [aiSingleLocation, setAiSingleLocation] = useState('');
+  const [aiSingleMeetDate, setAiSingleMeetDate] = useState('');
+  const [aiSingleSeason, setAiSingleSeason] = useState('OUTDOOR');
+  const [aiSingleDefaultGender, setAiSingleDefaultGender] = useState('AUTO');
+  const [aiSingleGettysburgOnly, setAiSingleGettysburgOnly] = useState(false);
+  const [aiSingleRawText, setAiSingleRawText] = useState('');
+  const [aiSingleStagedRows, setAiSingleStagedRows] = useState([]);
+  const [aiSingleParsing, setAiSingleParsing] = useState(false);
+  const [aiSingleStatus, setAiSingleStatus] = useState('');
   const [aliasOverrides, setAliasOverrides] = useState({});
   const [syncingSheets, setSyncingSheets] = useState(false);
   const [sheetsSyncProgress, setSheetsSyncProgress] = useState('');
@@ -2829,6 +2840,234 @@ export default function App() {
     setPostMeetDate(found.meetDate || CURRENT_SEASON_YEAR);
     setPostMeetLocation(found.location || '');
     setPostMeetSeason(found.seasonType || 'OUTDOOR');
+  }
+
+  function handleSelectAiSingleScheduledCompetition(compKey) {
+    setAiSingleCompKey(compKey);
+    if (!compKey) return;
+    const found = scheduledCompetitionsOptions.find((c) => c.key === compKey);
+    if (!found) return;
+    setAiSingleMeetName(found.meetName);
+    setAiSingleMeetDate(found.meetDate || '');
+    setAiSingleLocation(found.location || '');
+    setAiSingleSeason(found.seasonType || 'OUTDOOR');
+  }
+
+  async function handleParseAiSingleMeetResults() {
+    const rawInput = String(aiSingleRawText || '').trim();
+    if (!rawInput) return;
+
+    setAiSingleParsing(true);
+    setAiSingleStatus('Analyzing pre-TFRRS meet results with AI...');
+
+    const selectedComp = aiSingleCompKey
+      ? scheduledCompetitionsOptions.find((c) => c.key === aiSingleCompKey) || null
+      : null;
+    const resolvedMeetName = (selectedComp?.meetName || aiSingleMeetName || 'Historical Meet').trim();
+    const resolvedMeetDate = formatFlexibleMeetDate(
+      (selectedComp?.meetDate || aiSingleMeetDate || 'Historical').trim()
+    );
+    const resolvedLocation = (selectedComp?.location || aiSingleLocation || '').trim();
+    const resolvedSeason = selectedComp?.seasonType || aiSingleSeason || 'OUTDOOR';
+
+    const catalogPromptList = eventsCatalog
+      .filter((ev) => ev.season === resolvedSeason)
+      .map((ev) => `${ev.eventId} (${ev.gender === 'W' ? 'Women' : 'Men'} ${ev.name}, ${ev.type})`)
+      .join('; ');
+
+    const systemPrompt = `You are a track & field and cross country archivist extracting historical pre-TFRRS meet results for Gettysburg College (Bulldogs / Bullets).
+The pasted text may come from ANY legacy format: OCR scanned PDFs, old Hy-Tek flat-text printouts, newspaper box scores, Sidearm HTML tables, hand-timed (#) or yard-converted (^) results, imperial (18' 4.5") or metric (5.60m) field marks, relays, or combined events.
+
+Rules:
+1. ${
+      aiSingleGettysburgOnly
+        ? 'ONLY extract performances belonging to Gettysburg College / Gettysburg athletes or Gettysburg relays. Ignore other schools.'
+        : 'The pasted text is ALREADY filtered to Gettysburg performances (or does not list school names on every line), so extract ALL valid athlete/relay performances.'
+    }
+2. Determine gender ("M" or "W") from event/section headers or context. If ambiguous and defaultGender is "${aiSingleDefaultGender}", use "${
+      aiSingleDefaultGender === 'W' ? 'W' : 'M'
+    }".
+3. Map each event to the closest canonical eventId for season "${resolvedSeason}" from this list: [${catalogPromptList}]. For legacy yard races (e.g., 100y -> OUT_100M, 440y -> OUT_400M, 880y -> OUT_800M, 2-Mile -> OUT_3000M), map to the standard metric equivalent and preserve "^" on markRaw if converted.
+4. Keep hand-timed "#" or converted "^" symbols on markRaw. For field events, return either metric (e.g. "5.62m") or imperial (e.g. "18-05.25" or "18' 5.25\\"").
+5. Normalize round to "Prelims", "Semifinals", "Finals", or "" (blank for XC).
+6. If multi-event sub-event (e.g., Decathlon 100m), set multiParent to "DEC", "HEP", or "PENT"; otherwise "".
+7. Ignore DNS, DNF, DQ, NH, FOUL, ND, FS rows with no valid mark.`;
+
+    const payload = {
+      contents: [
+        {
+          parts: [
+            {
+              text: `Meet: ${resolvedMeetName}\nDate: ${resolvedMeetDate}\nSeason: ${resolvedSeason}\n\nRAW MEET RESULTS:\n${rawInput}`
+            }
+          ]
+        }
+      ],
+      systemInstruction: {
+        parts: [{ text: systemPrompt }]
+      },
+      generationConfig: {
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: 'ARRAY',
+          items: {
+            type: 'OBJECT',
+            properties: {
+              athleteName: { type: 'STRING' },
+              gender: { type: 'STRING' },
+              eventId: { type: 'STRING' },
+              rawEventName: { type: 'STRING' },
+              markRaw: { type: 'STRING' },
+              wind: { type: 'STRING' },
+              round: { type: 'STRING' },
+              place: { type: 'STRING' },
+              multiParent: { type: 'STRING' },
+              relayRunners: { type: 'STRING' }
+            },
+            required: ['athleteName', 'gender', 'eventId', 'rawEventName', 'markRaw']
+          }
+        }
+      }
+    };
+
+    try {
+      const apiKey = '';
+      const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`;
+
+      let response = null;
+      const delays = [1000, 2000, 4000];
+      for (let attempt = 0; attempt <= delays.length; attempt++) {
+        response = await fetch(apiUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        if (response.ok || attempt === delays.length) break;
+        await new Promise((r) => setTimeout(r, delays[attempt]));
+      }
+
+      if (!response || !response.ok) {
+        throw new Error(`AI Parser HTTP ${response?.status || 'Error'}`);
+      }
+
+      const result = await response.json();
+      const rawJson = result?.candidates?.[0]?.content?.parts?.[0]?.text || '[]';
+      const extracted = JSON.parse(rawJson);
+
+      if (!Array.isArray(extracted) || extracted.length === 0) {
+        setAiSingleStagedRows([]);
+        setAiSingleStatus(
+          'No valid Gettysburg marks were detected. Try toggling "Gettysburg-Only Filter" OFF if the paste omits school names.'
+        );
+        return;
+      }
+
+      const seasonLabel = normalizeSeasonLabelFromDate(
+        resolvedMeetDate,
+        resolvedSeason,
+        `${resolvedMeetDate} ${
+          resolvedSeason === 'INDOOR'
+            ? 'Indoor'
+            : resolvedSeason === 'XC'
+            ? 'Cross Country'
+            : 'Outdoor'
+        }`
+      );
+
+      const normalizedRows = [];
+      extracted.forEach((item, idx) => {
+        const rawName = String(item.athleteName || '').trim();
+        if (!rawName) return;
+
+        const g =
+          aiSingleDefaultGender === 'M' || aiSingleDefaultGender === 'W'
+            ? aiSingleDefaultGender
+            : String(item.gender || '').toUpperCase() === 'W'
+            ? 'W'
+            : 'M';
+
+        const canonicalEv = canonicalizeImportedEvent(
+          item.eventId,
+          item.rawEventName || item.eventId,
+          g,
+          resolvedSeason
+        );
+        const evMeta = eventsCatalog.find(
+          (ev) => ev.gender === g && ev.eventId === canonicalEv.eventId
+        );
+        const evType = evMeta?.type || 'TRACK';
+
+        const rawMarkStr = String(item.markRaw || '').trim();
+        const isHandTimed = rawMarkStr.includes('#');
+        const isConverted = rawMarkStr.includes('^');
+        const parsedMark = parseMarkValue(rawMarkStr, evType);
+        if (!parsedMark) return;
+
+        const displaySuffix = `${isHandTimed ? '#' : ''}${isConverted ? '^' : ''}`;
+        const windVal = String(item.wind || '').trim();
+        const isWindAided = windVal !== '' && parseFloat(windVal) > 2.0;
+        const roundVal =
+          resolvedSeason === 'XC' ? '' : normalizeRoundLabel(item.round || 'Finals');
+        const multiParent = String(item.multiParent || '')
+          .trim()
+          .toUpperCase();
+        const isMultiSubEvent = Boolean(multiParent);
+        const parentMultiEvent = multiParent
+          ? multiParent === 'DEC'
+            ? 'OUT_DEC'
+            : multiParent === 'PENT'
+            ? 'IN_PENT'
+            : resolvedSeason === 'INDOOR'
+            ? 'IN_HEP'
+            : 'OUT_HEP'
+          : '';
+
+        const cleanHistId = `HIST_${normalizeNameKey(rawName).toUpperCase().replace(/\s+/g, '_')}`;
+        const safeId = `${cleanHistId}|${resolvedMeetDate}|${canonicalEv.eventId}|${
+          roundVal || 'FINAL'
+        }|${parsedMark.markDisplay}|${idx}`.replace(/[\/\\#?[\]]/g, '_');
+
+        normalizedRows.push({
+          id: safeId,
+          athleteId: cleanHistId,
+          name: rawName,
+          relayRunners: String(item.relayRunners || '').trim(),
+          classYear: '',
+          gender: g,
+          seasonType: canonicalEv.seasonType || resolvedSeason,
+          seasonLabel,
+          eventId: canonicalEv.eventId,
+          eventName: multiParent
+            ? `${canonicalEv.eventName} (${multiParent})`
+            : canonicalEv.eventName,
+          markDisplay: `${parsedMark.markDisplay}${displaySuffix}`,
+          secondaryDisplay: parsedMark.secondaryDisplay,
+          sortValue: parsedMark.sortValue,
+          wind: windVal,
+          isWindAided,
+          isHandTimed,
+          isConverted,
+          round: roundVal,
+          multiParent,
+          isMultiSubEvent,
+          parentMultiEvent,
+          meetName: resolvedMeetName,
+          location: resolvedLocation,
+          meetDate: resolvedMeetDate,
+          place: String(item.place || '').trim(),
+          isActive: false
+        });
+      });
+
+      setAiSingleStagedRows(normalizedRows);
+      setAiSingleStatus(
+        `✓ Extracted ${normalizedRows.length} historical mark(s) for "${resolvedMeetName}". Review & link athletes below before syncing.`
+      );
+    } catch (err) {
+      setAiSingleStatus(`AI Extraction Error: ${err.message}`);
+    } finally {
+      setAiSingleParsing(false);
+    }
   }
 
   const enrichedVenuesList = useMemo(() => {
@@ -4255,6 +4494,8 @@ export default function App() {
       if (nonTradOnlyImport) {
         rawRows = rawRows.filter((r) => specialtyEventIds.has(r.eventId));
       }
+    } else if (importMode === 'ai_single_meet') {
+      rawRows = aiSingleStagedRows;
     } else {
       const evMeta = eventsCatalog.find(
         (ev) => ev.gender === preTfrrsGender && ev.eventId === preTfrrsEventId
@@ -4287,6 +4528,7 @@ export default function App() {
     importMode,
     sheetsPasteText,
     nonTradOnlyImport,
+    aiSingleStagedRows,
     preTfrrsText,
     preTfrrsGender,
     preTfrrsSeason,
@@ -5885,11 +6127,10 @@ export default function App() {
       }
 
       setPostCommitMessage(
-        `✓ Committed ${stagedPostMarks.length} verified marks for "${savedMeetName}" (${savedMeetDate}${
-          savedLocation ? ` • ${savedLocation}` : ''
-        }) to Firestore (${mergedAll.length.toLocaleString()} total in DB).`
+        `✓ Committed ${stagedPostMarks.length} verified mark(s) for "${savedMeetName}" to Firestore!`
       );
       setStagedPostMarks([]);
+      setPostMeetPaste('');
       await fetchFromFirebase();
     } catch (err) {
       setCloudStatus('error');
@@ -6909,17 +7150,16 @@ ${legRowsHtml}
                     Section 1 • Master Data
                   </div>
                   <h3 className="text-lg font-extrabold text-slate-900">
-                    Import / Review Historical Data
+                    Import, Roster, Venues &amp; Competitions
                   </h3>
-                  <p className="text-xs leading-relaxed text-slate-600 sm:text-sm">
-                    Import &amp; reconcile Google Sheets or pre-TFRRS archival data,
-                    manage active roster, edit competitions and events, and scan Committed
-                    DB duplicates.
+                  <p className="text-xs leading-relaxed text-slate-500">
+                    Manage your 3-tier Venues, Competition Series, Meet Editions, Master Roster,
+                    Events, Pre-TFRRS Single-Meet AI Importer, and Duplicate Scanner.
                   </p>
                 </div>
-                <div className="mt-6 flex items-center justify-between border-t border-slate-100 pt-4 text-xs font-bold text-cyan-700">
-                  <span>Open Data Warehouse</span>
-                  <ArrowRight className="h-4 w-4 transition group-hover:translate-x-1" />
+                <div className="mt-4 inline-flex items-center gap-1.5 text-xs font-extrabold text-cyan-700 group-hover:translate-x-1 transition">
+                  <span>Open Master Data</span>
+                  <ArrowRight className="h-3.5 w-3.5" />
                 </div>
               </div>
 
@@ -6932,25 +7172,25 @@ ${legRowsHtml}
                     <Trophy className="h-6 w-6" />
                   </div>
                   <div className="text-xs font-bold uppercase tracking-wider text-amber-700">
-                    Section 2 • Program History
+                    Section 2 • Record Book
                   </div>
                   <h3 className="text-lg font-extrabold text-slate-900">
-                    View Records &amp; All-Time Top-10 Lists
+                    All-Time Top 10, XC Course Top 20 &amp; Exports
                   </h3>
-                  <p className="text-xs leading-relaxed text-slate-600 sm:text-sm">
-                    Browse Men&apos;s and Women&apos;s Indoor, Outdoor, and Cross Country All-Time Top-10
-                    (or Top-25) leaderboards, freshman records, and Sidearm exports.
+                  <p className="text-xs leading-relaxed text-slate-500">
+                    Explore School Records, Freshman Records, All-Time Top 10 lists, Cross Country
+                    Course Top-20 leaderboards, and Sidearm HTML/Season Best exports.
                   </p>
                 </div>
-                <div className="mt-6 flex items-center justify-between border-t border-slate-100 pt-4 text-xs font-bold text-amber-700">
+                <div className="mt-4 inline-flex items-center gap-1.5 text-xs font-extrabold text-amber-700 group-hover:translate-x-1 transition">
                   <span>Open Record Book</span>
-                  <ArrowRight className="h-4 w-4 transition group-hover:translate-x-1" />
+                  <ArrowRight className="h-3.5 w-3.5" />
                 </div>
               </div>
 
               <div
                 onClick={() => setActiveSection('inmeet')}
-                className="group flex cursor-pointer flex-col justify-between rounded-2xl border border-slate-200 bg-white p-6 shadow-sm transition hover:border-indigo-500 hover:shadow-md"
+                className="group flex cursor-pointer flex-col justify-between rounded-2xl border border-slate-200 bg-white p-6 shadow-sm transition hover:border-indigo-600 hover:shadow-md"
               >
                 <div className="space-y-3">
                   <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 transition group-hover:bg-indigo-600 group-hover:text-white">
@@ -6960,43 +7200,41 @@ ${legRowsHtml}
                     Section 3 • Live Meet Tracking
                   </div>
                   <h3 className="text-lg font-extrabold text-slate-900">
-                    Live Meet Tracking, Athlete Lookup &amp; Standards
+                    AthleticLIVE Poller, Deck Lookup &amp; CC Standards
                   </h3>
-                  <p className="text-xs leading-relaxed text-slate-600 sm:text-sm">
-                    Poll AthleticLIVE URLs or Smart-Paste live marks, look up active athletes&apos;
-                    career PRs and Top-10 targets, and inspect Centennial Conference Qualifying
-                    Standards.
+                  <p className="text-xs leading-relaxed text-slate-500">
+                    Lock in a scheduled competition, poll live Gettysburg results, track combined
+                    events &amp; prelims-to-finals, and check Centennial Conference qualifying marks.
                   </p>
                 </div>
-                <div className="mt-6 flex items-center justify-between border-t border-slate-100 pt-4 text-xs font-bold text-indigo-700">
-                  <span>Open Live Meet Tracking</span>
-                  <ArrowRight className="h-4 w-4 transition group-hover:translate-x-1" />
+                <div className="mt-4 inline-flex items-center gap-1.5 text-xs font-extrabold text-indigo-700 group-hover:translate-x-1 transition">
+                  <span>Open Live Tracking</span>
+                  <ArrowRight className="h-3.5 w-3.5" />
                 </div>
               </div>
 
               <div
                 onClick={() => setActiveSection('postmeet')}
-                className="group flex cursor-pointer flex-col justify-between rounded-2xl border border-slate-200 bg-white p-6 shadow-sm transition hover:border-emerald-500 hover:shadow-md"
+                className="group flex cursor-pointer flex-col justify-between rounded-2xl border border-slate-200 bg-white p-6 shadow-sm transition hover:border-emerald-600 hover:shadow-md"
               >
                 <div className="space-y-3">
                   <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600 transition group-hover:bg-emerald-600 group-hover:text-white">
                     <Award className="h-6 w-6" />
                   </div>
                   <div className="text-xs font-bold uppercase tracking-wider text-emerald-700">
-                    Section 4 • SID &amp; Commit
+                    Section 4 • Post-Meet &amp; SID
                   </div>
                   <h3 className="text-lg font-extrabold text-slate-900">
-                    Post-Meet Import, SID Recap &amp; Commit to DB
+                    Audit Results, Generate SID Recap &amp; Commit
                   </h3>
-                  <p className="text-xs leading-relaxed text-slate-600 sm:text-sm">
-                    Audit final meet marks with automatic SR / FR / Top-10 / PR badges, edit rows
-                    inline, copy formatted Gettysburg SID recap notes, and commit verified marks to
-                    Firestore.
+                  <p className="text-xs leading-relaxed text-slate-500">
+                    Verify final marks against your scheduled meet, auto-generate formatted SID
+                    recaps and Sidearm event tables, and commit verified marks to Firestore.
                   </p>
                 </div>
-                <div className="mt-6 flex items-center justify-between border-t border-slate-100 pt-4 text-xs font-bold text-emerald-700">
-                  <span>Open Post-Meet Suite</span>
-                  <ArrowRight className="h-4 w-4 transition group-hover:translate-x-1" />
+                <div className="mt-4 inline-flex items-center gap-1.5 text-xs font-extrabold text-emerald-700 group-hover:translate-x-1 transition">
+                  <span>Open Post-Meet &amp; SID</span>
+                  <ArrowRight className="h-3.5 w-3.5" />
                 </div>
               </div>
             </div>
@@ -7004,41 +7242,41 @@ ${legRowsHtml}
         )}
 
         {/* ==================================================================== */}
-        {/* SECTION 1: MASTER DATA                                               */}
+        {/* SECTION 1: MASTER DATA (IMPORT, ROSTER, COMPETITIONS, EVENTS, DB)    */}
         {/* ==================================================================== */}
         {activeSection === 'history' && (
           <div className="space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xs">
               <div>
                 <div className="text-[11px] font-extrabold uppercase tracking-wider text-cyan-700">
-                  Section 1 • Master Data
+                  Section 1 • Master Data &amp; Historical Archive
                 </div>
                 <h2 className="text-base font-extrabold text-slate-900">
-                  Historical Ingestion, Roster Management &amp; Database Hygiene
+                  Import Results, Master Roster, 3-Tier Competitions, Events &amp; Committed DB
                 </h2>
               </div>
 
               <div className="flex flex-wrap items-center gap-1 rounded-xl bg-slate-100 p-1">
                 {[
-                  { id: 'import', label: 'Import & Reconcile', icon: GitMerge },
-                  { id: 'roster', label: 'Master Roster', icon: Users },
-                  { id: 'competitions', label: 'Competitions', icon: Flag },
+                  { id: 'import', label: 'Import & Reconcile', icon: Upload },
+                  { id: 'roster', label: `Roster (${masterRosterList.length})`, icon: Users },
+                  { id: 'competitions', label: `Competitions (${filteredCompetitions.length})`, icon: Flag },
                   { id: 'events', label: 'Events', icon: Layers },
-                  { id: 'committed', label: 'Committed DB', icon: Database }
-                ].map((t) => {
-                  const active = historyTab === t.id;
+                  { id: 'committed', label: `Committed DB (${effectivePerformances.length})`, icon: Database }
+                ].map((tab) => {
+                  const active = historyTab === tab.id;
                   return (
                     <button
-                      key={t.id}
-                      onClick={() => setHistoryTab(t.id)}
+                      key={tab.id}
+                      onClick={() => setHistoryTab(tab.id)}
                       className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
                         active
-                          ? 'bg-[#002F6C] text-white shadow-xs'
+                          ? 'bg-cyan-700 text-white shadow-xs'
                           : 'text-slate-600 hover:text-slate-900'
                       }`}
                     >
-                      {renderLucideIcon(t.icon, 'h-3.5 w-3.5')}
-                      {t.label}
+                      {renderLucideIcon(tab.icon, 'h-3.5 w-3.5')}
+                      {tab.label}
                     </button>
                   );
                 })}
@@ -7047,21 +7285,19 @@ ${legRowsHtml}
 
             {/* SUB-TAB 1: IMPORT & RECONCILE */}
             {historyTab === 'import' && (
-              <div className="space-y-5">
+              <div className="space-y-4">
                 <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
                     <div>
                       <h3 className="text-sm font-extrabold text-[#002F6C]">
-                        Stage &amp; Reconcile Marks &rarr; Firebase Firestore (xctf-records)
+                        Import Historical &amp; Pre-TFRRS Performances
                       </h3>
-                      <p className="mt-0.5 text-xs text-slate-500">
-                        Paste 19-column TSV rows from Google Sheets <strong>Master_Performances</strong>{' '}
-                        (with <code>round</code> and <code>multiParent</code>) or pre-TFRRS All-Time
-                        Top-10 archival tables from <strong>gettysburgsports.com</strong>.
+                      <p className="text-xs text-slate-500">
+                        Choose bulk Google Sheets TSV, AI-powered Pre-TFRRS Single-Meet extraction,
+                        or Record Book Top-10 archival rows.
                       </p>
                     </div>
-
-                    <div className="inline-flex rounded-lg bg-slate-100 p-1 text-xs">
+                    <div className="inline-flex flex-wrap rounded-lg bg-slate-100 p-1 text-xs">
                       <button
                         onClick={() => setImportMode('sheets')}
                         className={`rounded-md px-3 py-1 font-bold ${
@@ -7073,6 +7309,17 @@ ${legRowsHtml}
                         Google Sheets TSV (19-Col)
                       </button>
                       <button
+                        onClick={() => setImportMode('ai_single_meet')}
+                        className={`inline-flex items-center gap-1 rounded-md px-3 py-1 font-bold ${
+                          importMode === 'ai_single_meet'
+                            ? 'bg-indigo-600 text-white'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        <Sparkles className="h-3 w-3" />
+                        Pre-TFRRS Single Meet (AI)
+                      </button>
+                      <button
                         onClick={() => setImportMode('pretfrrs')}
                         className={`rounded-md px-3 py-1 font-bold ${
                           importMode === 'pretfrrs'
@@ -7080,7 +7327,7 @@ ${legRowsHtml}
                             : 'text-slate-600 hover:text-slate-900'
                         }`}
                       >
-                        Pre-TFRRS Archival (# / ^)
+                        Record Book Top-10 (# / ^)
                       </button>
                     </div>
                   </div>
@@ -7114,6 +7361,149 @@ ${legRowsHtml}
                       placeholder="Select rows (Columns A–S) in Google Sheets Master_Performances, copy (Ctrl/Cmd+C), and paste here..."
                       className="mt-3 w-full rounded-xl border border-slate-300 bg-slate-50 p-3 font-mono text-xs text-slate-900 placeholder-slate-400 focus:border-[#002F6C] focus:bg-white focus:outline-none"
                     />
+                  ) : importMode === 'ai_single_meet' ? (
+                    <div className="mt-3 space-y-3">
+                      <div className="rounded-xl border border-indigo-200 bg-indigo-50/60 p-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <label className="text-[11px] font-extrabold uppercase tracking-wider text-indigo-950">
+                            1. Select Scheduled Historical Competition (or Fill Details Below):
+                          </label>
+                          {aiSingleCompKey && (
+                            <button
+                              type="button"
+                              onClick={() => setAiSingleCompKey('')}
+                              className="text-[11px] font-bold text-indigo-700 hover:underline"
+                            >
+                              Unlock / Manual Edit
+                            </button>
+                          )}
+                        </div>
+                        <select
+                          value={aiSingleCompKey}
+                          onChange={(e) => handleSelectAiSingleScheduledCompetition(e.target.value)}
+                          className="mt-1.5 w-full rounded-lg border border-indigo-300 bg-white px-3 py-1.5 text-xs font-extrabold text-[#002F6C] focus:border-indigo-600 focus:outline-none"
+                        >
+                          <option value="">
+                            -- Pick Pre-Entered Competition ({scheduledCompetitionsOptions.length}{' '}
+                            available) or Enter Manually --
+                          </option>
+                          {scheduledCompetitionsOptions.map((c) => (
+                            <option key={c.key} value={c.key}>
+                              [{c.seasonType}] {c.meetName}
+                              {c.meetDate ? ` — ${c.meetDate}` : ''}
+                              {c.location ? ` (${c.location})` : ''}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-4">
+                        <input
+                          type="text"
+                          value={aiSingleMeetName}
+                          onChange={(e) => {
+                            setAiSingleCompKey('');
+                            setAiSingleMeetName(e.target.value);
+                          }}
+                          placeholder="Meet Name (e.g. 1998 Centennial Champs)"
+                          className="rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-900 focus:border-indigo-600 focus:bg-white focus:outline-none"
+                        />
+                        <input
+                          type="text"
+                          list="ai-single-canonical-venues"
+                          value={aiSingleLocation}
+                          onChange={(e) => {
+                            setAiSingleCompKey('');
+                            setAiSingleLocation(e.target.value);
+                          }}
+                          placeholder="Venue / XC Course (optional)"
+                          className="rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-800 focus:border-indigo-600 focus:bg-white focus:outline-none"
+                        />
+                        <datalist id="ai-single-canonical-venues">
+                          {canonicalLocationsList.map((loc) => (
+                            <option key={loc.name} value={loc.name} />
+                          ))}
+                        </datalist>
+                        <input
+                          type="text"
+                          value={aiSingleMeetDate}
+                          onChange={(e) => {
+                            setAiSingleCompKey('');
+                            setAiSingleMeetDate(e.target.value);
+                          }}
+                          placeholder="Date (e.g. May 2, 1998)"
+                          className="rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 font-mono text-xs text-slate-800 focus:border-indigo-600 focus:bg-white focus:outline-none"
+                        />
+                        <select
+                          value={aiSingleSeason}
+                          onChange={(e) => {
+                            setAiSingleCompKey('');
+                            setAiSingleSeason(e.target.value);
+                          }}
+                          className="rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-extrabold text-slate-800"
+                        >
+                          <option value="INDOOR">INDOOR</option>
+                          <option value="OUTDOOR">OUTDOOR</option>
+                          <option value="XC">XC</option>
+                        </select>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-bold text-slate-600">Gender Hint:</span>
+                          <select
+                            value={aiSingleDefaultGender}
+                            onChange={(e) => setAiSingleDefaultGender(e.target.value)}
+                            className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs font-bold text-slate-800"
+                          >
+                            <option value="AUTO">Auto-Detect from Headers</option>
+                            <option value="M">Men&apos;s Only</option>
+                            <option value="W">Women&apos;s Only</option>
+                          </select>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => setAiSingleGettysburgOnly((v) => !v)}
+                          className={`rounded-lg border px-2.5 py-1 text-[11px] font-extrabold transition ${
+                            aiSingleGettysburgOnly
+                              ? 'border-indigo-300 bg-indigo-600 text-white'
+                              : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
+                          }`}
+                        >
+                          {aiSingleGettysburgOnly
+                            ? 'Filter: Gettysburg Rows Only (Multi-Team Paste)'
+                            : 'Filter: Extract All Rows (Gettysburg-Only Paste)'}
+                        </button>
+                      </div>
+
+                      <textarea
+                        rows={7}
+                        value={aiSingleRawText}
+                        onChange={(e) => setAiSingleRawText(e.target.value)}
+                        disabled={aiSingleParsing || syncingSheets}
+                        placeholder="Paste ANY pre-TFRRS meet results format here (PDF copy-paste, HTML tables, old Hy-Tek flat text, newspaper box scores, yard distances, imperial field marks, hand times #)..."
+                        className="w-full rounded-xl border border-slate-300 bg-slate-50 p-3 font-mono text-xs text-slate-900 placeholder-slate-400 focus:border-indigo-600 focus:bg-white focus:outline-none"
+                      />
+
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-indigo-900">
+                          {aiSingleStatus ||
+                            'AI normalizes any unstructured pre-TFRRS meet layout into canonical Gettysburg events & marks.'}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={handleParseAiSingleMeetResults}
+                          disabled={aiSingleParsing || syncingSheets || !aiSingleRawText.trim()}
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-1.5 text-xs font-extrabold text-white shadow-xs hover:bg-indigo-700 disabled:opacity-40"
+                        >
+                          <Sparkles
+                            className={`h-3.5 w-3.5 ${aiSingleParsing ? 'animate-spin' : ''}`}
+                          />
+                          {aiSingleParsing ? 'Extracting Marks...' : 'Extract & Stage with AI'}
+                        </button>
+                      </div>
+                    </div>
                   ) : (
                     <div className="mt-3 space-y-3">
                       <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
@@ -7183,15 +7573,18 @@ ${legRowsHtml}
                     </div>
 
                     <div className="flex items-center gap-2">
-                      {(sheetsPasteText || preTfrrsText) && (
+                      {(sheetsPasteText || preTfrrsText || aiSingleRawText || aiSingleStagedRows.length > 0) && (
                         <button
                           onClick={() => {
                             setSheetsPasteText('');
                             setPreTfrrsText('');
+                            setAiSingleRawText('');
+                            setAiSingleStagedRows([]);
+                            setAiSingleStatus('');
                             setAliasOverrides({});
                             setSheetsSyncProgress('');
                           }}
-                          disabled={syncingSheets}
+                          disabled={syncingSheets || aiSingleParsing}
                           className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
                         >
                           Clear
