@@ -57,7 +57,9 @@ export default async function handler(req, res) {
     const out = {
       meetName: '',
       meetDate: '2026',
+      location: '',
       isIndoor: false,
+      isXC: false,
       teamName: team,
       results: [],
       entries: [],
@@ -65,6 +67,28 @@ export default async function handler(req, res) {
       seen: new Set(),
       seenEntries: new Set(),
       seenScratches: new Set()
+    };
+
+    const extractLocationFromObj = (obj) => {
+      if (!obj || typeof obj !== 'object') return '';
+      const rawLoc =
+        obj.ln ||
+        obj.loc ||
+        obj.location ||
+        obj.vn ||
+        obj.venue ||
+        obj.venue_name ||
+        obj.facility ||
+        obj.course ||
+        (typeof obj.l === 'string' ? obj.l : obj.l?.n || obj.l?.name || '');
+      const city = obj.c || obj.city || obj.l?.c || '';
+      const state = obj.st || obj.state || obj.l?.st || '';
+      const locStr = String(rawLoc || '').trim();
+      const cityState = [city, state].map((s) => String(s || '').trim()).filter(Boolean).join(', ');
+      if (locStr && cityState && !locStr.toLowerCase().includes(city.toLowerCase())) {
+        return `${locStr} (${cityState})`;
+      }
+      return locStr || cityState || '';
     };
 
     // 1. Fetch meet_detail from data.athletic.live to resolve meet metadata & Gettysburg's teamId
@@ -78,6 +102,86 @@ export default async function handler(req, res) {
         if (/\bindoor\b/i.test(out.meetName) || meetSource.ii === true || meetSource.is_indoor === true) {
           out.isIndoor = true;
         }
+        if (
+          /\b(?:xc|cross\s*country)\b/i.test(out.meetName) ||
+          /xc|cross/i.test(String(meetSource.sp || meetSource.sport || ''))
+        ) {
+          out.isXC = true;
+        }
+      }
+      const mDate = meetSource.sd || meetSource.start_date || meetSource.d || meetSource.date || '';
+      if (mDate) {
+        out.meetDate = String(mDate).slice(0, 10);
+      }
+      const mLoc = extractLocationFromObj(meetSource);
+      if (mLoc) out.location = mLoc;
+
+      const teamsArr = meetSource.tms || meetSource.teams || meetSource.t || [];
+      if (!teamId && Array.isArray(teamsArr)) {
+        const teamRegex = new RegExp(team.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+        const matchedTeam = teamsArr.find((t) =>
+          teamRegex.test(String(t.n || t.name || t.sn || t.team_name || ''))
+        );
+        if (matchedTeam) {
+          teamId = String(matchedTeam.i || matchedTeam.id || matchedTeam.team_id || matchedTeam._id);
+          out.teamName = matchedTeam.n || matchedTeam.name || team;
+        }
+      }
+    }
+
+    if (!teamId) {
+      return res.status(200).json({
+        meetId,
+        meetName: out.meetName || `AthleticLIVE Meet #${meetId}`,
+        meetDate: out.meetDate,
+        location: out.location,
+        isIndoor: out.isIndoor,
+        isXC: out.isXC,
+        seasonType: out.isXC ? 'XC' : out.isIndoor ? 'INDOOR' : 'OUTDOOR',
+        teamFound: false,
+        teamId: null,
+        teamName: team,
+        rawTeamPayload: { results: [], entries: [] }
+      });
+    }
+
+    // 2. Fetch team_detail directly from data.athletic.live/team_detail/_doc/{teamId}
+    const teamDoc = await fetchJsonDoc(`https://data.athletic.live/team_detail/_doc/${teamId}`);
+    const teamSource = teamDoc.data?._source || teamDoc.data || null;
+
+    if (!teamSource) {
+      return res.status(502).json({
+        error: `data.athletic.live returned HTTP ${teamDoc.status} for team_detail #${teamId}`
+      });
+    }
+
+    if (teamSource.n || teamSource.name) out.teamName = teamSource.n || teamSource.name;
+    const meetInfo = teamSource.mi && typeof teamSource.mi === 'object' ? teamSource.mi : null;
+    if (meetInfo) {
+      const mInfoName = meetInfo.n || meetInfo.name || meetInfo.mn || '';
+      if (mInfoName && !out.meetName) {
+        out.meetName = String(mInfoName);
+        if (/\bindoor\b/i.test(out.meetName) || meetInfo.ii === true) out.isIndoor = true;
+        if (/\b(?:xc|cross\s*country)\b/i.test(out.meetName)) out.isXC = true;
+      }
+      const mInfoDate = meetInfo.sd || meetInfo.start_date || meetInfo.d || '';
+      if (mInfoDate && out.meetDate === '2026') {
+        out.meetDate = String(mInfoDate).slice(0, 10);
+      }
+      if (!out.location) {
+        const miLoc = extractLocationFromObj(meetInfo);
+        if (miLoc) out.location = miLoc;
+      }
+    }
+    if (!out.location) {
+      const tsLoc = extractLocationFromObj(teamSource);
+      if (tsLoc) out.location = tsLoc;
+    }
+    if (teamSource.mn && !out.meetName) {
+      out.meetName = String(teamSource.mn);
+      if (/\bindoor\b/i.test(out.meetName)) out.isIndoor = true;
+      if (/\b(?:xc|cross\s*country)\b/i.test(out.meetName)) out.isXC = true;
+    }
       }
       const mDate = meetSource.sd || meetSource.start_date || meetSource.d || meetSource.date || '';
       if (mDate) {
@@ -480,19 +584,19 @@ export default async function handler(req, res) {
         event_name: `${gender} ${cleanEventName}`,
         gender,
         round,
-        athlete_name: `Gettysburg Relay${squadSuffix}`,
-        relay_runners: relayRunners,
-        year: '',
-        mark: markStr,
-        wind: '',
-        place: placeStr,
-        diii_rank_label: diiiRankLabel,
-        diii_rank_num: diiiRankNum
-      });
-    });
+    // Infer indoor or XC season from event names if meet title didn't specify
+    if (!out.isXC && !out.isIndoor) {
+      const hasXcEv = [...out.results, ...out.entries].some((item) =>
+        /\b(?:6k|8k|6000m|8000m|4k|4000m|1\.24\s*mi|3\.4\s*mi|4\s*mi|5\s*mi|cross\s*country|\bxc\b)\b/i.test(
+          String(item.event_name || '')
+        )
+      );
+      if (hasXcEv) {
+        out.isXC = true;
+      }
+    }
 
-    // Infer indoor season if any entry/result is an indoor-only event or meet date is Dec–Feb
-    if (!out.isIndoor && !/\boutdoor\b/i.test(out.meetName)) {
+    if (!out.isXC && !out.isIndoor && !/\boutdoor\b/i.test(out.meetName)) {
       const hasIndoorOnlyEv = [...out.results, ...out.entries].some((item) =>
         /\b(?:55m|60m|60\s*m|300m|500m|600m|1000m|weight\s*throw|pentathlon)\b/i.test(
           String(item.event_name || '')
@@ -652,7 +756,10 @@ export default async function handler(req, res) {
       meetId,
       meetName: out.meetName || `AthleticLIVE Meet #${meetId}`,
       meetDate: out.meetDate,
+      location: out.location,
       isIndoor: out.isIndoor,
+      isXC: out.isXC,
+      seasonType: out.isXC ? 'XC' : out.isIndoor ? 'INDOOR' : 'OUTDOOR',
       teamFound: true,
       teamId,
       teamName: out.teamName,
